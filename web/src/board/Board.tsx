@@ -5,7 +5,8 @@ import { useLive } from "../live";
 import { ErrorNote, Lock, Pill } from "../ui/kit";
 import { LiveDot } from "../manager/ActingAs";
 import { ago } from "../manager/format";
-import { BarChart, chartData, formatValue, LineChart, type ValueFormat } from "./Chart";
+import { BarChart, chartData, LineChart, type ValueFormat } from "./Chart";
+import { FraudAlerts } from "../alerts/FraudAlerts";
 
 interface Headlines {
   revenueThisMonth: number; revenueLastMonth: number; jobsCompletedToday: number; jobsScheduledToday: number;
@@ -187,6 +188,8 @@ export function Board() {
         <Tile label="First-time fix rate" value={ftf === null || ftf === undefined ? "–" : `${ftf.toFixed(1)}%`} pulse={pulse}
           caption={h ? `This month · ${h.reactiveVisitsThisMonth} reactive visits · no repeat within 30 days` : ""} />
       </div>
+
+      <FraudAlerts scope="board" />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-6">

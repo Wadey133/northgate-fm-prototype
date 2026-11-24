@@ -51,7 +51,7 @@ Engineer (phone), Client Manager (laptop), Board Member (laptop), Auditor (lapto
 ## Checks after every change
 
 1. The database is still PostgreSQL. Search the code for `firestore`, `firebase` and `sqlite`: there must be no matches.
-2. Search the code for `UPDATE` or `DELETE` against `job_events`, `ledger_entries` or `stock_movements`: nothing outside the deliberate demo-tamper tool. The database trigger must still reject such changes.
+2. Search the code for `UPDATE` or `DELETE` against `job_events`, `ledger_entries` or `stock_movements`: nothing outside the deliberate demo-tamper tool (`server/src/demo/tamper.ts`, active only when `DEMO_MODE=true`) and tests that prove the triggers reject such changes. The database trigger must still reject such changes.
 3. Type-check and build both frontend and backend without errors. Run the tests.
 4. Open new screens in the browser at 390px and 1440px wide: no overflow, no tiny touch targets.
 5. Re-run the engineer journey for Sam Patel end to end, and confirm earlier features still work.

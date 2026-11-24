@@ -75,6 +75,41 @@ The dev server listens on your network over HTTPS. Phones only allow GPS and the
 
 **Setup:** board questions need `ANTHROPIC_API_KEY` in `.env`. Restart `npm run demo` after adding it. Without a key, the headline figures still work and the question box says what's missing. A per-process limit of 20 questions a minute guards against runaway costs.
 
+## Fraud detection
+
+A detector in the server re-runs four rules at start-up and shortly after every new job event, invoice change or stock movement. It uses the same Postgres `LISTEN/NOTIFY` feed as the live screens. The rules are in `server/src/fraud/rules.ts`:
+
+| Rule | Fires when |
+|---|---|
+| Time claimed without an arrival | Work time is recorded, but no arrival event is within 200 m of any of the site's access points |
+| Just under the approval limit | An approved or sent invoice's net total is within 5% below the single-approver limit (£4,750 to £5,000) |
+| Same person scheduled and approved | Whoever scheduled a job also approved its invoice. The database already blocks this; the rule is the detective control |
+| Parts with no matching job | A part consumed on site has no part-used event, came from another engineer's van, or was used outside the on-site window |
+
+**How alerts work:**
+- **Recorded once:** each rule is a single `INSERT … SELECT … ON CONFLICT DO NOTHING` with a duplicate-prevention key, so an alert is raised once and keeps the evidence as it was when it fired.
+- **Where they appear:** in a card on the Client manager screen (scoped to that manager's customers) and on the Board screen (all customers).
+- **Actions:** **Assign reviewer** and **Mark as explained** (a written explanation is required). Both are logged in the append-only `alert_actions`.
+- **Seeded anomalies:** the two seeded anomalies are flagged as soon as the app starts.
+
+## Auditor
+
+`/auditor` is designed for laptop. Every request runs on a read-only database connection, so the database refuses any write.
+
+- **Records as at:** the trial balance, ledger and invoice statuses as they stood at the end of any date. Statuses are rebuilt from the approval log.
+- **Ledger:** filter by account, dates, text or amount. Every entry links to its invoice or job evidence, and **Export CSV** exports the filtered rows.
+- **Verify integrity:** recomputes the SHA-256 chain over every job event and ledger entry. The result is either *"All N records verified: complete and unaltered"*, or the first broken record with its stored and recomputed hashes.
+- **Sample:** draws 10 random approved or sent invoices. The same seed always gives the same sample. Each gets an evidence pack with 10 checks, printable or savable as PDF; the sample exports to CSV.
+
+### Demo tamper control (demo mode only)
+
+With `DEMO_MODE=true` in `.env`, press **Shift+D** on the Auditor screen to show **Tamper with a row** and **Restore**:
+- **Tamper** adds £1,000 to one sales posting directly in the database.
+- **Verify integrity** then shows the break at that row.
+- **Restore** puts the original back.
+
+This is the only code allowed to bypass the append-only trigger: `server/src/demo/tamper.ts`. It uses the owner role inside one transaction, keeps the original in an owner-only backup table, and isn't loaded at all when demo mode is off.
+
 ### Two-device demo
 
 Open `https://<your PC's IP>:5173/engineer` on a phone and `https://localhost:5173/manager` on the laptop. When Sam signs a job off on the phone, the draft invoice appears in Ready to bill in about a second. `npm run e2e:side-by-side` proves this automatically: an engineer tab at 390 px and a manager tab at 1440 px, timing how long the invoice takes to appear. It saves side-by-side images to `e2e-output/side-by-side/`.
@@ -93,6 +128,7 @@ See `docs/mocked-features.md` for what is simulated.
 | `npm run build` | Type check, then build the web app to `dist/web` (the API serves it when present) |
 | `npm test` | Integration tests (database rules and the engineer API) against separate test databases. The dev data is untouched |
 | `npm run e2e:side-by-side` | Builds, then runs the two-device demo in headless Chrome: the phone completes a job while the laptop watches live, then the invoice is opened, its evidence checked and it is approved. It uses `northgate_e2e` and saves screenshots to `e2e-output/side-by-side/` |
+| `npm run e2e:audit` | Builds, then walks the fraud alert card (evidence, assign, explain) and the Auditor screen: the seal, the tamper caught and restored, as-at dates, sample, evidence pack and CSV exports. Screenshots go to `e2e-output/audit/` |
 | `npm run e2e:board` | Builds, then asks the four suggested board questions at 1440 px, opens Show working and a record link, and checks the headline figures update live. Uses the real model if `ANTHROPIC_API_KEY` is set (a few pence), or replays known-good SQL otherwise. Screenshots go to `e2e-output/board/` |
 | `npm run e2e:engineer` | Builds, then drives Sam's first job end to end in headless Chrome at 390 px (GPS, photos, signature), checks the database, and saves screenshots to `e2e-output/`. It uses its own `northgate_e2e` database. Needs Chrome, or set `CHROME_PATH` |
 
@@ -112,6 +148,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `003_append_only_and_hash_chain.sql` | Append-only triggers, the SHA-256 hash chain, `verify_chain()` and the ledger balance check |
 | `004_app_role_and_views.sql` | App-role grants, plus the views `job_time_on_site`, `invoice_balances` and `van_stock_reconciliation` |
 | `006_billing_live.sql` | Invoice status `pending_second_approval`, `billing_mode` and `parent_invoice_id`; `invoice_adjustments` (append-only, a reason is required); `documents` (append-only certificates with SHA-256); approval-rule and frozen-line triggers; `pg_notify` triggers for live updates |
+| `008_fraud_audit.sql` | Fraud alert types; a duplicate-prevention key, reviewer and explained resolution on `alerts`; the append-only `alert_actions`; `fm.distance_m()`; and the owner-only `demo_tamper_backups` |
 | `007_board_views.sql` | The `board` schema of approved, commented reporting views; the `northgate_board` role (SELECT on `board.*` only); and the append-only `board_questions` log |
 | `005_engineer_journey.sql` | `job_attachments` (photos and signatures, append-only, SHA-256 checked by constraint), `library_documents` (Library procedures), and the `part_collected` event type |
 

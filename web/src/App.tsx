@@ -7,6 +7,8 @@ import { InvoiceView } from "./manager/InvoiceView";
 import { SiteRecord } from "./manager/SiteRecord";
 import { Board } from "./board/Board";
 import { InvoiceRecord, JobRecord } from "./records/Records";
+import { Auditor } from "./auditor/Auditor";
+import { EvidencePack } from "./auditor/Pack";
 
 const ROLES = [
   { path: "/engineer", label: "Engineer" },
@@ -49,15 +51,6 @@ function Header() {
   );
 }
 
-function ComingSoon({ role, prompt }: { role: string; prompt: number }) {
-  return (
-    <div className="mx-auto grid max-w-md place-items-center px-4 py-24 text-center">
-      <p className="text-sm text-mist-400">{role}</p>
-      <h1 className="mt-1 text-2xl font-semibold">Coming in Prompt {prompt}</h1>
-      <p className="mt-2 text-sm text-mist-300">This role's screens aren't built yet. Switch to Engineer to see Sam Patel's day.</p>
-    </div>
-  );
-}
 
 export function App() {
   return (
@@ -74,7 +67,8 @@ export function App() {
           <Route path="/board" element={<Board />} />
           <Route path="/records/jobs/:ref" element={<JobRecord />} />
           <Route path="/records/invoices/:number" element={<InvoiceRecord />} />
-          <Route path="/auditor" element={<ComingSoon role="Auditor" prompt={5} />} />
+          <Route path="/auditor" element={<Auditor />} />
+          <Route path="/auditor/packs/:number" element={<EvidencePack />} />
           <Route path="/data" element={<DataBrowser />} />
           <Route path="*" element={<Navigate to="/engineer" replace />} />
         </Routes>

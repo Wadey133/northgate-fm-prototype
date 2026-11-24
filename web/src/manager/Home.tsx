@@ -5,6 +5,7 @@ import { useLive } from "../live";
 import { ErrorNote, Pill } from "../ui/kit";
 import { STEP_LABELS, type Step } from "../engineer/types";
 import { ActingAs, LiveDot } from "./ActingAs";
+import { FraudAlerts } from "../alerts/FraudAlerts";
 import { ago, clock, dateShort, EVENT_LABEL, gbp, gbp0 } from "./format";
 
 interface InvoiceItem { id: string; number: string; status: string; net: number; gross: number; customer: string; site: string; jobRefs: string[]; jobTitles: string[]; createdAt: string; approvedBy: string | null; canApprove: boolean; blockedReason: string | null; overLimit: boolean }
@@ -105,6 +106,8 @@ export function ManagerHome() {
         <LiveDot connected={connected} />
         <ActingAs onChange={() => void load()} />
       </div>
+
+      <FraudAlerts scope="manager" refreshKey={d.me.id} />
 
       <div className="mb-6 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
         {d.customers.map((c) => (

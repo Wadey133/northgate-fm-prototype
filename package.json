@@ -20,7 +20,8 @@
     "e2e:side-by-side": "npm run build && tsx tests/e2e/side-by-side.ts",
     "demo:urls": "tsx server/src/tools/demo-urls.ts",
     "demo": "npm run db:up && npm run demo:urls && npm run dev",
-    "e2e:board": "npm run build && tsx tests/e2e/board.ts"
+    "e2e:board": "npm run build && tsx tests/e2e/board.ts",
+    "e2e:audit": "npm run build && tsx tests/e2e/audit.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",

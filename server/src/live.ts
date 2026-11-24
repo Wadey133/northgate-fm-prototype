@@ -20,6 +20,13 @@ export class LiveHub {
   private heartbeat: NodeJS.Timeout | null = null;
   private client: pg.Client | null = null;
   private stopped = false;
+  private listeners = new Set<(changes: LiveChange[], count: number) => void>();
+
+  /** Server-side subscribers (the fraud detector) get every coalesced batch too. */
+  subscribe(fn: (changes: LiveChange[], count: number) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
 
   constructor(private readonly connectionString: string) {}
 
@@ -64,6 +71,13 @@ export class LiveHub {
         this.timer = null;
         // Large bursts (a reseed) are summarised rather than sent row by row.
         const changes = batch.length > 200 ? [] : batch;
+        for (const fn of this.listeners) {
+          try {
+            fn(changes, batch.length);
+          } catch {
+            /* a subscriber must never break the stream */
+          }
+        }
         this.write(`event: change\ndata: ${JSON.stringify({ at: new Date().toISOString(), count: batch.length, changes })}\n\n`);
       }, 150);
     }
