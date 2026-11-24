@@ -1,0 +1,131 @@
+import path from "node:path";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import Fastify, { type FastifyInstance } from "fastify";
+import fastifyStatic from "@fastify/static";
+import type pg from "pg";
+
+const APPEND_ONLY = new Set(["job_events", "ledger_entries", "stock_movements"]);
+
+const GROUPS: [string, string[]][] = [
+  ["Customers and sites", ["customers", "contracts", "site_address_lookup", "sites", "site_addresses", "access_points"]],
+  ["Assets", ["assets", "asset_connections", "sensor_readings", "alerts"]],
+  ["People and stock", ["users", "engineers", "engineer_certifications", "vans", "van_stock", "parts", "stock_movements", "van_stock_reconciliation"]],
+  ["Jobs", ["jobs", "job_parts_required", "job_events", "job_time_on_site", "checklist_templates", "checklist_responses"]],
+  ["Finance", ["invoices", "invoice_lines", "invoice_balances", "ledger_accounts", "ledger_entries", "settings"]],
+];
+
+interface Relation {
+  name: string;
+  kind: "table" | "view";
+  rows: number;
+  appendOnly: boolean;
+  group: string;
+}
+
+export function buildApp(db: pg.Pool): FastifyInstance {
+  const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" } });
+
+  async function relations(): Promise<Map<string, { kind: "table" | "view" }>> {
+    const res = await db.query<{ table_name: string; table_type: string }>(
+      `SELECT table_name, table_type FROM information_schema.tables
+        WHERE table_schema = 'fm' AND table_name NOT IN ('schema_migrations', 'chain_heads')`,
+    );
+    return new Map(res.rows.map((r) => [r.table_name, { kind: r.table_type === "VIEW" ? "view" : "table" }]));
+  }
+
+  app.get("/api/health", async () => {
+    const r = await db.query<{ now: Date }>("SELECT now()");
+    return { ok: true, database: "postgresql", time: r.rows[0]?.now };
+  });
+
+  app.get("/api/tables", async (): Promise<{ groups: { name: string; tables: Relation[] }[] }> => {
+    const rels = await relations();
+    const out: { name: string; tables: Relation[] }[] = [];
+    for (const [group, names] of GROUPS) {
+      const tables: Relation[] = [];
+      for (const name of names) {
+        const rel = rels.get(name);
+        if (!rel) continue;
+        const c = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM fm.${quoteIdent(name)}`);
+        tables.push({ name, kind: rel.kind, rows: c.rows[0]?.n ?? 0, appendOnly: APPEND_ONLY.has(name), group });
+      }
+      out.push({ name: group, tables });
+    }
+    return { groups: out };
+  });
+
+  app.get<{ Params: { name: string }; Querystring: { limit?: string; offset?: string; sort?: string; dir?: string; col?: string; val?: string } }>(
+    "/api/tables/:name",
+    async (req, reply) => {
+      const { name } = req.params;
+      const rels = await relations();
+      if (!rels.has(name)) return reply.code(404).send({ error: `Unknown table ${name}` });
+      const cols = await db.query<{ column_name: string; data_type: string }>(
+        `SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'fm' AND table_name = $1 ORDER BY ordinal_position`,
+        [name],
+      );
+      const columnNames = new Set(cols.rows.map((c) => c.column_name));
+      const limit = Math.min(Math.max(Number(req.query.limit ?? 50) || 50, 1), 500);
+      const offset = Math.max(Number(req.query.offset ?? 0) || 0, 0);
+      const defaultSort = columnNames.has("seq") ? "seq" : columnNames.has("recorded_at") ? "recorded_at" : null;
+      const sort = req.query.sort && columnNames.has(req.query.sort) ? req.query.sort : defaultSort;
+      const dir = req.query.dir === "desc" ? "DESC" : "ASC";
+      const params: unknown[] = [];
+      let where = "";
+      if (req.query.col && columnNames.has(req.query.col) && req.query.val !== undefined) {
+        params.push(req.query.val);
+        where = `WHERE ${quoteIdent(req.query.col)}::text = $1`;
+      }
+      const order = sort ? `ORDER BY ${quoteIdent(sort)} ${dir}` : "";
+      const total = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM fm.${quoteIdent(name)} ${where}`, params);
+      const rows = await db.query(`SELECT * FROM fm.${quoteIdent(name)} ${where} ${order} LIMIT ${limit} OFFSET ${offset}`, params);
+      return {
+        name,
+        kind: rels.get(name)?.kind,
+        appendOnly: APPEND_ONLY.has(name),
+        columns: cols.rows.map((c) => ({ name: c.column_name, type: c.data_type })),
+        total: total.rows[0]?.n ?? 0,
+        limit,
+        offset,
+        rows: rows.rows,
+      };
+    },
+  );
+
+  app.get("/api/integrity", async () => {
+    const res = await db.query(
+      `SELECT * FROM fm.verify_chain('job_events') UNION ALL SELECT * FROM fm.verify_chain('ledger_entries') UNION ALL SELECT * FROM fm.verify_chain('stock_movements')`,
+    );
+    return { checkedAt: new Date().toISOString(), chains: res.rows };
+  });
+
+  app.get("/api/summary", async () => {
+    const today = await db.query(
+      `SELECT j.reference, to_char(j.scheduled_start, 'HH24:MI') AS start, j.priority, j.job_type, j.title, s.name AS site, a.tag AS asset
+         FROM fm.jobs j JOIN fm.engineers e ON e.id = j.scheduled_engineer_id JOIN fm.users u ON u.id = e.user_id
+         JOIN fm.sites s ON s.id = j.site_id LEFT JOIN fm.assets a ON a.id = j.asset_id
+        WHERE u.display_name = 'Sam Patel' AND j.scheduled_start::date = current_date ORDER BY j.scheduled_start`,
+    );
+    const finance = await db.query(
+      `SELECT (SELECT count(*)::int FROM fm.invoices) AS invoices,
+              (SELECT coalesce(sum(net_total), 0) FROM fm.invoices WHERE status <> 'draft') AS billed_net,
+              (SELECT coalesce(sum(outstanding), 0) FROM fm.invoice_balances) AS debtors,
+              (SELECT count(*)::int FROM fm.invoice_balances WHERE is_overdue) AS overdue`,
+    );
+    return { samToday: today.rows, finance: finance.rows[0] };
+  });
+
+  // Serve the built front end when it exists (production / `npm start`).
+  const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist/web");
+  if (existsSync(webDist)) {
+    void app.register(fastifyStatic, { root: webDist });
+    app.setNotFoundHandler((req, reply) => (req.url.startsWith("/api/") ? reply.code(404).send({ error: "Not found" }) : reply.sendFile("index.html")));
+  }
+
+  return app;
+}
+
+function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}

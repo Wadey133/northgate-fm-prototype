@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+/* Design tokens: the one place colours, type and radii are defined. */
+@theme {
+  --color-ink-950: #0b1016;
+  --color-ink-900: #10161e;
+  --color-ink-850: #141b24;
+  --color-ink-800: #19212c;
+  --color-ink-700: #243041;
+  --color-ink-600: #334155;
+  --color-mist-400: #94a3b8;
+  --color-mist-300: #b6c2d1;
+  --color-mist-100: #e7edf4;
+  --color-teal-400: #14e0c8;
+  --color-teal-500: #0fc2ad;
+  --color-amber-400: #f5b544;
+  --color-rose-400: #f2667a;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  --radius-card: 1rem;
+}
+
+html, body { background: var(--color-ink-950); color: var(--color-mist-100); }
+body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+::selection { background: color-mix(in oklab, var(--color-teal-400) 35%, transparent); }
