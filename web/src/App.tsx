@@ -5,6 +5,8 @@ import { DataBrowser } from "./pages/DataBrowser";
 import { ManagerHome } from "./manager/Home";
 import { InvoiceView } from "./manager/InvoiceView";
 import { SiteRecord } from "./manager/SiteRecord";
+import { Board } from "./board/Board";
+import { InvoiceRecord, JobRecord } from "./records/Records";
 
 const ROLES = [
   { path: "/engineer", label: "Engineer" },
@@ -69,7 +71,9 @@ export function App() {
           <Route path="/manager" element={<ManagerHome />} />
           <Route path="/manager/invoices/:id" element={<InvoiceView />} />
           <Route path="/manager/sites/:id" element={<SiteRecord />} />
-          <Route path="/board" element={<ComingSoon role="Board member" prompt={4} />} />
+          <Route path="/board" element={<Board />} />
+          <Route path="/records/jobs/:ref" element={<JobRecord />} />
+          <Route path="/records/invoices/:number" element={<InvoiceRecord />} />
           <Route path="/auditor" element={<ComingSoon role="Auditor" prompt={5} />} />
           <Route path="/data" element={<DataBrowser />} />
           <Route path="*" element={<Navigate to="/engineer" replace />} />

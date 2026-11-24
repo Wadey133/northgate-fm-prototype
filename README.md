@@ -63,6 +63,18 @@ The dev server listens on your network over HTTPS. Phones only allow GPS and the
   - Whoever scheduled the work cannot approve it. Sam's 11:45 job was scheduled by Hannah, so its invoice goes to Finance.
   - Lines are frozen once an invoice leaves draft.
 
+## Board questions
+
+`/board` is designed for laptop. It has three live headline figures (revenue this month, jobs completed today, first-time fix rate) and one question box.
+
+1. **Claude writes the query.** Claude Opus 5.5, called only from the server through `@anthropic-ai/sdk`, turns the question into one SQL `SELECT` (structured output). The data dictionary it sees is generated from the comments on the approved `board.*` views, and cached between questions.
+2. **The query is checked.** Postgres's own parser (`libpg-query`) must find exactly one plain `SELECT` that reads only `board.*` views. Writes, multiple statements, `SELECT INTO`, `FOR UPDATE`, `pg_*` functions and data-changing CTEs are rejected.
+3. **The query runs locked down.** It runs as **`northgate_board`**, a database role that can read the board views and nothing else. It runs in a `READ ONLY` transaction that is always rolled back, with a 3-second statement timeout and a 500-row cap. If the SQL fails, Claude gets one retry with the error.
+4. **Claude writes the answer.** A second call phrases a one-sentence answer from the returned rows only. A chart or table is shown, and **Show working** reveals the SQL and the rows, with links to read-only job and invoice records (`/records/...`).
+5. **Every question is logged** in `fm.board_questions` (append-only): the question, SQL, outcome, model, tokens and timing.
+
+**Setup:** board questions need `ANTHROPIC_API_KEY` in `.env`. Restart `npm run demo` after adding it. Without a key, the headline figures still work and the question box says what's missing. A per-process limit of 20 questions a minute guards against runaway costs.
+
 ### Two-device demo
 
 Open `https://<your PC's IP>:5173/engineer` on a phone and `https://localhost:5173/manager` on the laptop. When Sam signs a job off on the phone, the draft invoice appears in Ready to bill in about a second. `npm run e2e:side-by-side` proves this automatically: an engineer tab at 390 px and a manager tab at 1440 px, timing how long the invoice takes to appear. It saves side-by-side images to `e2e-output/side-by-side/`.
@@ -81,6 +93,7 @@ See `docs/mocked-features.md` for what is simulated.
 | `npm run build` | Type check, then build the web app to `dist/web` (the API serves it when present) |
 | `npm test` | Integration tests (database rules and the engineer API) against separate test databases. The dev data is untouched |
 | `npm run e2e:side-by-side` | Builds, then runs the two-device demo in headless Chrome: the phone completes a job while the laptop watches live, then the invoice is opened, its evidence checked and it is approved. It uses `northgate_e2e` and saves screenshots to `e2e-output/side-by-side/` |
+| `npm run e2e:board` | Builds, then asks the four suggested board questions at 1440 px, opens Show working and a record link, and checks the headline figures update live. Uses the real model if `ANTHROPIC_API_KEY` is set (a few pence), or replays known-good SQL otherwise. Screenshots go to `e2e-output/board/` |
 | `npm run e2e:engineer` | Builds, then drives Sam's first job end to end in headless Chrome at 390 px (GPS, photos, signature), checks the database, and saves screenshots to `e2e-output/`. It uses its own `northgate_e2e` database. Needs Chrome, or set `CHROME_PATH` |
 
 ## Database design
@@ -99,6 +112,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `003_append_only_and_hash_chain.sql` | Append-only triggers, the SHA-256 hash chain, `verify_chain()` and the ledger balance check |
 | `004_app_role_and_views.sql` | App-role grants, plus the views `job_time_on_site`, `invoice_balances` and `van_stock_reconciliation` |
 | `006_billing_live.sql` | Invoice status `pending_second_approval`, `billing_mode` and `parent_invoice_id`; `invoice_adjustments` (append-only, a reason is required); `documents` (append-only certificates with SHA-256); approval-rule and frozen-line triggers; `pg_notify` triggers for live updates |
+| `007_board_views.sql` | The `board` schema of approved, commented reporting views; the `northgate_board` role (SELECT on `board.*` only); and the append-only `board_questions` log |
 | `005_engineer_journey.sql` | `job_attachments` (photos and signatures, append-only, SHA-256 checked by constraint), `library_documents` (Library procedures), and the `part_collected` event type |
 
 ### Integrity rules enforced by the database

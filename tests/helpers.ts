@@ -27,6 +27,9 @@ export async function freshDatabase(name: string, today?: string) {
   const owner = makePool(withDb(ownerUrl, name));
   const app = makePool(withDb(appUrl, name));
   const read = makePool(withDb(appUrl, name), true);
+  const boardUrl = process.env.BOARD_DATABASE_URL;
+  if (!boardUrl) throw new Error("Set BOARD_DATABASE_URL in .env (see .env.example)");
+  const board = new pg.Pool({ connectionString: withDb(boardUrl, name), max: 3, options: "-c search_path=board -c timezone=Europe/London -c default_transaction_read_only=on -c statement_timeout=3000" });
   const facts = await seed(owner, { today, log: () => undefined });
-  return { owner, app, read, facts, close: () => Promise.all([owner.end(), app.end(), read.end()]) };
+  return { owner, app, read, board, facts, close: () => Promise.all([owner.end(), app.end(), read.end(), board.end()]) };
 }

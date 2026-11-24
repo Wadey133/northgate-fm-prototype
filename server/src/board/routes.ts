@@ -1,0 +1,90 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type pg from "pg";
+import { invoiceDetail } from "../billing/manager.js";
+import { ask, BoardError, headlines, history, type BoardDeps } from "./service.js";
+
+const DEMO_BOARD_MEMBER = process.env.DEMO_BOARD_MEMBER ?? "Fiona Ashworth";
+const REF = /^[A-Z]{2,4}-[0-9]{6}$/;
+
+function device(req: FastifyRequest): string {
+  const d = req.headers["x-device-id"];
+  return typeof d === "string" && /^[a-zA-Z0-9._-]{6,64}$/.test(d) ? d : "web-unknown";
+}
+
+// A small per-process limit so a stuck key or a loop cannot run up a large API bill.
+const recent: number[] = [];
+function rateLimited(): boolean {
+  const now = Date.now();
+  while (recent.length && now - recent[0]! > 60_000) recent.shift();
+  if (recent.length >= 20) return true;
+  recent.push(now);
+  return false;
+}
+
+export function boardRoutes(app: FastifyInstance, deps: BoardDeps) {
+  const member = async () => {
+    const r = await deps.read.query("SELECT id, display_name FROM fm.users WHERE display_name = $1 AND role = 'board'", [DEMO_BOARD_MEMBER]);
+    if (!r.rows[0]) throw new BoardError("Board member not found", 500);
+    return { id: r.rows[0].id as string, name: r.rows[0].display_name as string };
+  };
+
+  app.get("/api/board/headlines", async () => ({ ...(await headlines(deps.board)), aiConfigured: !!deps.translator, me: await member() }));
+
+  app.get("/api/board/history", async () => ({ questions: await history(deps.read) }));
+
+  app.post<{ Body: { question?: string } }>("/api/board/ask", async (req, reply) => {
+    if (rateLimited()) return reply.code(429).send({ error: "Too many questions in the last minute. Please wait a moment." });
+    try {
+      const me = await member();
+      return await ask(deps, String(req.body?.question ?? ""), { id: me.id, device: device(req) });
+    } catch (err) {
+      if (err instanceof BoardError) return reply.code(err.status).send({ error: err.message });
+      throw err;
+    }
+  });
+
+  // Read-only records behind board answers (also for the auditor role later).
+  app.get<{ Params: { ref: string } }>("/api/records/jobs/:ref", async (req, reply) => {
+    if (!REF.test(req.params.ref)) return reply.code(404).send({ error: "Not found" });
+    const r = await jobRecord(deps.read, req.params.ref);
+    return r ?? reply.code(404).send({ error: "Job not found" });
+  });
+
+  app.get<{ Params: { number: string } }>("/api/records/invoices/:number", async (req, reply) => {
+    if (!REF.test(req.params.number)) return reply.code(404).send({ error: "Not found" });
+    const id = (await deps.read.query("SELECT id FROM fm.invoices WHERE invoice_number = $1", [req.params.number])).rows[0]?.id as string | undefined;
+    if (!id) return reply.code(404).send({ error: "Invoice not found" });
+    // Finance scope for reading only; this route never offers or performs any action.
+    const detail = await invoiceDetail(deps.read, id, { id: "00000000-0000-0000-0000-000000000000", name: "Read-only viewer", role: "finance", device: "" });
+    const { approval: _approval, me: _me, ...record } = detail;
+    return record;
+  });
+}
+
+async function jobRecord(read: pg.Pool, ref: string) {
+  const j = (await read.query(
+    `SELECT bj.*, a.make, a.model, a.name AS asset_name, a.condition_grade, l.building_name, l.street, l.town, l.postcode
+       FROM board.jobs bj JOIN fm.assets a ON a.id = bj.asset_id JOIN fm.sites s ON s.id = bj.site_id JOIN fm.site_address_lookup l ON l.uprn = s.uprn
+      WHERE bj.job_reference = $1`, [ref])).rows[0];
+  if (!j) return null;
+  const [events, attachments, documents, invoices, movements] = await Promise.all([
+    read.query("SELECT id, seq, event_type, occurred_at, latitude, longitude, location_accuracy_m, device_id, payload, hash, prev_hash FROM fm.job_events WHERE job_id = $1 ORDER BY seq", [j.job_id]),
+    read.query("SELECT id, kind, sha256 FROM fm.job_attachments WHERE job_id = $1 ORDER BY created_at", [j.job_id]),
+    read.query("SELECT id, reference, title, sha256 FROM fm.documents WHERE job_id = $1 ORDER BY created_at", [j.job_id]),
+    read.query("SELECT DISTINCT i.invoice_number, i.status, i.net_total FROM fm.invoices i JOIN fm.invoice_lines l ON l.invoice_id = i.id WHERE l.job_id = $1", [j.job_id]),
+    read.query("SELECT m.seq, p.catalogue_code, p.description, m.quantity, m.unit_cost, m.from_type, m.to_type, m.occurred_at, m.hash FROM fm.stock_movements m JOIN fm.parts p ON p.id = m.part_id WHERE m.job_id = $1 ORDER BY m.seq", [j.job_id]),
+  ]);
+  return {
+    job: {
+      reference: j.job_reference, title: j.title, jobType: j.job_type, priority: j.priority, status: j.status,
+      site: j.site_name, customer: j.customer_name, address: [j.building_name, j.street, j.town, j.postcode].filter(Boolean).join(", "),
+      asset: `${j.asset_tag} · ${j.asset_name}`, assetDetail: `${j.make} ${j.model} · grade ${j.condition_grade}`, engineer: j.engineer_name,
+      reportedAt: j.reported_at, arrivedAt: j.arrived_at, completedAt: j.completed_at, workHours: j.work_hours === null ? null : Number(j.work_hours),
+      partsCost: Number(j.parts_cost), invoicedNet: Number(j.invoiced_net),
+    },
+    events: events.rows.map((e) => ({ id: e.id, seq: e.seq, type: e.event_type, at: e.occurred_at, lat: e.latitude === null ? null : Number(e.latitude), lng: e.longitude === null ? null : Number(e.longitude), accuracy: e.location_accuracy_m === null ? null : Number(e.location_accuracy_m), deviceId: e.device_id, payload: e.payload, hash: e.hash, prevHash: e.prev_hash })),
+    attachments: attachments.rows, documents: documents.rows,
+    invoices: invoices.rows.map((i) => ({ number: i.invoice_number, status: i.status, net: Number(i.net_total) })),
+    movements: movements.rows.map((m) => ({ seq: m.seq, code: m.catalogue_code, description: m.description, quantity: m.quantity, unitCost: Number(m.unit_cost), from: m.from_type, to: m.to_type, at: m.occurred_at, hash: m.hash })),
+  };
+}

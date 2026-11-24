@@ -41,6 +41,7 @@ export async function seed(pool: pg.Pool, opts: { today?: string; log?: (m: stri
 
   const client = await pool.connect();
   try {
+    await client.query("DROP SCHEMA IF EXISTS board CASCADE");
     await client.query("DROP SCHEMA IF EXISTS fm CASCADE");
   } finally {
     client.release();

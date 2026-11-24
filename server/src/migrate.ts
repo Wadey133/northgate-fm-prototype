@@ -40,9 +40,9 @@ export async function migrate(pool: pg.Pool, log: (msg: string) => void = consol
       }
     }
     // Give the restricted app role its login (password from .env, never from a migration file).
-    const appPassword = process.env.APP_DB_PASSWORD;
-    if (appPassword) {
-      await client.query(`ALTER ROLE northgate_app WITH LOGIN PASSWORD ${client.escapeLiteral(appPassword)}`);
+    const logins: [string, string | undefined][] = [["northgate_app", process.env.APP_DB_PASSWORD], ["northgate_board", process.env.BOARD_DB_PASSWORD]];
+    for (const [role, password] of logins) {
+      if (password) await client.query(`ALTER ROLE ${role} WITH LOGIN PASSWORD ${client.escapeLiteral(password)}`);
     }
   } finally {
     client.release();

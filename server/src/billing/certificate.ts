@@ -37,14 +37,13 @@ export async function fileCertificate(client: pg.PoolClient, jobId: string, sour
   if (!j) throw new Error("Job not found for certificate");
   const docType = DOC_TYPES[j.asset_type as string] ?? DEFAULT_TYPE;
 
-  const [events, certs, checklists, signature] = await Promise.all([
-    client.query("SELECT seq, event_type, occurred_at, payload, hash FROM fm.job_events WHERE job_id = $1 ORDER BY seq", [jobId]),
-    client.query("SELECT cert_type, reference, expires_on FROM fm.engineer_certifications WHERE engineer_id = $1 AND expires_on >= current_date", [j.engineer_id]),
-    client.query(
-      `SELECT t.phase, t.name, t.items, r.answers FROM fm.checklist_responses r JOIN fm.checklist_templates t ON t.id = r.template_id
-        WHERE r.job_id = $1 ORDER BY r.completed_at`, [jobId]),
-    client.query("SELECT content FROM fm.job_attachments WHERE job_id = $1 AND kind = 'signature' ORDER BY created_at DESC LIMIT 1", [jobId]),
-  ]);
+  // One connection inside the sign-off transaction: queries run one after another, not in parallel.
+  const events = await client.query("SELECT seq, event_type, occurred_at, payload, hash FROM fm.job_events WHERE job_id = $1 ORDER BY seq", [jobId]);
+  const certs = await client.query("SELECT cert_type, reference, expires_on FROM fm.engineer_certifications WHERE engineer_id = $1 AND expires_on >= current_date", [j.engineer_id]);
+  const checklists = await client.query(
+    `SELECT t.phase, t.name, t.items, r.answers FROM fm.checklist_responses r JOIN fm.checklist_templates t ON t.id = r.template_id
+      WHERE r.job_id = $1 ORDER BY r.completed_at`, [jobId]);
+  const signature = await client.query("SELECT content FROM fm.job_attachments WHERE job_id = $1 AND kind = 'signature' ORDER BY created_at DESC LIMIT 1", [jobId]);
   const ev = events.rows as { seq: number; event_type: string; occurred_at: Date; payload: Record<string, unknown>; hash: string }[];
   const first = (t: string) => ev.find((e) => e.event_type === t);
   const signed = ev.find((e) => e.event_type === "signed_off");

@@ -13,6 +13,8 @@
   --color-mist-100: #e7edf4;
   --color-teal-400: #14e0c8;
   --color-teal-500: #0fc2ad;
+  /* Chart marks: validated for lightness, chroma and contrast on the dark chart surface (dataviz validator). */
+  --color-chart-1: #0ea596;
   --color-amber-400: #f5b544;
   --color-rose-400: #f2667a;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
