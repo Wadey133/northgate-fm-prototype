@@ -47,7 +47,7 @@ describe("seed data", () => {
   it("has the requested volumes", async () => {
     const r = await one<Record<string, number>>(owner, `SELECT
       (SELECT count(*)::int FROM customers) customers, (SELECT count(*)::int FROM sites) sites,
-      (SELECT count(*)::int FROM assets) assets, (SELECT count(*)::int FROM engineers) engineers,
+      (SELECT count(*)::int FROM assets WHERE asset_class = 'plant') assets, (SELECT count(*)::int FROM engineers) engineers,
       (SELECT count(*)::int FROM vans) vans, (SELECT count(*)::int FROM engineers WHERE van_id IS NULL) no_van,
       (SELECT count(DISTINCT van_id)::int FROM van_stock) vans_with_stock,
       (SELECT count(*)::int FROM jobs WHERE status = 'completed') completed,

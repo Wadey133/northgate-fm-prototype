@@ -1,5 +1,6 @@
 import { appPool, boardPool, ownerPool, readOnlyPool } from "./db.js";
 import { FraudDetector } from "./fraud/detector.js";
+import { SensorSimulator } from "./building/simulator.js";
 import { demoModeEnabled } from "./demo/tamper.js";
 import { ClaudeTranslator } from "./board/translator.js";
 import { buildApp } from "./app.js";
@@ -15,11 +16,13 @@ if (!translator) console.warn("ANTHROPIC_API_KEY is not set: board questions are
 // Demo mode only: the simulated-tamper control needs the owner role (see server/src/demo/tamper.ts).
 const demoOwner = demoModeEnabled() ? ownerPool() : undefined;
 if (demoOwner) console.warn("DEMO_MODE is on: the simulated database tamper control is available on the Auditor screen (Shift+D)");
-const app = buildApp({ read, write, live, board: { pool: board, translator }, demoOwner });
+// SIMULATION ONLY: stands in for a BMS feed (see server/src/building/simulator.ts).
+const simulator = new SensorSimulator(write);
+const app = buildApp({ read, write, live, board: { pool: board, translator }, demoOwner, simulator });
 const detector = new FraudDetector(write, (m) => app.log.info(m));
 const port = Number(process.env.API_PORT ?? process.env.PORT ?? 3001);
 
-live.start().then(() => detector.start(live)).then(() => app.listen({ port, host: "0.0.0.0" })).catch((err: unknown) => {
+live.start().then(() => detector.start(live)).then(() => simulator.start(live)).then(() => app.listen({ port, host: "0.0.0.0" })).catch((err: unknown) => {
   app.log.error(err);
   process.exit(1);
 });
@@ -27,6 +30,7 @@ live.start().then(() => detector.start(live)).then(() => app.listen({ port, host
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     detector.stop();
+    simulator.stop();
     void app.close().then(() => Promise.all([read.end(), write.end(), board.end(), live.stop(), demoOwner?.end()])).then(() => process.exit(0));
   });
 }

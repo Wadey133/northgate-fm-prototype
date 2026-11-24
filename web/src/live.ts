@@ -8,6 +8,7 @@ export interface LiveChange {
   event_type: string | null;
   status: string | null;
   customer_id: string | null;
+  site_ids?: string[];
 }
 
 /** Subscribes to /api/stream (Server-Sent Events fed by Postgres LISTEN/NOTIFY). The browser reconnects on its own. */

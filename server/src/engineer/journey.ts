@@ -121,6 +121,8 @@ export const METRIC_UNITS: Record<string, { label: string; unit: string }> = {
   supply_air_temp_c: { label: "Supply air", unit: "°C" },
   filter_dp_pa: { label: "Filter pressure drop", unit: "Pa" },
   stored_temp_c: { label: "Stored temperature", unit: "°C" },
+  zone_temp_c: { label: "Room temperature", unit: "°C" },
+  outlet_temp_c: { label: "Outlet temperature", unit: "°C" },
 };
 
 export const READING_METRICS: Record<string, string[]> = {

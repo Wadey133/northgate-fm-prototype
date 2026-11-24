@@ -9,6 +9,7 @@ import { Board } from "./board/Board";
 import { InvoiceRecord, JobRecord } from "./records/Records";
 import { Auditor } from "./auditor/Auditor";
 import { EvidencePack } from "./auditor/Pack";
+import { BuildingView } from "./building/BuildingView";
 
 const ROLES = [
   { path: "/engineer", label: "Engineer" },
@@ -21,7 +22,9 @@ const ROLES = [
 function Header() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const active = ROLES.find((r) => pathname.startsWith(r.path))?.path ?? "/engineer";
+  const { search } = useLocation();
+  const active = pathname.startsWith("/sites/") ? (search.includes("as=engineer") ? "/engineer" : "/manager")
+    : pathname.startsWith("/records/") ? "/board" : ROLES.find((r) => pathname.startsWith(r.path))?.path ?? "/engineer";
   return (
     <header className="sticky top-0 z-30 border-b border-ink-700/60 bg-ink-950/85 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4 sm:px-6">
@@ -69,6 +72,7 @@ export function App() {
           <Route path="/records/invoices/:number" element={<InvoiceRecord />} />
           <Route path="/auditor" element={<Auditor />} />
           <Route path="/auditor/packs/:number" element={<EvidencePack />} />
+          <Route path="/sites/:id" element={<BuildingView />} />
           <Route path="/data" element={<DataBrowser />} />
           <Route path="*" element={<Navigate to="/engineer" replace />} />
         </Routes>

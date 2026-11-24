@@ -31,7 +31,11 @@ export async function clickWhenEnabled(page: Page, label: string) {
 
 export async function tickAll(page: Page) {
   const boxes = await page.$$("label:has(input[type=checkbox]:not(:checked))");
-  for (const b of boxes) await b.click();
+  for (const b of boxes) {
+    // Bring each one to the middle of the screen first, clear of the sticky header and action bar.
+    await b.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await b.click();
+  }
 }
 
 export interface JobPoints {

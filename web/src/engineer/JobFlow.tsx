@@ -88,6 +88,7 @@ export function JobFlow() {
           <p className="truncate text-sm font-medium">{d.site.name}</p>
           <p className="truncate text-xs text-mist-400">{d.job.reference} · {d.asset.tag} · {step === "complete" ? "Complete" : STEP_LABELS[step]}</p>
         </div>
+        <Link to={`/sites/${d.site.id}?as=engineer`} className="inline-flex min-h-11 items-center rounded-full border border-ink-700 px-3 text-xs text-mist-300" data-testid="building-link">Building</Link>
         <button onClick={() => setTrailOpen(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-ink-700 px-3 text-xs text-mist-300">
           <span className="text-amber-400"><Lock className="size-3" /></span>Event trail <span className="font-mono text-teal-400">{d.events.length}</span>
         </button>

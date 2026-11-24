@@ -53,11 +53,11 @@ export function BarChart({ data, format, title }: { data: Datum[]; format: Value
 }
 
 /** Line over time: 2 px line, hairline baseline and two recessive gridlines, crosshair tooltip on hover. */
-export function LineChart({ data, format, title }: { data: Datum[]; format: ValueFormat; title: string }) {
+export function LineChart({ data, format, title, domain }: { data: Datum[]; format: ValueFormat; title: string; domain?: [number, number] }) {
   const [hover, setHover] = useState<number | null>(null);
   const W = 720, H = 240, L = 64, R = 16, T = 16, B = 32;
-  const max = Math.max(...data.map((d) => d.value), 0) * 1.1 || 1;
-  const min = Math.min(0, ...data.map((d) => d.value));
+  const max = domain ? domain[1] : Math.max(...data.map((d) => d.value), 0) * 1.1 || 1;
+  const min = domain ? domain[0] : Math.min(0, ...data.map((d) => d.value));
   const x = (i: number) => L + (data.length <= 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (data.length - 1));
   const y = (v: number) => T + (H - T - B) * (1 - (v - min) / (max - min || 1));
   const path = data.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.value).toFixed(1)}`).join(" ");

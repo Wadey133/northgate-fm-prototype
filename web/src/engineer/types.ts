@@ -61,7 +61,7 @@ export interface Progress {
 
 export interface JobDetail {
   job: { id: string; reference: string; title: string; description: string; priority: string; jobType: string; status: string; windowStart: string; windowEnd: string; reportedAt: string };
-  site: { name: string; customer: string; uprn: string; address: string };
+  site: { id: string; name: string; customer: string; uprn: string; address: string };
   accessPoint: { id: string; label: string; lat: number; lng: number; threeWords: string; instructions: string; photoUrl: string };
   asset: {
     tag: string; name: string; type: string; make: string; model: string; serial: string; installDate: string; grade: string; location: string; qr: string;

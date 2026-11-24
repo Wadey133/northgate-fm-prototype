@@ -11,6 +11,7 @@ export interface LiveChange {
   event_type: string | null;
   status: string | null;
   customer_id: string | null;
+  site_ids?: string[];
 }
 
 export class LiveHub {

@@ -443,3 +443,88 @@ export const LIBRARY: LibraryDoc[] = [
     "Check the tightening dimension against the nameplate.", "Re-gasket if leaking (book a planned shutdown).",
   ], safety: ["Isolate both circuits and allow them to cool."] },
 ];
+
+// ------------------------------------------------------------------ Building view (Prompt 6)
+
+export type SystemName = "heating" | "water_hygiene" | "electrical" | "fire" | "fabric";
+export type BuildingType = "valve" | "heating_zone" | "dhw_outlet" | "distribution_board" | "emergency_lighting" | "fire_alarm_panel" | "fire_doors" | "roof" | "windows";
+
+/** Expected life (years) and typical replacement cost (GBP) per asset type: used by the health score and 5-year forecast. */
+export const LIFECYCLE: Record<AssetType | BuildingType, { system: SystemName; life: number; cost: number }> = {
+  boiler: { system: "heating", life: 20, cost: 18000 },
+  chiller: { system: "heating", life: 20, cost: 45000 },
+  pump: { system: "heating", life: 15, cost: 3200 },
+  ahu: { system: "heating", life: 25, cost: 28000 },
+  heat_exchanger: { system: "heating", life: 20, cost: 6500 },
+  pressurisation_unit: { system: "heating", life: 15, cost: 2800 },
+  water_heater: { system: "water_hygiene", life: 20, cost: 9500 },
+  valve: { system: "heating", life: 15, cost: 650 },
+  heating_zone: { system: "heating", life: 25, cost: 12000 },
+  dhw_outlet: { system: "water_hygiene", life: 15, cost: 180 },
+  distribution_board: { system: "electrical", life: 25, cost: 4500 },
+  emergency_lighting: { system: "electrical", life: 15, cost: 6800 },
+  fire_alarm_panel: { system: "fire", life: 15, cost: 5200 },
+  fire_doors: { system: "fire", life: 25, cost: 14000 },
+  roof: { system: "fabric", life: 30, cost: 60000 },
+  windows: { system: "fabric", life: 30, cost: 38000 },
+};
+
+export interface BuildingSlot {
+  tag: string;
+  type: BuildingType;
+  name: (zoneNames: [string, string]) => string;
+  location: string;
+  assetClass: "distribution" | "building";
+  sensors: string[];
+  yearRange: [number, number];
+  make: string;
+  model: string;
+}
+
+export const BUILDING_TEMPLATE: BuildingSlot[] = [
+  { tag: "V-01", type: "valve", name: (z) => `Zone valve: ${z[0]}`, location: "Plant room manifold", assetClass: "distribution", sensors: [], yearRange: [2010, 2022], make: "Pennine Controls", model: "PC Motorised 2-port 28 mm" },
+  { tag: "V-02", type: "valve", name: (z) => `Zone valve: ${z[1]}`, location: "Plant room manifold", assetClass: "distribution", sensors: [], yearRange: [2010, 2022], make: "Pennine Controls", model: "PC Motorised 2-port 28 mm" },
+  { tag: "Z-01", type: "heating_zone", name: (z) => z[0], location: "Ground floor", assetClass: "distribution", sensors: ["zone_temp_c"], yearRange: [2002, 2018], make: "Various", model: "Radiators and pipework" },
+  { tag: "Z-02", type: "heating_zone", name: (z) => z[1], location: "First floor", assetClass: "distribution", sensors: ["zone_temp_c"], yearRange: [2002, 2018], make: "Various", model: "Radiators and pipework" },
+  { tag: "O-01", type: "dhw_outlet", name: () => "Sentinel outlet: nearest (staff kitchen)", location: "Ground floor", assetClass: "distribution", sensors: ["outlet_temp_c"], yearRange: [2012, 2023], make: "Wharfedale Sanitary", model: "TMV3 basin mixer" },
+  { tag: "O-02", type: "dhw_outlet", name: () => "Sentinel outlet: furthest (first floor WC)", location: "First floor", assetClass: "distribution", sensors: ["outlet_temp_c"], yearRange: [2012, 2023], make: "Wharfedale Sanitary", model: "TMV3 basin mixer" },
+  { tag: "DB-01", type: "distribution_board", name: () => "Main distribution board", location: "Electrical intake room", assetClass: "building", sensors: [], yearRange: [1998, 2020], make: "Calder Electrical", model: "CE 3-phase 24-way TP&N" },
+  { tag: "EL-01", type: "emergency_lighting", name: () => "Emergency lighting system", location: "Throughout", assetClass: "building", sensors: [], yearRange: [2006, 2021], make: "Tees Safety Lighting", model: "TSL self-test LED" },
+  { tag: "FA-01", type: "fire_alarm_panel", name: () => "Fire alarm panel", location: "Main entrance", assetClass: "building", sensors: [], yearRange: [2008, 2022], make: "Northstar Fire", model: "NF 4-loop addressable" },
+  { tag: "FD-01", type: "fire_doors", name: () => "Fire doors (full set)", location: "Throughout", assetClass: "building", sensors: [], yearRange: [1995, 2019], make: "Various", model: "FD30S door sets" },
+  { tag: "RF-01", type: "roof", name: () => "Roof covering", location: "Roof", assetClass: "building", sensors: [], yearRange: [1992, 2017], make: "Various", model: "Single-ply membrane" },
+  { tag: "WN-01", type: "windows", name: () => "Windows", location: "Envelope", assetClass: "building", sensors: [], yearRange: [1994, 2016], make: "Various", model: "Double-glazed aluminium" },
+];
+
+/** Pipework added for the Building schematic: zone valves to zones, cylinder to outlets. */
+export const BUILDING_CONNECTIONS: Record<SiteDef["template"], [string, string, string][]> = {
+  cooling: [["P-01", "V-01", "heating_flow"], ["P-01", "V-02", "heating_flow"], ["V-01", "Z-01", "heating_flow"], ["V-02", "Z-02", "heating_flow"],
+    ["Z-01", "B-01", "heating_return"], ["Z-02", "B-02", "heating_return"], ["WH-01", "O-01", "dhw_flow"], ["WH-01", "O-02", "dhw_flow"]],
+  heating: [["P-01", "V-01", "heating_flow"], ["P-01", "V-02", "heating_flow"], ["P-02", "V-01", "heating_flow"], ["P-02", "V-02", "heating_flow"],
+    ["V-01", "Z-01", "heating_flow"], ["V-02", "Z-02", "heating_flow"], ["Z-01", "B-01", "heating_return"], ["Z-02", "B-02", "heating_return"],
+    ["WH-01", "O-01", "dhw_flow"], ["WH-01", "O-02", "dhw_flow"]],
+};
+
+export const ZONE_NAMES: Record<string, [string, string]> = {
+  "GP surgery": ["Ground floor: reception and consulting rooms", "First floor: treatment and admin"],
+  "Health centre": ["Ground floor: clinics", "First floor: offices"],
+  "Secondary school": ["Teaching block A", "Sports hall and changing"],
+  "Primary school": ["Classrooms", "Hall and kitchen"],
+  "Care home": ["Ground floor: lounges and dining", "First floor: residents' rooms"],
+  "Hotel (120 rooms)": ["Public areas and restaurant", "Guest bedroom floors"],
+  "Hotel (84 rooms)": ["Public areas and restaurant", "Guest bedroom floors"],
+  "Distribution centre": ["Office block", "Goods-in and welfare"],
+  "Offices and laboratories": ["Offices", "Laboratories"],
+  Laboratories: ["Laboratories", "Write-up offices"],
+};
+
+export const CERTIFICATES: { type: string; system: SystemName; months: number; cost: number; provider: string; needs?: AssetType }[] = [
+  { type: "gas_safety", system: "heating", months: 12, cost: 120, provider: "Northgate FM (in-house, Gas Safe)" },
+  { type: "fgas_leak_check", system: "heating", months: 12, cost: 150, provider: "Northgate FM (in-house, F-Gas)", needs: "chiller" },
+  { type: "legionella_risk_assessment", system: "water_hygiene", months: 24, cost: 380, provider: "Aire Water Hygiene Ltd" },
+  { type: "eicr", system: "electrical", months: 60, cost: 650, provider: "Ridings Electrical Testing Ltd" },
+  { type: "emergency_lighting_test", system: "electrical", months: 12, cost: 180, provider: "Ridings Electrical Testing Ltd" },
+  { type: "fire_alarm_service", system: "fire", months: 6, cost: 240, provider: "Northstar Fire Services" },
+  { type: "fire_risk_assessment", system: "fire", months: 12, cost: 450, provider: "Pennine Fire Safety Consultants" },
+  { type: "asbestos_survey", system: "fabric", months: 12, cost: 320, provider: "Tees Asbestos Surveys Ltd" },
+];

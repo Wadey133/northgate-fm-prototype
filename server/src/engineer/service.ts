@@ -163,7 +163,7 @@ export async function jobDetail(db: pg.Pool, actor: Actor, jobId: string) {
 
   return {
     job: { id: j.id, reference: j.reference, title: j.title, description: j.description, priority: j.priority, jobType: j.job_type, status: j.status, windowStart: j.scheduled_start, windowEnd: j.scheduled_end, reportedAt: j.reported_at },
-    site: { name: j.site_name, customer: j.customer, uprn: j.uprn, address: [j.building_name, j.street, j.locality, j.town, j.postcode].filter(Boolean).join(", ") },
+    site: { id: j.site_id, name: j.site_name, customer: j.customer, uprn: j.uprn, address: [j.building_name, j.street, j.locality, j.town, j.postcode].filter(Boolean).join(", ") },
     accessPoint: { id: j.ap_id, label: j.ap_label, ...accessPoint, threeWords: j.three_word_label, instructions: j.instructions, photoUrl: j.photo_url },
     asset: {
       tag: j.tag, name: j.asset_name, type: j.asset_type, make: j.make, model: j.model, serial: j.serial_number, installDate: j.install_date,

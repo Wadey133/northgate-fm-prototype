@@ -110,6 +110,27 @@ With `DEMO_MODE=true` in `.env`, press **Shift+D** on the Auditor screen to show
 
 This is the only code allowed to bypass the append-only trigger: `server/src/demo/tamper.ts`. It uses the owner role inside one transaction, keeps the original in an owner-only backup table, and isn't loaded at all when demo mode is off.
 
+## Building view
+
+`/sites/:id` is for the client manager (linked from each customer card on their home screen) and the engineer (**Building** on any job). It works on laptop and phone.
+
+- **Live schematic:** generated from the site's assets and `asset_connections` (`server/src/building/layout.ts`), with no per-site drawing.
+  - **Layout:** columns by role (heat sources › pumps › valves and cylinder › zones, air handling and outlets) and lanes by circuit (heating, chilled water, hot water).
+  - **Pipes:** coloured blue to amber by water temperature, animated while flowing; returns are dashed.
+  - **Readings:** each component is labelled with its latest values.
+  - **Phone:** pinch or drag to zoom.
+- **Sensor simulator** (`server/src/building/simulator.ts`, simulation only): writes `sensor_readings` every 5 s for sites someone has open, and every 15 minutes for the rest.
+  - Faults in `sensor_faults` hold a reading at its fault level until a job on the cause component records *work end*. The fault then clears, its sensor alert resolves, and readings recover.
+  - Riverside Medical Centre's Boiler 1 starts in a low-pressure lockout linked to Sam Patel's 08:00 job. When he finishes the work, the schematic recovers live.
+- **Out of range:** the reading rules are in `server/src/building/thresholds.ts`, for example pressure below 0.8 bar, stored hot water below 60 °C, or vibration above 4.5 mm/s.
+  - A component in alarm pulses red.
+  - **Raise job** creates a reactive job with the readings attached (`job_source_readings`).
+  - A component that already has a job, or whose problem is caused by one that does (shared pressure, cool rooms), links to that job instead.
+- **Building health score** (`server/src/building/health.ts`, a transparent heuristic): out of 100, from five systems.
+  - **System weights:** heating 30%, water hygiene 25%, fire 20%, electrical 15%, fabric 10%.
+  - **Inputs per system:** condition grades, planned maintenance on time, repeat reactive visits, certificates in date, and sensor anomalies.
+  - **Also shown:** a 12-month trend, the top three risks, prioritised actions with estimated costs, and a five-year spend forecast (planned, reactive, replacements, certificates; 3% a year inflation).
+
 ### Two-device demo
 
 Open `https://<your PC's IP>:5173/engineer` on a phone and `https://localhost:5173/manager` on the laptop. When Sam signs a job off on the phone, the draft invoice appears in Ready to bill in about a second. `npm run e2e:side-by-side` proves this automatically: an engineer tab at 390 px and a manager tab at 1440 px, timing how long the invoice takes to appear. It saves side-by-side images to `e2e-output/side-by-side/`.
@@ -128,6 +149,7 @@ See `docs/mocked-features.md` for what is simulated.
 | `npm run build` | Type check, then build the web app to `dist/web` (the API serves it when present) |
 | `npm test` | Integration tests (database rules and the engineer API) against separate test databases. The dev data is untouched |
 | `npm run e2e:side-by-side` | Builds, then runs the two-device demo in headless Chrome: the phone completes a job while the laptop watches live, then the invoice is opened, its evidence checked and it is approved. It uses `northgate_e2e` and saves screenshots to `e2e-output/side-by-side/` |
+| `npm run e2e:building` | Builds, then shows Riverside's schematic in fault on the laptop while Sam completes the job on a 390 px phone; the laptop recovers by itself. Then raises a job from a fault at another site and pinch-zooms on the phone. Screenshots go to `e2e-output/building/` |
 | `npm run e2e:audit` | Builds, then walks the fraud alert card (evidence, assign, explain) and the Auditor screen: the seal, the tamper caught and restored, as-at dates, sample, evidence pack and CSV exports. Screenshots go to `e2e-output/audit/` |
 | `npm run e2e:board` | Builds, then asks the four suggested board questions at 1440 px, opens Show working and a record link, and checks the headline figures update live. Uses the real model if `ANTHROPIC_API_KEY` is set (a few pence), or replays known-good SQL otherwise. Screenshots go to `e2e-output/board/` |
 | `npm run e2e:engineer` | Builds, then drives Sam's first job end to end in headless Chrome at 390 px (GPS, photos, signature), checks the database, and saves screenshots to `e2e-output/`. It uses its own `northgate_e2e` database. Needs Chrome, or set `CHROME_PATH` |
@@ -148,6 +170,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `003_append_only_and_hash_chain.sql` | Append-only triggers, the SHA-256 hash chain, `verify_chain()` and the ledger balance check |
 | `004_app_role_and_views.sql` | App-role grants, plus the views `job_time_on_site`, `invoice_balances` and `van_stock_reconciliation` |
 | `006_billing_live.sql` | Invoice status `pending_second_approval`, `billing_mode` and `parent_invoice_id`; `invoice_adjustments` (append-only, a reason is required); `documents` (append-only certificates with SHA-256); approval-rule and frozen-line triggers; `pg_notify` triggers for live updates |
+| `009_building.sql` | Assets gain `system`, `asset_class`, `expected_life_years` and `replacement_cost`, plus new types (valves, heating zones, hot water outlets, electrical, fire, fabric). New tables: `compliance_certificates` (append-only), `job_source_readings` (append-only) and the simulator's `sensor_faults`. `board.assets` is limited to plant |
 | `008_fraud_audit.sql` | Fraud alert types; a duplicate-prevention key, reviewer and explained resolution on `alerts`; the append-only `alert_actions`; `fm.distance_m()`; and the owner-only `demo_tamper_backups` |
 | `007_board_views.sql` | The `board` schema of approved, commented reporting views; the `northgate_board` role (SELECT on `board.*` only); and the append-only `board_questions` log |
 | `005_engineer_journey.sql` | `job_attachments` (photos and signatures, append-only, SHA-256 checked by constraint), `library_documents` (Library procedures), and the `part_collected` event type |
@@ -168,7 +191,7 @@ Note: the row hash covers every column. A future migration that adds a column to
 
 The seed is fixed-seed and deterministic: re-running it on the same day produces identical data. Its contents:
 
-- 6 customers and 15 sites across West, North and South Yorkshire, the East Riding, Tyne and Wear, County Durham and Teesside, with 120 assets and plant-room pipework.
+- 6 customers and 15 sites across West, North and South Yorkshire, the East Riding, Tyne and Wear, County Durham and Teesside, with 120 plant assets and plant-room pipework. Each site also has 12 building components (zone valves, heating zones, hot water outlets, and electrical, fire and fabric items), compliance certificates with 18 months of renewal history, and simulated sensor faults for the Building view.
 - 8 engineers with vans, van stock and certifications. Tom Hebden's Gas Safe registration expires in 18 days.
 - 12 months of history: planned maintenance plus seasonal reactive faults (boilers in winter, chillers in summer, more faults on older kit), with full event trails, checklists, stock movements, invoices, payments and a balanced ledger.
 - Sensor readings every 4 hours for 12 months, with weather-driven heating and cooling, filter fouling that resets at each filter change, and fault signatures before reactive jobs.
