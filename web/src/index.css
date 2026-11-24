@@ -21,5 +21,13 @@
 }
 
 html, body { background: var(--color-ink-950); color: var(--color-mist-100); }
+/* Keep focused or scrolled-to controls clear of the sticky header and the bottom action bar on phones. */
+html { scroll-padding-top: 5rem; scroll-padding-bottom: 9rem; }
 body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 ::selection { background: color-mix(in oklab, var(--color-teal-400) 35%, transparent); }
+
+@keyframes dash { to { stroke-dashoffset: -32; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}

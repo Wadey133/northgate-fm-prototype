@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": { "types": ["node"], "lib": ["ES2023"] },
-  "include": [".", "../server/src", "../vitest.config.ts"]
+  "compilerOptions": { "types": ["node"], "lib": ["ES2023", "DOM", "DOM.Iterable"] },
+  "include": [".", "e2e", "../server/src", "../vitest.config.ts"]
 }

@@ -378,3 +378,67 @@ export const SETTINGS: { key: string; value: unknown; description: string }[] = 
   { key: "arrival_geofence_m", value: 150, description: "An arrival must be recorded within this distance of a site access point." },
   { key: "company", value: { name: "Northgate FM", note: "Fictional company used for the investor prototype" }, description: "Operating company." },
 ];
+
+export interface LibraryDoc {
+  code: string;
+  assetType: AssetType;
+  appliesTo: "reactive" | "planned" | "any";
+  title: string;
+  summary: string;
+  steps: string[];
+  safety: string[];
+}
+
+/** Northgate FM's own procedures (written for the prototype, not copied from any manufacturer manual). */
+export const LIBRARY: LibraryDoc[] = [
+  { code: "LIB-BLR-01", assetType: "boiler", appliesTo: "reactive", title: "Boiler lockout and low system pressure: fault finding", summary: "Find why a commercial condensing boiler has locked out, restore safe operation and stop the pressure loss coming back.", steps: [
+    "Read the lockout code on the boiler display and the BMS alarm log. Note both.",
+    "Check system pressure at the boiler and at the pressurisation unit. Below 0.8 bar points to water loss.",
+    "Walk the plant room for leaks: pump seals, valve glands, automatic air vents, the PRV discharge and tundish.",
+    "Check the expansion vessel pre-charge with the system isolated and drained down to zero.",
+    "Replace a faulty pressure sensor or a leaking air vent. Re-pressurise to 1.5 bar cold.",
+    "Reset the lockout, prove ignition, and run a combustion analysis. Record the flue gas readings.",
+    "Watch the pressure for 15 minutes under load. Record the final reading.",
+  ], safety: ["Gas work only by a Gas Safe registered engineer.", "Hot surfaces and pressurised water: isolate and cool before opening the system."] },
+  { code: "LIB-BLR-02", assetType: "boiler", appliesTo: "planned", title: "Commercial boiler service and combustion analysis", summary: "Annual and six-monthly service routine for a condensing boiler.", steps: [
+    "Isolate gas and electricity. Prove it is safe.", "Inspect the burner, electrodes and heat exchanger. Clean as needed.",
+    "Clean the condensate trap and check the condensate route.", "Replace flue gaskets where disturbed.",
+    "Gas tightness test, then re-commission.", "Combustion analysis at high and low fire. Record CO, CO2 and the ratio.",
+    "Check controls, the interlocks and the safety shutdown.",
+  ], safety: ["Gas Safe registration required.", "Confirm the flue route is intact before firing."] },
+  { code: "LIB-PMP-01", assetType: "pump", appliesTo: "any", title: "Circulating pump: noise, vibration and seal replacement", summary: "Diagnose bearing wear and seal leaks on in-line and twin-head pumps.", steps: [
+    "Swap duty to the standby pump (twin-head) or isolate the pump valves.", "Measure vibration at the motor bearing housing. Above 4.5 mm/s suggests bearing wear.",
+    "Electrically isolate and lock off. Drain the pump body.", "Remove the motor and impeller. Inspect the bearings and mechanical seal faces.",
+    "Fit the new bearing set and mechanical seal kit. Check the impeller clearances.", "Refill, vent, restore power and check rotation.",
+    "Re-measure vibration and record before and after values.",
+  ], safety: ["Lock-off and prove dead before removing the motor.", "Hot water: allow the system to cool and drain fully."] },
+  { code: "LIB-WTR-01", assetType: "water_heater", appliesTo: "planned", title: "Legionella temperature check and calorifier flush", summary: "Quarterly checks under HSG274 Part 2 for stored hot water.", steps: [
+    "Record the stored temperature at the calorifier (target 60 C or above).", "Record the return temperature (target 50 C or above, or 55 C in healthcare).",
+    "Run the sentinel outlets. Hot must reach 50 C within one minute.", "Flush the calorifier drain until it runs clear. Note any sediment.",
+    "Check the TMVs at the sentinel outlets.", "Update the site logbook and report anything out of range.",
+  ], safety: ["Wear FFP3 if aerosols are likely when flushing.", "Scald risk at 60 C: use the drain hose and protect others."] },
+  { code: "LIB-WTR-02", assetType: "water_heater", appliesTo: "reactive", title: "Low hot water temperature: fault finding", summary: "Restore stored temperature and protect legionella control.", steps: [
+    "Confirm the stored and return temperatures.", "Check the primary flow from the boilers and the calorifier pump.",
+    "Test the immersion element resistance and thermostat.", "Replace failed components. Heat to 60 C and hold.",
+    "Carry out a pasteurisation cycle if below 50 C for more than 24 hours, then sample if the site needs it.",
+  ], safety: ["Scald risk at the drain and outlets.", "Isolate electrical supplies to immersion elements."] },
+  { code: "LIB-AHU-01", assetType: "ahu", appliesTo: "any", title: "AHU filter change and belt check", summary: "Quarterly filter change, belt tension and general inspection.", steps: [
+    "Record the filter differential pressure before the change.", "Isolate the fan, lock off and wait for run-down.",
+    "Replace the G4 panel filters and the F7 bag filters, if due. Bag the old filters.", "Check belt tension and wear. Replace if glazed or cracked.",
+    "Inspect the coils and drain tray, and clear the condensate drain.", "Restart the fan and record the new filter pressure drop.",
+  ], safety: ["Work at height: use the site's fixed access or a podium.", "Rotating parts: the fan must be fully stopped and locked off."] },
+  { code: "LIB-CHL-01", assetType: "chiller", appliesTo: "any", title: "Air-cooled chiller: leak check and fault finding", summary: "F-Gas leak check and common trip faults.", steps: [
+    "Check the alarm history on the controller.", "Leak check every joint with a calibrated detector, and log it under the F-Gas Regulation.",
+    "Check suction and discharge pressures against design.", "Check the condenser coils and fans.",
+    "Recover, repair, pressure test and evacuate before recharging.", "Record the refrigerant added and recovered in the F-Gas log.",
+  ], safety: ["F-Gas Category 1 certification required.", "Refrigerant burns: gloves and eye protection."] },
+  { code: "LIB-PRS-01", assetType: "pressurisation_unit", appliesTo: "any", title: "Pressurisation unit and expansion vessel check", summary: "Make sure the sealed system holds its working pressure.", steps: [
+    "Record the system cold fill pressure and the unit's cut-in and cut-out settings.", "Check the unit's run log for frequent starts (a sign of a leak).",
+    "Isolate and check the expansion vessel pre-charge.", "Test the low-pressure alarm and the boiler interlock.",
+    "Re-pressurise and record the final settings.",
+  ], safety: ["Stored pressure: isolate and vent before testing the vessel."] },
+  { code: "LIB-HEX-01", assetType: "heat_exchanger", appliesTo: "any", title: "Plate heat exchanger inspection", summary: "Annual inspection of the plate heat exchanger.", steps: [
+    "Record the primary and secondary temperatures across the unit.", "Inspect for weeping at the plate pack.",
+    "Check the tightening dimension against the nameplate.", "Re-gasket if leaking (book a planned shutdown).",
+  ], safety: ["Isolate both circuits and allow them to cool."] },
+];

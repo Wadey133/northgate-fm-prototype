@@ -2,7 +2,7 @@
 // The database computes hashes on insert, so this file never writes seq / prev_hash / hash.
 
 import {
-  ASSET_TEMPLATES, CHECKLIST_TEMPLATES, CONNECTIONS, CUSTOMERS, ENGINEERS, LEDGER_ACCOUNTS, MAKES, PARTS, SETTINGS,
+  ASSET_TEMPLATES, CHECKLIST_TEMPLATES, LIBRARY, CONNECTIONS, CUSTOMERS, ENGINEERS, LEDGER_ACCOUNTS, MAKES, PARTS, SETTINGS,
   SITES, USERS, VAN_STOCK_PROFILE, type AssetType, type EngineerDef, type SiteDef, type Skill,
 } from "./reference.js";
 import {
@@ -14,7 +14,7 @@ export type Row = Record<string, unknown>;
 
 export const TABLE_ORDER = [
   "users", "settings", "customers", "contracts", "site_address_lookup", "sites", "access_points", "assets",
-  "asset_connections", "parts", "vans", "engineers", "engineer_certifications", "checklist_templates", "ledger_accounts",
+  "asset_connections", "parts", "vans", "engineers", "engineer_certifications", "checklist_templates", "library_documents", "ledger_accounts",
   "jobs", "job_parts_required", "checklist_responses", "job_events", "stock_movements", "van_stock", "invoices",
   "invoice_lines", "ledger_entries", "sensor_readings", "alerts",
 ] as const;
@@ -297,6 +297,9 @@ export function generate(today: Day, seed = 20261124): SeedResult {
     t.checklist_templates.push({ id, code: ct.code, name: ct.name, phase: ct.phase, asset_type: ct.assetType, version: 1, items: JSON.stringify(ct.items), created_at: setupAt });
   }
   const preTaskTemplate = (type: AssetType) => CHECKLIST_TEMPLATES.find((c) => c.phase === "pre_task" && c.assetType === type) ?? must(CHECKLIST_TEMPLATES.find((c) => c.code === "PT-GEN"), "PT-GEN");
+  for (const doc of LIBRARY) {
+    t.library_documents.push({ id: rng.uuid(), code: doc.code, asset_type: doc.assetType, title: doc.title, applies_to: doc.appliesTo, summary: doc.summary, steps: JSON.stringify(doc.steps), safety_notes: JSON.stringify(doc.safety), revision: "Rev 3", created_at: setupAt });
+  }
   for (const [code, name, type] of LEDGER_ACCOUNTS) t.ledger_accounts.push({ code, name, account_type: type });
 
   // ------------------------------------------------------------ job planning

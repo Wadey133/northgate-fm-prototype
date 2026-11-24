@@ -15,10 +15,35 @@ cp .env.example .env          # then change both passwords
 npm install
 npm run db:up                 # Postgres 16 in Docker, waits until healthy
 npm run seed                  # drops the fm schema, runs all migrations, loads synthetic data (~20 s)
-npm run dev                   # API on :3001, web on http://localhost:5173
+npm run dev                   # API on :3001, web on https://localhost:5173 (self-signed certificate)
 ```
 
-Open http://localhost:5173 for the data browser. It's read-only and shows every table, row counts, Sam Patel's schedule for today and a live hash-chain check.
+Open https://localhost:5173 and accept the certificate warning once. The header has a role switcher: **Engineer** (Sam Patel's day) and **Data** (a read-only data browser with a live hash-chain check). The other roles are built in later prompts.
+
+### Testing on your phone
+
+The dev server listens on your network over HTTPS. Phones only allow GPS and the camera on secure pages, so plain HTTP won't do.
+
+1. Find your PC's Wi-Fi address (`ipconfig`), for example `192.168.0.219`. Open `https://<that address>:5173` on a phone on the same Wi-Fi, and accept the certificate warning.
+2. If the page doesn't load, Windows Firewall is blocking it. From an **administrator** PowerShell, run:
+   `New-NetFirewallRule -DisplayName "Northgate FM dev 5173" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Private,Public`
+   Remove it later with `Remove-NetFirewallRule -DisplayName "Northgate FM dev 5173"`.
+3. Set `DEV_HTTPS=false` to serve plain HTTP instead (desktop only; GPS falls back to a simulated location).
+
+## Engineer journey
+
+`/engineer` shows today's jobs as large cards, with one action: **Start next job**. A job then runs through **Prepare › Travel › Arrive › Checklist › Work › Sign off › Leave**:
+
+- Every step is one `POST /api/engineer/jobs/:id/events`. It carries an idempotency key (retries never duplicate), the device id and the location, including whether it came from GPS or was simulated.
+- The **server** enforces the order: no travel before the pre-journey check, no work before the safety checklist, no finishing without before and after photos, no sign-off without the post-task check.
+- Writes that go together happen in one transaction:
+  - **Parts used** decrement van stock and write a `stock_movement`.
+  - **Photos and signatures** are stored in `job_attachments` with a SHA-256 that is also in the event's hash-chained payload.
+  - **Arrival** is checked against a 150 m geofence. An arrival outside it needs an explicit "Record anyway", and is flagged.
+- Time on site comes only from events (the `job_time_on_site` view). The **Event trail** drawer shows each event's hash and previous hash, and can verify the whole chain.
+- Completing a job changes the demo state. `npm run seed` resets it.
+
+See `docs/mocked-features.md` for what is simulated.
 
 ## Scripts
 
@@ -30,7 +55,8 @@ Open http://localhost:5173 for the data browser. It's read-only and shows every 
 | `npm run dev` | API and web dev servers with reload |
 | `npm run typecheck` | Strict type check of server, web and tests |
 | `npm run build` | Type check, then build the web app to `dist/web` (the API serves it when present) |
-| `npm test` | Integration tests against a separate `northgate_test` database (the dev data is untouched) |
+| `npm test` | Integration tests (database rules and the engineer API) against separate test databases. The dev data is untouched |
+| `npm run e2e:engineer` | Builds, then drives Sam's first job end to end in headless Chrome at 390 px (GPS, photos, signature), checks the database, and saves screenshots to `e2e-output/`. It uses its own `northgate_e2e` database. Needs Chrome, or set `CHROME_PATH` |
 
 ## Database design
 
@@ -47,6 +73,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `002_jobs_finance_sensors.sql` | `jobs`, `job_parts_required`, `job_events`, `checklist_templates`, `checklist_responses`, `stock_movements`, `ledger_accounts`, `invoices`, `invoice_lines`, `ledger_entries`, `sensor_readings`, `alerts` |
 | `003_append_only_and_hash_chain.sql` | Append-only triggers, the SHA-256 hash chain, `verify_chain()` and the ledger balance check |
 | `004_app_role_and_views.sql` | App-role grants, plus the views `job_time_on_site`, `invoice_balances` and `van_stock_reconciliation` |
+| `005_engineer_journey.sql` | `job_attachments` (photos and signatures, append-only, SHA-256 checked by constraint), `library_documents` (Library procedures), and the `part_collected` event type |
 
 ### Integrity rules enforced by the database
 

@@ -7,18 +7,13 @@ import { seed } from "../server/src/seed/index.js";
 import { generate } from "../server/src/seed/generate.js";
 import { dayFromIso } from "../server/src/seed/util.js";
 import { buildApp } from "../server/src/app.js";
+import { makePool, withDb } from "./helpers.js";
 
 process.env.LOG_LEVEL = "silent";
 const TODAY = "2026-11-24";
 const TEST_DB = "northgate_test";
 
-function withDb(url: string, db: string): string {
-  const u = new URL(url);
-  u.pathname = `/${db}`;
-  return u.toString();
-}
-const pool = (url: string, readOnly = false) =>
-  new pg.Pool({ connectionString: url, max: 3, options: `-c search_path=fm -c timezone=Europe/London${readOnly ? " -c default_transaction_read_only=on" : ""}` });
+const pool = makePool;
 
 let owner: pg.Pool;
 let app: pg.Pool;
@@ -236,7 +231,7 @@ describe("data browser API", () => {
   it("lists tables and serves rows and integrity read-only", async () => {
     const url = process.env.DATABASE_URL as string;
     const ro = pool(withDb(url, TEST_DB), true);
-    const server = buildApp(ro);
+    const server = buildApp({ read: ro, write: app });
     try {
       const tables = await server.inject({ method: "GET", url: "/api/tables" });
       expect(tables.statusCode).toBe(200);
