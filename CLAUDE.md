@@ -10,7 +10,7 @@ The demo runs on two devices: an engineer completes a job on a phone, and the cl
 - Backend: Node + TypeScript (Express or Fastify), in the same repo.
 - Database: **PostgreSQL only. Never Firestore, never SQLite, never an in-memory or JSON-file substitute.**
   - Local development: PostgreSQL 16 in Docker (`docker-compose.yml` at the repo root).
-  - Hosted demo: Cloud SQL for PostgreSQL, with the app deployed to Cloud Run.
+  - Hosting: not decided yet. For now the demo runs locally: the laptop runs the app and a phone on the same network connects over HTTPS. Keep everything containerised and cloud-neutral, and don't add cloud-provider-specific services without agreement.
   - Schema changes go through numbered SQL migration files in `db/migrations/`, never ad-hoc changes.
 - Live updates: Server-Sent Events or WebSockets, fed by Postgres `LISTEN/NOTIFY`. No polling loops, no manual page refresh.
 - AI features call Claude through the official Anthropic TypeScript SDK (`@anthropic-ai/sdk`). Use the `claude-api` skill before writing that code. The key comes from `ANTHROPIC_API_KEY` in `.env`.
@@ -46,7 +46,7 @@ Engineer (phone), Client Manager (laptop), Board Member (laptop), Auditor (lapto
 - Keep existing data and features working when adding new ones.
 - Before saying a prompt is finished, run the checks below and report the results honestly, including anything that failed or that you could not check.
 - After a prompt works, commit with a clear message and push to GitHub. Never commit `.env` or any key.
-- Keep `README.md` updated with how to start the database, run the app, seed data and deploy.
+- Keep `README.md` updated with how to start the database, run the app, seed data and run the two-device demo.
 
 ## Checks after every change
 

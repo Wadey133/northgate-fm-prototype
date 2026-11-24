@@ -128,12 +128,30 @@ The seed is fixed-seed and deterministic: re-running it on the same day produces
 
 Town names are real, for realism. Every company, person, street, UPRN, company number, registration and three-word label is invented.
 
-## Deploying (later)
+## Running the demo
 
-The app is cloud-neutral and containerisable. To point at Cloud SQL for PostgreSQL 16:
+The demo runs on your laptop. The phone connects to it over the local network; nothing is hosted.
 
-1. Set `DATABASE_OWNER_URL` and `DATABASE_URL` to the instance, for example through the Cloud SQL Auth Proxy on localhost. Set `DATABASE_SSL=true` if connecting directly.
-2. Run `npm run db:migrate`, then `ALLOW_DESTRUCTIVE_SEED=yes npm run seed` once for the demo data.
-3. Run `npm run build`, then start `tsx server/src/index.ts`. It serves `dist/web` and `/api` on `PORT`.
+**Once, on this laptop:** allow the phone through Windows Firewall. From an **administrator** PowerShell, run:
+`New-NetFirewallRule -DisplayName "Northgate FM dev 5173" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Private,Public`
 
-The full Cloud Run steps will be added when the first deploy is done (after Prompt 3).
+**On demo day:**
+
+1. Start Docker Desktop.
+2. Run `npm run seed` that morning. This resets everything and builds Sam Patel's schedule for *today*.
+3. Run `npm run demo`. It starts the database and app, and prints the two addresses:
+   - laptop: `https://localhost:5173/manager`
+   - phone: `https://<laptop IP>:5173/engineer`
+4. Open both before the meeting and accept the certificate warning once on each device.
+5. **At a venue:** guest Wi-Fi usually stops devices reaching each other. Turn on the laptop's **Mobile hotspot** (Windows Settings › Network › Mobile hotspot), join it from the phone, and use the hotspot address that `npm run demo` prints (usually `192.168.137.1`).
+
+**To reset between run-throughs,** run `npm run seed` again (about 20 seconds).
+
+## Hosting (not decided)
+
+There is no hosted copy yet: the demo runs locally. The app is cloud-neutral, so it can move anywhere that runs Node and PostgreSQL 16:
+
+- **Connections:** set `DATABASE_OWNER_URL` (migrations and seed) and `DATABASE_URL` (the restricted app role). Set `DATABASE_SSL=true` if the database needs it.
+- **Database setup:** run `npm run db:migrate`, then `ALLOW_DESTRUCTIVE_SEED=yes npm run seed` for demo data.
+- **App:** run `npm run build`, then `npm start`. It serves the web app and `/api` on `PORT`.
+- **Before exposing a public link,** add sign-in or at least a shared demo password: there is no sign-in yet.

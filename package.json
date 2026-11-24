@@ -17,7 +17,9 @@
     "test": "vitest run",
     "e2e:engineer": "npm run build && tsx tests/e2e/engineer-journey.ts",
     "start": "tsx server/src/index.ts",
-    "e2e:side-by-side": "npm run build && tsx tests/e2e/side-by-side.ts"
+    "e2e:side-by-side": "npm run build && tsx tests/e2e/side-by-side.ts",
+    "demo:urls": "tsx server/src/tools/demo-urls.ts",
+    "demo": "npm run db:up && npm run demo:urls && npm run dev"
   },
   "dependencies": {
     "@fastify/static": "^10.1.12",

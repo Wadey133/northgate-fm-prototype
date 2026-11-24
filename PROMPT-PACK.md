@@ -14,20 +14,20 @@ Put `CLAUDE.md` in the project folder once, then run the seven prompts in order.
 |---|---|
 | System Instructions box | `CLAUDE.md` in the project folder |
 | Build mode preview panel | Claude runs the app on your laptop and opens it in the built-in browser pane |
-| "Enable the database" button | Claude sets up PostgreSQL locally in Docker; Cloud SQL is used when you deploy |
+| "Enable the database" button | Claude sets up PostgreSQL locally in Docker |
 | Settings > GitHub > push | Ask Claude to "commit and push"; it writes the commit message |
 | Gemini for the Board "Ask" screen | Claude (Anthropic API) for the Board "Ask" screen |
-| One-click deploy to Cloud Run | Claude runs the `gcloud` commands for you after you sign in once |
+| One-click deploy | Not needed yet: the laptop runs the app and your phone connects over Wi-Fi. Hosting is decided later |
 | Code tab > download zip | The code is already a normal folder on your laptop |
 
 ## Setup (once, on the laptop)
 
 1. **Claude Code**: use the Claude desktop app (Code tab) or the `claude` command in a terminal, with a Pro, Max, Team or Enterprise plan.
-2. **Install the tools**: Node.js (LTS), Git, Docker Desktop and the Google Cloud CLI (`gcloud`). If you're unsure, ask Claude: *"Check whether Node, Git, Docker and gcloud are installed and tell me what's missing."* Do the installs yourself.
+2. **Install the tools**: Node.js (LTS), Git and Docker Desktop. If you're unsure, ask Claude: *"Check whether Node, Git and Docker are installed and tell me what's missing."* Do the installs yourself.
 3. **Make a project folder**, e.g. `Documents\northgate-fm-prototype`, and put `CLAUDE.md` in it. Open that folder in Claude Code.
 4. **GitHub**: create a free account at github.com (Sign up, pick the free plan, confirm the emailed code). Then install the GitHub CLI and sign in yourself by typing `gh auth login` in a terminal. Claude can then create the repo and push.
 5. **Anthropic API key** (needed from Prompt 4): create one at console.anthropic.com, then paste it into the project's `.env` file yourself as `ANTHROPIC_API_KEY=...`. This is separate from your Claude subscription and is billed per use; the demo uses very little.
-6. **Google Cloud** (needed from Prompt 3): use a personal Google account, create a project with billing enabled, then run `gcloud auth login` yourself. Claude does the rest.
+6. **Hosting** is not needed for now. The demo runs on your laptop, and your phone connects to it over Wi-Fi or the laptop's mobile hotspot. Choose a host (a simple service such as Render or Railway, or AWS, Azure or Google Cloud) only when you need a link that works without your laptop.
 
 **Tip:** for each prompt, switch to **Plan mode** first (the mode picker by the message box). Claude explains what it will build and which tables change, and you approve before any code is written.
 
@@ -62,7 +62,7 @@ Bookmark the link.
 Builds the database and the realistic data that every later screen depends on.
 
 ```text
-Set up the project and a PostgreSQL database (local Postgres 16 in Docker via docker-compose, with migrations, ready to point at Cloud SQL for PostgreSQL later). Create the data model and seed it with realistic synthetic UK data for Northgate FM. Follow CLAUDE.md.
+Set up the project and a PostgreSQL database (local Postgres 16 in Docker via docker-compose, with migrations, ready to point at a hosted PostgreSQL later). Create the data model and seed it with realistic synthetic UK data for Northgate FM. Follow CLAUDE.md.
 
 Tables (with keys and constraints):
 - customers (organisation name, Companies House-style number, client manager)
@@ -141,13 +141,7 @@ Apply approval limits: invoices above £5,000 need a second approver, and the pe
 Make the phone and laptop views work together so I can demo them side by side on two devices using the role switcher. Prove it by opening an engineer tab at 390px and a client manager tab at 1440px in the browser pane, completing a job in one and showing the invoice appear in the other.
 ```
 
-**Once Prompt 3 works, deploy** so you always have a shareable link. Ask Claude:
-
-```text
-Deploy this to Google Cloud: create a Cloud SQL for PostgreSQL instance (smallest tier), run the migrations and seed, store the database password and API keys in Secret Manager, and deploy the app to Cloud Run. Tell me each step before running it, and give me the public URL at the end. Add the redeploy steps to the README.
-```
-
-After later prompts, say *"redeploy"*.
+**Once Prompt 3 works, rehearse the two-device demo** on your own laptop and phone: run `npm run demo`, open the printed phone address on your phone, complete a job, and watch the invoice appear on the laptop. There is no hosting step for now. When you need a link that works without your laptop, ask Claude to compare hosting options first.
 
 ## Prompt 4: Board questions (laptop)
 
@@ -240,18 +234,18 @@ Finally, write MOCKED-FEATURES.md listing every feature that is mocked or simula
 
 `CLAUDE.md` tells Claude to run these itself. Still, read its report and check these before moving on. If one fails, tell Claude what failed and re-test.
 
-- [ ] The database is still PostgreSQL (Cloud SQL when deployed), not Firestore
+- [ ] The database is still PostgreSQL, not Firestore
 - [ ] Event and ledger tables have no UPDATE or DELETE in the code; corrections create new rows; the database trigger still blocks edits
 - [ ] New screens work at phone and laptop widths (try it on your real phone too)
 - [ ] Earlier features still work (re-run the engineer journey end to end)
 - [ ] No real names, companies or addresses have crept in
-- [ ] The working version is committed and pushed to GitHub (and redeployed, after Prompt 3)
+- [ ] The working version is committed and pushed to GitHub
 
 A quick way to ask for all of this: *"Run the checks in CLAUDE.md and report the results."*
 
 ## Before showing investors
 
 - [ ] Rehearse the two-device script: the phone completes a job, the laptop shows the invoice and certificate, the board asks a question, the fraud alert fires, the integrity check runs, the schematic shows the fault
-- [ ] On demo days, set a minimum of one instance in Cloud Run (and make sure Cloud SQL is running) so the first screen loads instantly. Ask Claude to set it back to zero afterwards to save cost
+- [ ] On demo day: start Docker Desktop, run `npm run seed` that morning (so Sam's schedule is for today), then `npm run demo`. Open the printed addresses on the laptop and phone before the meeting. Venue guest Wi-Fi often blocks devices from reaching each other, so use the laptop's mobile hotspot
 - [ ] Record a backup video of the full demo
 - [ ] Be clear that this is a prototype: vibe-coded to show the experience, with the production platform built properly under the full method once customers commit

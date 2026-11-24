@@ -1,4 +1,4 @@
-# Local development database. Production points DATABASE_URL at Cloud SQL for PostgreSQL 16 instead.
+# Local PostgreSQL 16 for development and the laptop-hosted demo.
 services:
   db:
     image: postgres:16-alpine
