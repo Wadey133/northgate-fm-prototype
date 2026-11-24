@@ -31,3 +31,7 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }
+@keyframes flash {
+  0% { background-color: color-mix(in oklab, var(--color-teal-400) 28%, transparent); box-shadow: 0 0 0 1px var(--color-teal-400); }
+  100% { background-color: transparent; box-shadow: 0 0 0 1px transparent; }
+}

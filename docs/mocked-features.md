@@ -7,6 +7,11 @@ All data is synthetic. No real clients, sites or people are used.
 | Feature | What is mocked | How it is simulated | Production approach |
 |---|---|---|---|
 | Sign-in and identity | There is no sign-in. The Engineer role is always Sam Patel. | `DEMO_ENGINEER` (default "Sam Patel") is used for every engineer request. Each browser gets a random device id. | SSO or passkeys, with per-user and per-device identity on every request. |
+| Client manager identity | There is no sign-in on the manager screens. | An "Acting as" picker sends `x-acting-user`. It defaults to Hannah Lowther (`DEMO_MANAGER`). The approval rules are still enforced for whoever is chosen. | SSO, with the approver taken from the signed-in user. |
+| Sending invoices | No email or e-invoicing. | "Send to customer" sets the status to sent and records who and when. | Email, PDF invoices and e-invoicing (for example Peppol), with delivery receipts. |
+| Invoice PDFs | Invoices have no PDF yet. | Shown on screen only. | A generated invoice PDF, filed like certificates. |
+| Credit notes | Sent invoices can't be corrected yet. | The screen explains that a credit note is needed. Approved-but-unsent invoices can be withdrawn by reversal. | Credit notes as new documents, with reversing ledger entries. |
+| Certificates | Templates written for the prototype. They are not statutory forms such as a Gas Safe CP12. | A PDF from the job's events, checklists, readings and signature, filed with its SHA-256. | Statutory templates per regime (Gas Safe, F-Gas, HSG274), countersigned where required. |
 | Address lookup | The UPRN gazetteer holds 15 invented addresses. | The `site_address_lookup` table is seeded. | Licensed address data such as OS AddressBase, keyed on the real UPRN. |
 | Three-word labels | The labels are made up. | Stored with each access point. | A licensed what3words integration, or similar, set from GPS. |
 | Location on desktop | Desktops have no GPS. | A "Use simulated" toggle, and an automatic fallback when location is unavailable, snap to the access point (or the starting point before arrival). Every event records whether its location was `gps` or `simulated`. | Device GPS only, with simulated locations disabled outside demo mode. |

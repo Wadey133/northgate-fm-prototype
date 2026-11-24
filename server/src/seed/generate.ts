@@ -16,7 +16,7 @@ export const TABLE_ORDER = [
   "users", "settings", "customers", "contracts", "site_address_lookup", "sites", "access_points", "assets",
   "asset_connections", "parts", "vans", "engineers", "engineer_certifications", "checklist_templates", "library_documents", "ledger_accounts",
   "jobs", "job_parts_required", "checklist_responses", "job_events", "stock_movements", "van_stock", "invoices",
-  "invoice_lines", "ledger_entries", "sensor_readings", "alerts",
+  "invoice_lines", "invoice_adjustments", "ledger_entries", "sensor_readings", "alerts",
 ] as const;
 export type TableName = (typeof TABLE_ORDER)[number];
 
@@ -82,7 +82,8 @@ interface PlannedJob {
   workMinutes: number;
   engineer?: Engineer;
   day?: Day;
-  special?: "fake_arrival" | "approval_limit" | "over_limit" | "sam_today";
+  special?: "fake_arrival" | "approval_limit" | "over_limit" | "pending_second" | "sam_today";
+  scheduledBy?: string; // user key, if not the helpdesk scheduler
   fixedStart?: number; // minutes of day, for hand-made jobs
   cancelled?: boolean;
   // results of simulation
@@ -371,6 +372,10 @@ export function generate(today: Day, seed = 20261124): SeedResult {
   const bigDay = nextWorkingDay(today - 68);
   const bigJob = newJob({ site: siteByKey("tlb"), asset: assetAt("tlb", "CH-01"), jobType: "reactive", priority: "P2", title: "Both compressors failed: laboratory cooling lost", description: "Chiller locked out on both circuits after a power dip. Cold-room and lab cooling on temporary units.", reportedAt: londonInstant(bigDay, 7 * 60 + 5), targetDay: bigDay, skill: "refrigeration", parts: [{ code: "NG-CHL-0505", qty: 2 }, { code: "NG-CHL-0503", qty: 2 }, { code: "NG-CHL-0501", qty: 10 }, { code: "NG-CHL-0502", qty: 1 }], workMinutes: 600, engineer: eng("liam"), special: "over_limit", fixedStart: 7 * 60 + 30 });
 
+  // Over the limit and first-approved by finance: waiting for Hannah as second approver.
+  const pendDay = nextWorkingDay(today - 4);
+  const pendJob = newJob({ site: siteByKey("cdd"), asset: assetAt("cdd", "CH-01"), jobType: "reactive", priority: "P2", title: "Chiller compressors failed after power outage", description: "Both compressors seized after a site power outage. Office and goods-in cooling lost; temporary units on hire.", reportedAt: londonInstant(pendDay, 6 * 60 + 55), targetDay: pendDay, skill: "refrigeration", parts: [{ code: "NG-CHL-0505", qty: 2 }, { code: "NG-CHL-0503", qty: 2 }, { code: "NG-CHL-0501", qty: 9 }, { code: "NG-CHL-0502", qty: 1 }], workMinutes: 540, engineer: eng("tom"), special: "pending_second", fixedStart: 8 * 60 + 15 });
+
   // Today: Sam Patel's five jobs
   const sam = eng("sam");
   const samSpecs: { site: string; tag: string; jobType: "reactive" | "planned"; priority: PlannedJob["priority"]; title: string; description: string; reported: [Day, number]; start: number; minutes: number; parts: PartNeed[] }[] = [
@@ -380,7 +385,7 @@ export function generate(today: Day, seed = 20261124): SeedResult {
     { site: "cbs", tag: "AHU-01", jobType: "planned", priority: "P3", title: "Quarterly AHU filter change and belt check", description: "Planned maintenance. Filter differential pressure is high on the BMS; change panel and bag filters.", reported: [today - 28, 9 * 60], start: 14 * 60, minutes: 75, parts: [{ code: "NG-AHU-0401", qty: 4 }, { code: "NG-AHU-0402", qty: 2 }] },
     { site: "rmc", tag: "PU-01", jobType: "planned", priority: "P4", title: "Pressurisation unit check after Boiler 1 fault", description: "Follow-up to this morning's low-pressure fault: check the pressurisation unit and expansion vessel charge, and confirm the system holds pressure.", reported: [today, 7 * 60 + 5], start: 16 * 60, minutes: 45, parts: [] },
   ];
-  const samJobs = samSpecs.map((s) => newJob({ site: siteByKey(s.site), asset: assetAt(s.site, s.tag), jobType: s.jobType, priority: s.priority, title: s.title, description: s.description, reportedAt: londonInstant(s.reported[0], s.reported[1]), targetDay: today, skill: SKILL_FOR[assetAt(s.site, s.tag).type], parts: s.parts, workMinutes: s.minutes, engineer: sam, special: "sam_today", fixedStart: s.start, day: today }));
+  const samJobs = samSpecs.map((s, i) => newJob({ scheduledBy: i === 2 ? "hannah" : undefined, site: siteByKey(s.site), asset: assetAt(s.site, s.tag), jobType: s.jobType, priority: s.priority, title: s.title, description: s.description, reportedAt: londonInstant(s.reported[0], s.reported[1]), targetDay: today, skill: SKILL_FOR[assetAt(s.site, s.tag).type], parts: s.parts, workMinutes: s.minutes, engineer: sam, special: "sam_today", fixedStart: s.start, day: today }));
 
   // ------------------------------------------------------------ assign engineers and days
   const load = new Map<string, number>();
@@ -390,6 +395,8 @@ export function generate(today: Day, seed = 20261124): SeedResult {
   book(eng("tom"), limitDay, 99);
   book(sam, today, 99);
   book(eng("liam"), bigDay, 99);
+  book(eng("tom"), pendDay, 99);
+  pendJob.day = pendDay;
   bigJob.day = bigDay;
   fakeJob.day = fakeDay;
   limitJob.day = limitDay;
@@ -587,8 +594,8 @@ export function generate(today: Day, seed = 20261124): SeedResult {
       id: j.id, reference: ref, site_id: j.site.id, asset_id: j.asset.id, job_type: j.jobType, priority: j.priority,
       status: j.cancelled ? "cancelled" : completed ? "completed" : "scheduled", title: j.title, description: j.description,
       reported_at: j.reportedAt, scheduled_engineer_id: must(j.engineer, "engineer").id, scheduled_start: schedStart, scheduled_end: schedEnd,
-      scheduled_by: scheduler, sla_due: new Date(j.reportedAt.getTime() + SLA_HOURS[j.priority] * 3_600_000),
-      created_at: j.reportedAt, created_by: scheduler, updated_at: j.signedOffAt ?? j.reportedAt,
+      scheduled_by: j.scheduledBy ? U(j.scheduledBy) : scheduler, sla_due: new Date(j.reportedAt.getTime() + SLA_HOURS[j.priority] * 3_600_000),
+      created_at: j.reportedAt, created_by: j.scheduledBy ? U(j.scheduledBy) : scheduler, updated_at: j.signedOffAt ?? j.reportedAt,
     });
     if (day >= today) for (const p of j.parts) t.job_parts_required.push({ job_id: j.id, part_id: P(p.code), quantity: p.qty });
   });
@@ -633,11 +640,20 @@ export function generate(today: Day, seed = 20261124): SeedResult {
     const net = Number(row.net_total);
     const gross = Number(row.gross_total);
     const signedDay = Math.floor((job.signedOffAt as Date).getTime() / 86_400_000);
-    let approveDay = signedDay + rng.int(1, 4);
+    let approveDay = signedDay + rng.int(2, 6);
     while (!isWorkingDay(approveDay)) approveDay++;
     if (job.special === "approval_limit") approveDay = nextWorkingDay(signedDay + 2);
     const approvedAt = londonInstant(approveDay, rng.int(9 * 60, 16 * 60 + 30));
     if (job.special === "approval_limit") limitInvoiceNumber = number;
+    const logAction = (action: string, user: string, at: Date) =>
+      t.invoice_adjustments.push({ id: rng.uuid(), invoice_id: row.id, line_id: null, action, field: "status", old_value: null, new_value: null, reason: null, user_id: U(user), device_id: D(user), created_at: at });
+    if (job.special === "pending_second") {
+      const at = londonInstant(nextWorkingDay(signedDay + 1), 11 * 60 + 20);
+      Object.assign(row, { status: "pending_second_approval", approved_by: U("gareth"), approved_at: at, updated_at: at, updated_by: U("gareth"), updated_device: D("gareth") });
+      logAction("approved", "gareth", at);
+      t.invoices.push(row);
+      return;
+    }
     if (approvedAt >= now) { t.invoices.push(row); return; }
     row.status = "approved";
     row.approved_by = U(cm);
@@ -653,14 +669,17 @@ export function generate(today: Day, seed = 20261124): SeedResult {
       if (second >= now) { row.status = "draft"; row.approved_by = null; row.approved_at = null; row.issue_date = null; row.due_date = null; t.invoices.push(row); return; }
       row.second_approved_by = U("gareth");
       row.second_approved_at = second;
+      logAction("second_approved", "gareth", second);
       row.updated_at = second;
       postAt = second;
     }
+    logAction("approved", cm, approvedAt);
     const sentAt = addMinutes(postAt, rng.int(10, 26 * 60));
     if (sentAt < now) {
       row.status = "sent";
       row.sent_at = sentAt;
       row.updated_at = sentAt;
+      logAction("sent", cm, sentAt);
     }
     post([
       { account: "1100", debit: gross },

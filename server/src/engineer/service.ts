@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { distanceM, etaMinutes, type Point } from "../geo.js";
+import { buildDraftInvoice } from "../billing/build.js";
+import { fileCertificate } from "../billing/certificate.js";
 import {
   ALWAYS_REQUIRED, checkAllowed, METRIC_UNITS, progress, READING_METRICS, REQUIRED_CERTS, STATUS_AFTER, TOOLS,
   type ChecklistPhase, type EventLike, type JourneyEventType,
@@ -359,6 +361,9 @@ export async function recordEvent(db: pg.Pool, actor: Actor, jobId: string, devi
                 [group, account, debit, credit, jobId, actor.userId, deviceId, `${key}:ledger:${account}`]);
             }
           }
+          // Same transaction: the draft invoice (from events, stock movements and contract rates) and the certificate.
+          await buildDraftInvoice(client, jobId, "platform-core");
+          await fileCertificate(client, jobId, eventId, actor.userId, deviceId);
         };
         break;
       }

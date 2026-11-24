@@ -103,7 +103,7 @@ describe("seed data", () => {
 
   it("requires a second approver on every approved invoice above the limit", async () => {
     const r = await one<{ over_limit: number; missing: number }>(owner, `SELECT count(*)::int over_limit, count(*) FILTER (WHERE second_approved_by IS NULL)::int missing
-      FROM invoices WHERE status <> 'draft' AND net_total > 5000`);
+      FROM invoices WHERE status IN ('approved','sent') AND net_total > 5000`);
     expect(r.over_limit).toBeGreaterThan(0);
     expect(r.missing).toBe(0);
   });

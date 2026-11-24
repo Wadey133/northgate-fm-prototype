@@ -61,7 +61,7 @@ export const CUSTOMERS: CustomerDef[] = [
   { key: "tlt", name: "Tynebridge Learning Trust", companyNumber: "09317462", sector: "Education (academy trust)", clientManager: "marcus", billingEmail: "finance@tynebridgetrust.example", contract: { hourlyRate: 58, callout: 85, markupPct: 12, termsDays: 30 } },
   { key: "wcc", name: "Wolds & Coast Care Homes Ltd", companyNumber: "07784519", sector: "Residential care", clientManager: "priya", billingEmail: "payables@woldscoastcare.example", contract: { hourlyRate: 62, callout: 90, markupPct: 15, termsDays: 30 }, slowPayer: true },
   { key: "nlh", name: "Northern Lantern Hotels Ltd", companyNumber: "11250638", sector: "Hospitality", clientManager: "marcus", billingEmail: "ap@northernlantern.example", contract: { hourlyRate: 68, callout: 110, markupPct: 18, termsDays: 45 } },
-  { key: "clg", name: "Calder Logistics Group plc", companyNumber: "04621987", sector: "Logistics and distribution", clientManager: "hannah", billingEmail: "invoices@calderlogistics.example", contract: { hourlyRate: 66, callout: 100, markupPct: 15, termsDays: 60 } },
+  { key: "clg", name: "Calder Logistics Group plc", companyNumber: "04621987", sector: "Logistics and distribution", clientManager: "hannah", billingEmail: "invoices@calderlogistics.example", contract: { hourlyRate: 66, callout: 100, markupPct: 15, termsDays: 60 }, slowPayer: true },
   { key: "tsp", name: "Teesway Science Park Ltd", companyNumber: "SC612384", sector: "Science and research campus", clientManager: "priya", billingEmail: "accounts@teeswaypark.example", contract: { hourlyRate: 72, callout: 120, markupPct: 15, termsDays: 30 } },
 ];
 

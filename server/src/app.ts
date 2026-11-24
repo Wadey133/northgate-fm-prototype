@@ -5,6 +5,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import fastifyStatic from "@fastify/static";
 import type pg from "pg";
 import { engineerRoutes } from "./engineer/routes.js";
+import { managerRoutes } from "./billing/routes.js";
+import type { LiveHub } from "./live.js";
 
 const APPEND_ONLY = new Set(["job_events", "ledger_entries", "stock_movements"]);
 
@@ -25,10 +27,11 @@ interface Relation {
 }
 
 /** read: app role with read-only transactions. write: app role (INSERT-only on history tables). */
-export function buildApp(pools: { read: pg.Pool; write: pg.Pool }): FastifyInstance {
+export function buildApp(pools: { read: pg.Pool; write: pg.Pool; live?: LiveHub }): FastifyInstance {
   const db = pools.read;
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, bodyLimit: 8 * 1024 * 1024 });
   engineerRoutes(app, pools.read, pools.write);
+  managerRoutes(app, pools.read, pools.write, pools.live);
 
   async function relations(): Promise<Map<string, { kind: "table" | "view" }>> {
     const res = await db.query<{ table_name: string; table_type: string }>(

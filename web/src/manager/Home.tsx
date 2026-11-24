@@ -1,0 +1,224 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import { getJson } from "../api";
+import { useLive } from "../live";
+import { ErrorNote, Pill } from "../ui/kit";
+import { STEP_LABELS, type Step } from "../engineer/types";
+import { ActingAs, LiveDot } from "./ActingAs";
+import { ago, clock, dateShort, EVENT_LABEL, gbp, gbp0 } from "./format";
+
+interface InvoiceItem { id: string; number: string; status: string; net: number; gross: number; customer: string; site: string; jobRefs: string[]; jobTitles: string[]; createdAt: string; approvedBy: string | null; canApprove: boolean; blockedReason: string | null; overLimit: boolean }
+interface Dashboard {
+  me: { id: string; name: string; role: string };
+  limit: number;
+  customers: { id: string; name: string; sector: string; sites: number; openJobs: number; outstanding: number; overdue: number }[];
+  readyToBill: InvoiceItem[];
+  awaitingMyApproval: InvoiceItem[];
+  overdue: { id: string; number: string; customer: string; site: string; dueDate: string; daysOverdue: number; outstanding: number }[];
+  activity: { id: string; reference: string; title: string; priority: string; status: string; scheduledStart: string; site: string; siteId: string; customer: string; engineer: string; asset: string; lastEventAt: string | null; step: Step | "complete" }[];
+  events: { id: string; seq: number; jobId: string; type: string; at: string; reference: string; site: string; engineer: string }[];
+}
+
+/** Remembers which ids are new since the last refresh, so they can glow briefly. */
+function useFresh() {
+  const seen = useRef<Set<string> | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const track = useCallback((ids: string[]) => {
+    if (seen.current) {
+      const added = ids.filter((id) => !seen.current!.has(id));
+      if (added.length) {
+        setFresh(new Set(added));
+        setTimeout(() => setFresh(new Set()), 6000);
+      }
+    }
+    seen.current = new Set(ids);
+  }, []);
+  return { fresh, track };
+}
+
+function Panel({ title, count, total, tone, children, testId }: { title: string; count: number; total?: number; tone: "teal" | "amber" | "rose"; children: ReactNode; testId: string }) {
+  const tones = { teal: "text-teal-400", amber: "text-amber-400", rose: "text-rose-400" };
+  return (
+    <section className="flex min-w-0 flex-col rounded-card border border-ink-700/60 bg-ink-900" data-testid={testId}>
+      <header className="flex items-baseline gap-3 border-b border-ink-800 px-5 py-4">
+        <h2 className="flex-1 text-sm font-medium text-mist-300">{title}</h2>
+        <span className={`text-2xl font-semibold tracking-tight ${tones[tone]}`}>{count}</span>
+        {total !== undefined && <span className="text-sm text-mist-400">{gbp0(total)}</span>}
+      </header>
+      <ul className="flex-1 divide-y divide-ink-800">{children}</ul>
+    </section>
+  );
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return <li className="px-5 py-8 text-center text-sm text-mist-400">{children}</li>;
+}
+
+export function ManagerHome() {
+  const [d, setD] = useState<Dashboard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const invoicesFresh = useFresh();
+  const completedFresh = useFresh();
+  const eventsFresh = useFresh();
+  const trackInvoices = invoicesFresh.track;
+  const trackCompleted = completedFresh.track;
+  const trackEvents = eventsFresh.track;
+
+  const load = useCallback(async () => {
+    try {
+      const next = await getJson<Dashboard>("/api/manager/dashboard");
+      setD(next);
+      setNow(Date.now());
+      setError(null);
+      trackInvoices([...next.readyToBill, ...next.awaitingMyApproval].map((i) => i.id));
+      trackCompleted(next.activity.filter((a) => a.step === "complete").map((a) => a.id));
+      trackEvents(next.events.map((e) => e.id));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }, [trackInvoices, trackCompleted, trackEvents]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const connected = useLive(() => void load());
+
+  if (error && !d) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /></div>;
+  if (!d) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Loading…</div>;
+
+  const inProgress = d.activity.filter((a) => a.step !== "complete" && a.step !== "prepare");
+  const upNext = d.activity.filter((a) => a.step === "prepare");
+  const completed = d.activity.filter((a) => a.step === "complete");
+  const sum = (xs: { net?: number; outstanding?: number }[]) => xs.reduce((s, x) => s + (x.net ?? x.outstanding ?? 0), 0);
+  const greeting = new Date(now).getHours() < 12 ? "Good morning" : new Date(now).getHours() < 18 ? "Good afternoon" : "Good evening";
+
+  return (
+    <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6">
+      <div className="mb-6 flex flex-wrap items-end gap-4">
+        <div className="mr-auto">
+          <p className="text-sm text-mist-400">{d.me.role === "finance" ? "Finance · all customers" : "Client manager"}</p>
+          <h1 className="text-3xl font-semibold tracking-tight">{greeting}, {d.me.name.split(" ")[0]}</h1>
+        </div>
+        <LiveDot connected={connected} />
+        <ActingAs onChange={() => void load()} />
+      </div>
+
+      <div className="mb-6 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+        {d.customers.map((c) => (
+          <div key={c.id} className="rounded-card border border-ink-700/60 bg-ink-900 px-5 py-4">
+            <p className="truncate font-medium">{c.name}</p>
+            <p className="truncate text-xs text-mist-400">{c.sector}</p>
+            <div className="mt-3 flex gap-5 text-sm">
+              <span><span className="font-semibold">{c.sites}</span> <span className="text-mist-400">sites</span></span>
+              <span><span className="font-semibold">{c.openJobs}</span> <span className="text-mist-400">open jobs</span></span>
+              <span className={c.overdue ? "text-amber-400" : ""}><span className="font-semibold">{gbp0(c.outstanding)}</span> <span className="text-mist-400">owed</span></span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="grid content-start gap-4 lg:grid-cols-3">
+          <Panel title="Ready to bill" count={d.readyToBill.length} total={sum(d.readyToBill)} tone="teal" testId="ready-to-bill">
+            {d.readyToBill.length === 0 && <Empty>Nothing waiting. Drafts appear here the moment an engineer gets sign-off.</Empty>}
+            {d.readyToBill.map((i) => (
+              <li key={i.id}>
+                <Link to={`/manager/invoices/${i.id}`} data-invoice={i.number}
+                  className={`block px-5 py-4 transition hover:bg-ink-850 ${invoicesFresh.fresh.has(i.id) ? "animate-[flash_3s_ease-out]" : ""}`}>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-sm">{i.number}</span>
+                    {invoicesFresh.fresh.has(i.id) && <Pill tone="teal">New</Pill>}
+                    <span className="ml-auto font-semibold">{gbp(i.net)}</span>
+                  </div>
+                  <p className="mt-1 truncate text-sm">{i.jobTitles[0]}</p>
+                  <p className="mt-0.5 truncate text-xs text-mist-400">{i.site} · {i.jobRefs.join(", ")} · {ago(i.createdAt, now)}</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {i.overLimit && <Pill tone="amber">Over {gbp0(d.limit)}: two approvers</Pill>}
+                    {!i.canApprove && i.blockedReason && <Pill tone="rose">Needs another approver</Pill>}
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </Panel>
+
+          <Panel title="Awaiting my approval" count={d.awaitingMyApproval.length} total={sum(d.awaitingMyApproval)} tone="amber" testId="awaiting-approval">
+            {d.awaitingMyApproval.length === 0 && <Empty>No approvals waiting for you.</Empty>}
+            {d.awaitingMyApproval.map((i) => (
+              <li key={i.id}>
+                <Link to={`/manager/invoices/${i.id}`} className={`block px-5 py-4 transition hover:bg-ink-850 ${invoicesFresh.fresh.has(i.id) ? "animate-[flash_3s_ease-out]" : ""}`}>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-sm">{i.number}</span>
+                    <span className="ml-auto font-semibold">{gbp(i.net)}</span>
+                  </div>
+                  <p className="mt-1 truncate text-sm">{i.jobTitles[0]}</p>
+                  <p className="mt-0.5 truncate text-xs text-mist-400">{i.customer} · {i.site}</p>
+                  <p className="mt-2 text-xs text-amber-400">{i.status === "pending_second_approval" ? `First approval: ${i.approvedBy}. Needs yours as second.` : "The client manager scheduled this work, so it comes to you."}</p>
+                </Link>
+              </li>
+            ))}
+          </Panel>
+
+          <Panel title="Overdue payments" count={d.overdue.length} total={sum(d.overdue)} tone="rose" testId="overdue">
+            {d.overdue.length === 0 && <Empty>Nothing overdue.</Empty>}
+            {d.overdue.slice(0, 8).map((o) => (
+              <li key={o.id}>
+                <Link to={`/manager/invoices/${o.id}`} className="block px-5 py-4 transition hover:bg-ink-850">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-sm">{o.number}</span>
+                    <span className="ml-auto font-semibold">{gbp(o.outstanding)}</span>
+                  </div>
+                  <p className="mt-1 truncate text-sm">{o.customer}</p>
+                  <p className="mt-0.5 text-xs text-rose-400">{o.daysOverdue} days overdue · due {dateShort(o.dueDate)}</p>
+                </Link>
+              </li>
+            ))}
+            {d.overdue.length > 8 && <li className="px-5 py-3 text-xs text-mist-400">and {d.overdue.length - 8} more</li>}
+          </Panel>
+        </div>
+
+        <aside className="min-w-0 rounded-card border border-ink-700/60 bg-ink-900" data-testid="activity">
+          <header className="flex items-center gap-2 border-b border-ink-800 px-5 py-4">
+            <h2 className="flex-1 text-sm font-medium text-mist-300">Today's jobs, live</h2>
+            <span className="text-xs text-mist-400">{d.activity.length} scheduled</span>
+          </header>
+          <div className="space-y-5 p-5">
+            {[["In progress", inProgress], ["Up next", upNext], ["Completed today", completed]].map(([label, list]) => (
+              <div key={label as string}>
+                <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-mist-400">{label as string}</h3>
+                {(list as Dashboard["activity"]).length === 0 && <p className="text-sm text-mist-400">None</p>}
+                <ul className="space-y-2">
+                  {(list as Dashboard["activity"]).map((a) => (
+                    <li key={a.id} data-job={a.reference}
+                      className={`rounded-xl px-3 py-2.5 transition ${a.step === "complete" ? "bg-ink-850/60" : "bg-ink-850"} ${completedFresh.fresh.has(a.id) ? "animate-[flash_3s_ease-out] ring-1 ring-teal-400/50" : ""}`}>
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-mono text-xs text-mist-400">{clock(a.scheduledStart)}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{a.site}</span>
+                        {a.step === "complete" ? <Pill tone="teal">Complete</Pill> : a.step === "prepare" ? <Pill>{a.priority}</Pill> : <Pill tone="teal">{STEP_LABELS[a.step]}</Pill>}
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-mist-400">{a.engineer} · {a.asset} · {a.title}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <div>
+              <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-mist-400">Latest events</h3>
+              <ol className="space-y-1.5">
+                {d.events.length === 0 && <li className="text-sm text-mist-400">No events yet today.</li>}
+                {d.events.slice(0, 10).map((e) => (
+                  <li key={e.id} className={`flex gap-2 rounded-lg px-2 py-1 text-xs ${eventsFresh.fresh.has(e.id) ? "animate-[flash_3s_ease-out]" : ""}`}>
+                    <span className="font-mono text-mist-400">{clock(e.at)}</span>
+                    <span className="min-w-0 flex-1 truncate"><span className="text-mist-100">{e.engineer.split(" ")[0]}</span> <span className="text-mist-300">{EVENT_LABEL[e.type] ?? e.type}</span> <span className="text-mist-400">· {e.site}</span></span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

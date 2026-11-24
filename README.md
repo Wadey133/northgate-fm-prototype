@@ -43,6 +43,30 @@ The dev server listens on your network over HTTPS. Phones only allow GPS and the
 - Time on site comes only from events (the `job_time_on_site` view). The **Event trail** drawer shows each event's hash and previous hash, and can verify the whole chain.
 - Completing a job changes the demo state. `npm run seed` resets it.
 
+## Client manager and invoicing
+
+`/manager` is designed for laptop (1440 px) and also works on a phone. An **Acting as** picker stands in for sign-in. It opens as Hannah Lowther, who manages Aire Valley Health and Calder Logistics; Gareth Milburn (Finance) is the second approver.
+
+- **Live:** the API holds one Postgres `LISTEN fm_live` connection, fed by `pg_notify` triggers on job events, jobs, invoices and documents. It pushes to browsers over Server-Sent Events (`/api/stream`), so there's no polling and no refresh.
+- **Home:** customers, then **Ready to bill**, **Awaiting my approval** and **Overdue payments**, plus today's jobs updating as engineers work.
+- **At sign-off**, in the same transaction as the `signed_off` event:
+  - A **draft invoice** is built: call-out from the arrival event (reactive jobs only), labour from work start to work end (quarter hours, 30 minutes minimum), and parts from the job's stock movements at cost plus markup. All rates come from the customer's contract.
+  - A **PDF certificate** (boiler service record, legionella record, F-Gas record or service record) is generated and filed to the site. It is stored in `documents` with its SHA-256.
+- **Invoice screen:**
+  - Click any line to see its evidence (events with GPS and hash, or the stock movement). Photos, the signature, checklists and the certificate sit alongside.
+  - **Adjust** a line only with a reason. The change is kept permanently in `invoice_adjustments`.
+  - **Full or partial billing:** with partial, the unticked lines move to a follow-on draft invoice.
+  - **Approve** posts balanced entries in one transaction: debtors, sales and VAT.
+  - **Withdraw approval** (with a reason) posts reversing entries. Nothing is edited.
+- **Rules,** enforced by database triggers as well as the API:
+  - Above £5,000 net, an invoice needs two *different* approvers. The ledger is posted at the second approval.
+  - Whoever scheduled the work cannot approve it. Sam's 11:45 job was scheduled by Hannah, so its invoice goes to Finance.
+  - Lines are frozen once an invoice leaves draft.
+
+### Two-device demo
+
+Open `https://<your PC's IP>:5173/engineer` on a phone and `https://localhost:5173/manager` on the laptop. When Sam signs a job off on the phone, the draft invoice appears in Ready to bill in about a second. `npm run e2e:side-by-side` proves this automatically: an engineer tab at 390 px and a manager tab at 1440 px, timing how long the invoice takes to appear. It saves side-by-side images to `e2e-output/side-by-side/`.
+
 See `docs/mocked-features.md` for what is simulated.
 
 ## Scripts
@@ -56,6 +80,7 @@ See `docs/mocked-features.md` for what is simulated.
 | `npm run typecheck` | Strict type check of server, web and tests |
 | `npm run build` | Type check, then build the web app to `dist/web` (the API serves it when present) |
 | `npm test` | Integration tests (database rules and the engineer API) against separate test databases. The dev data is untouched |
+| `npm run e2e:side-by-side` | Builds, then runs the two-device demo in headless Chrome: the phone completes a job while the laptop watches live, then the invoice is opened, its evidence checked and it is approved. It uses `northgate_e2e` and saves screenshots to `e2e-output/side-by-side/` |
 | `npm run e2e:engineer` | Builds, then drives Sam's first job end to end in headless Chrome at 390 px (GPS, photos, signature), checks the database, and saves screenshots to `e2e-output/`. It uses its own `northgate_e2e` database. Needs Chrome, or set `CHROME_PATH` |
 
 ## Database design
@@ -73,6 +98,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `002_jobs_finance_sensors.sql` | `jobs`, `job_parts_required`, `job_events`, `checklist_templates`, `checklist_responses`, `stock_movements`, `ledger_accounts`, `invoices`, `invoice_lines`, `ledger_entries`, `sensor_readings`, `alerts` |
 | `003_append_only_and_hash_chain.sql` | Append-only triggers, the SHA-256 hash chain, `verify_chain()` and the ledger balance check |
 | `004_app_role_and_views.sql` | App-role grants, plus the views `job_time_on_site`, `invoice_balances` and `van_stock_reconciliation` |
+| `006_billing_live.sql` | Invoice status `pending_second_approval`, `billing_mode` and `parent_invoice_id`; `invoice_adjustments` (append-only, a reason is required); `documents` (append-only certificates with SHA-256); approval-rule and frozen-line triggers; `pg_notify` triggers for live updates |
 | `005_engineer_journey.sql` | `job_attachments` (photos and signatures, append-only, SHA-256 checked by constraint), `library_documents` (Library procedures), and the `part_collected` event type |
 
 ### Integrity rules enforced by the database

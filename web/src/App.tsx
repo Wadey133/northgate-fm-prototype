@@ -2,6 +2,9 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNaviga
 import { JobFlow } from "./engineer/JobFlow";
 import { Today } from "./engineer/Today";
 import { DataBrowser } from "./pages/DataBrowser";
+import { ManagerHome } from "./manager/Home";
+import { InvoiceView } from "./manager/InvoiceView";
+import { SiteRecord } from "./manager/SiteRecord";
 
 const ROLES = [
   { path: "/engineer", label: "Engineer" },
@@ -63,7 +66,9 @@ export function App() {
           <Route path="/" element={<Navigate to="/engineer" replace />} />
           <Route path="/engineer" element={<Today />} />
           <Route path="/engineer/jobs/:id" element={<JobFlow />} />
-          <Route path="/manager" element={<ComingSoon role="Client manager" prompt={3} />} />
+          <Route path="/manager" element={<ManagerHome />} />
+          <Route path="/manager/invoices/:id" element={<InvoiceView />} />
+          <Route path="/manager/sites/:id" element={<SiteRecord />} />
           <Route path="/board" element={<ComingSoon role="Board member" prompt={4} />} />
           <Route path="/auditor" element={<ComingSoon role="Auditor" prompt={5} />} />
           <Route path="/data" element={<DataBrowser />} />

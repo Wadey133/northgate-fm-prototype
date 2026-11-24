@@ -20,6 +20,29 @@ export function deviceId(): string {
   }
 }
 
+/** Demo stand-in for sign-in on the client manager screens: who is approving. */
+export function actingUser(): string | null {
+  try {
+    return localStorage.getItem("ngfm.actingUser");
+  } catch {
+    return null;
+  }
+}
+export function setActingUser(id: string) {
+  try {
+    localStorage.setItem("ngfm.actingUser", id);
+  } catch {
+    /* fine */
+  }
+}
+function headers(json = false): Record<string, string> {
+  const h: Record<string, string> = { "x-device-id": deviceId() };
+  const acting = actingUser();
+  if (acting) h["x-acting-user"] = acting;
+  if (json) h["content-type"] = "application/json";
+  return h;
+}
+
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly body: Record<string, unknown>) {
     super(message);
@@ -27,7 +50,7 @@ export class ApiError extends Error {
 }
 
 export async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { headers: { "x-device-id": deviceId() } });
+  const res = await fetch(url, { headers: headers() });
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new ApiError(String(body.error ?? res.statusText), res.status, body);
   return body as T;
@@ -54,4 +77,12 @@ export async function postEvent<T>(url: string, body: Record<string, unknown>): 
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("Network error");
+}
+
+/** Plain JSON POST (manager actions). Not retried: approvals are guarded by row locks and status checks instead. */
+export async function postJson<T>(url: string, body: Record<string, unknown> = {}): Promise<T> {
+  const res = await fetch(url, { method: "POST", headers: headers(true), body: JSON.stringify(body) });
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw new ApiError(String(json.error ?? res.statusText), res.status, json);
+  return json as T;
 }

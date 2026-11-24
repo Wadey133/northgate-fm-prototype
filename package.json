@@ -16,12 +16,14 @@
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit",
     "test": "vitest run",
     "e2e:engineer": "npm run build && tsx tests/e2e/engineer-journey.ts",
-    "start": "tsx server/src/index.ts"
+    "start": "tsx server/src/index.ts",
+    "e2e:side-by-side": "npm run build && tsx tests/e2e/side-by-side.ts"
   },
   "dependencies": {
     "@fastify/static": "^10.1.12",
     "dotenv": "^18.0.10",
     "fastify": "^5.12.8",
+    "pdfkit": "^0.17.2",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -30,6 +32,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.6",
+    "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
