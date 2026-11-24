@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
-import { Card, ErrorNote, Pill } from "../ui/kit";
+import { PageSkeleton, Card, ErrorNote, Pill } from "../ui/kit";
 import { LiveDot } from "../manager/ActingAs";
 import { HealthCompact, HealthPanel, type Health } from "./Health";
 import { Schematic, type Building, type SNode } from "./Schematic";
@@ -47,7 +47,7 @@ export function BuildingView() {
   };
 
   if (error && !b) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /></div>;
-  if (!b) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Loading building…</div>;
+  if (!b) return <PageSkeleton variant="split" label="Loading building" />;
   const issues = b.nodes.filter((n) => n.state === "alarm" || n.state === "warning");
 
   return (

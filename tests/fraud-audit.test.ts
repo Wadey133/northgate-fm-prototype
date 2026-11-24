@@ -75,13 +75,13 @@ describe("fraud detection", () => {
       await c.query("ALTER TABLE invoices DISABLE TRIGGER enforce_rules");
       const inv = (await c.query(`SELECT i.id, j.scheduled_by FROM invoices i JOIN invoice_lines l ON l.invoice_id = i.id JOIN jobs j ON j.id = l.job_id WHERE i.status = 'sent' AND i.second_approved_by IS NULL LIMIT 1`)).rows[0];
       await c.query("UPDATE invoices SET approved_by = $2 WHERE id = $1", [inv.id, inv.scheduled_by]);
-      expect((await c.query(RULES.find((r) => r.type === "fraud_self_approval")!.sql)).rowCount).toBe(1);
+      expect((await c.query(RULES.find((r) => r.type === "fraud_self_approval")!.sql, ["-infinity"])).rowCount).toBe(1);
       // Rule 4: a part leaves a van for a job with no part-used event.
       const job = (await c.query(`SELECT j.id, e.van_id, e.user_id FROM jobs j JOIN engineers e ON e.id = j.scheduled_engineer_id WHERE j.status = 'completed' LIMIT 1`)).rows[0];
       await c.query(
         `INSERT INTO stock_movements (part_id, from_type, from_van_id, to_type, quantity, unit_cost, job_id, reason, occurred_at, user_id, device_id, idempotency_key)
          SELECT id, 'van', $2, 'site', 3, unit_cost, $1, 'test', now(), $3, 'test', 'test:' || gen_random_uuid() FROM parts WHERE catalogue_code = 'NG-PMP-0203'`, [job.id, job.van_id, job.user_id]);
-      const r = await c.query(RULES.find((r) => r.type === "fraud_orphan_parts")!.sql);
+      const r = await c.query(RULES.find((r) => r.type === "fraud_orphan_parts")!.sql, ["-infinity"]);
       expect(r.rowCount).toBe(1);
     } finally {
       await c.query("ROLLBACK");
@@ -166,8 +166,9 @@ describe("auditor", () => {
 describe("demo tamper control", () => {
   it("does not exist unless demo mode provides the owner pool", async () => {
     const plain = buildApp({ read: db.read, write: db.app });
-    expect((await plain.inject({ method: "GET", url: "/api/demo/status" })).statusCode).toBe(404);
+    expect((await plain.inject({ method: "GET", url: "/api/demo/status" })).json()).toEqual({ enabled: false, active: [] });
     expect((await plain.inject({ method: "POST", url: "/api/demo/tamper" })).statusCode).toBe(404);
+    for (const p of ["reset", "fast-forward", "trigger-fault", "trigger-fraud"]) expect((await plain.inject({ method: "POST", url: `/api/demo/${p}` })).statusCode).toBe(404);
     await plain.close();
   });
 

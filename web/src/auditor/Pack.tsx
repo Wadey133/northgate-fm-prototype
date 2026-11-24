@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { getJson } from "../api";
-import { ErrorNote, Lock, Pill, Tick } from "../ui/kit";
+import { PageSkeleton, ErrorNote, Lock, Pill, Tick } from "../ui/kit";
 import { dateShort, dateTime, gbp, STATUS_LABEL } from "../manager/format";
 
 interface PackData {
@@ -27,13 +27,13 @@ export function EvidencePack() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { getJson<PackData>(`/api/audit/packs/${number}`).then(setD).catch((e: Error) => setError(e.message)); }, [number]);
   if (error) return <div className="mx-auto max-w-4xl p-6"><ErrorNote message={error} /></div>;
-  if (!d) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Assembling evidence pack…</div>;
+  if (!d) return <PageSkeleton variant="list" label="Assembling evidence pack" />;
   const i = d.invoice;
   const evById = new Map(d.events.map((e) => [e.id, e]));
   const mvById = new Map(d.movements.map((m) => [m.id, m]));
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 print:max-w-none print:bg-white print:px-0 print:py-0 print:text-black" data-testid="evidence-pack">
+    <div className="mx-auto max-w-4xl px-4 py-6 [overflow-wrap:anywhere] sm:px-6 print:max-w-none print:bg-white print:px-0 print:py-0 print:text-black" data-testid="evidence-pack">
       <div className="mb-4 flex flex-wrap items-center gap-3 print:hidden">
         <Link to="/auditor" className="grid min-h-11 min-w-11 place-items-center rounded-full text-mist-300" aria-label="Back">←</Link>
         <span className="mr-auto" />
@@ -90,7 +90,7 @@ export function EvidencePack() {
           <div className="grid grid-cols-3 gap-3">
             {d.attachments.map((a) => (
               <figure key={a.id} className="rounded-xl bg-ink-850 p-2 print:bg-neutral-100">
-                <img src={`/api/attachments/${a.id}`} alt={a.kind.replace("_", " ")} className="aspect-[4/3] w-full rounded-lg object-contain" />
+                <img src={`/api/attachments/${a.id}`} alt={a.kind.replace("_", " ")} className={`aspect-[4/3] w-full rounded-lg object-contain ${a.kind === "signature" ? "bg-white p-1" : ""}`} />
                 <figcaption className="mt-1 text-[10px]">{a.kind.replace("_", " ")} <span className="block break-all font-mono text-mist-400">{a.sha256}</span></figcaption>
               </figure>
             ))}
@@ -110,9 +110,9 @@ export function EvidencePack() {
         <tbody>
           {d.ledger.map((l) => (
             <tr key={l.seq} className="border-b border-ink-800 print:border-neutral-300">
-              <td className="py-1.5 font-mono text-xs">#{l.seq}</td><td className="py-1.5">{l.account} {l.accountName}</td>
+              <td className="py-1.5 font-mono text-xs">#{l.seq}</td><td className="py-1.5">{l.account} {l.accountName}<span className="block text-xs text-mist-400 sm:hidden print:hidden">{l.reason} · {l.user} · {dateTime(l.at)}</span></td>
               <td className="py-1.5 text-right font-mono">{l.debit ? `Dr ${gbp(l.debit)}` : `Cr ${gbp(l.credit)}`}</td>
-              <td className="py-1.5 pl-3 text-xs text-mist-400">{l.reason} · {l.user} · {dateTime(l.at)}</td>
+              <td className="hidden py-1.5 pl-3 text-xs text-mist-400 sm:table-cell print:table-cell">{l.reason} · {l.user} · {dateTime(l.at)}</td>
             </tr>
           ))}
         </tbody>

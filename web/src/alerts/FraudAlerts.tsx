@@ -163,11 +163,11 @@ function AlertRow({ a, reviewers, scope, onChanged }: { a: Alert; reviewers: Rev
         <div className="min-w-0 flex-1">
           <p className="font-medium">{a.title}</p>
           <p className="mt-0.5 text-sm text-mist-300">{a.summary}</p>
-          <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-mist-400">
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-mist-400">
             <span>Raised {ago(a.raisedAt)}</span>
             {a.customer && <span>{a.customer}</span>}
-            {a.jobReference && <Link to={`/records/jobs/${a.jobReference}`} className="font-mono text-teal-400">{a.jobReference}</Link>}
-            {a.invoiceNumber && <Link to={`/records/invoices/${a.invoiceNumber}`} className="font-mono text-teal-400">{a.invoiceNumber}</Link>}
+            {a.jobReference && <Link to={`/records/jobs/${a.jobReference}`} className="inline-flex min-h-11 items-center font-mono text-teal-400 hover:underline">{a.jobReference}</Link>}
+            {a.invoiceNumber && <Link to={`/records/invoices/${a.invoiceNumber}`} className="inline-flex min-h-11 items-center font-mono text-teal-400 hover:underline">{a.invoiceNumber}</Link>}
             {a.assignedTo && !closed && <span className="text-amber-400">Reviewer: {a.assignedTo}</span>}
             {closed && <span className="text-teal-400"><Tick className="mr-1 inline size-3" />Explained by {a.resolvedBy}: “{a.resolutionNote}”</span>}
           </p>

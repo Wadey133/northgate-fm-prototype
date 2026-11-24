@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
-import { Card, ErrorNote, Lock, Pill, Tick } from "../ui/kit";
+import { PageSkeleton, Card, ErrorNote, Lock, Pill, Tick } from "../ui/kit";
 import { ActingAs, LiveDot } from "./ActingAs";
 import { clock, dateShort, dateTime, gbp, STATUS_LABEL } from "./format";
 
@@ -159,7 +159,7 @@ export function InvoiceView() {
   };
 
   if (error && !d) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /><Link to="/manager" className="mt-4 inline-block min-h-11 text-teal-400">Back</Link></div>;
-  if (!d) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Loading invoice…</div>;
+  if (!d) return <PageSkeleton variant="split" label="Loading invoice" />;
 
   const inv = d.invoice;
   const deferred = d.lines.filter((l) => !billNow.has(l.id)).map((l) => l.id);
@@ -182,7 +182,7 @@ export function InvoiceView() {
         <ActingAs onChange={() => void load()} />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-4">
           <Card>
             <div className="grid gap-4 sm:grid-cols-3">
@@ -209,7 +209,7 @@ export function InvoiceView() {
                     <button onClick={() => { setOpen(open === l.id ? null : l.id); setAdjusting(null); }} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left">
                       <span className={`text-mist-400 transition ${open === l.id ? "rotate-90" : ""}`}>›</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">{l.description}</span>
+                        <span className="block text-sm md:truncate">{l.description}</span>
                         <span className="text-xs text-mist-400">{l.type} · {l.quantity} × {gbp(l.unitPrice)}</span>
                       </span>
                     </button>
@@ -226,7 +226,7 @@ export function InvoiceView() {
           </Section>
 
           <Section title="Job evidence">
-            <div className="grid gap-5 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <div>
                 <p className="mb-2 text-xs text-mist-400">Photos</p>
                 <div className="grid grid-cols-2 gap-2">
@@ -243,7 +243,7 @@ export function InvoiceView() {
                 <p className="mb-2 text-xs text-mist-400">Customer signature</p>
                 {signature ? (
                   <div className="rounded-xl bg-ink-850 p-3">
-                    <img src={`/api/attachments/${signature.id}`} alt="Customer signature" className="h-24 w-full object-contain" />
+                    <img src={`/api/attachments/${signature.id}`} alt="Customer signature" className="h-24 w-full rounded-lg bg-white object-contain p-1" />
                     <p className="mt-1 text-sm">{String(signedOff?.payload.customer_name ?? "")} · {dateTime(signedOff?.at)}</p>
                     <p className="truncate font-mono text-[11px] text-mist-400" title={signature.sha256}>sha256 {signature.sha256}</p>
                   </div>
@@ -272,7 +272,7 @@ export function InvoiceView() {
                     className="flex items-center gap-3 rounded-xl bg-ink-850 p-3 transition hover:bg-ink-800">
                     <span className="grid size-10 place-items-center rounded-lg bg-teal-400/15 text-xs font-semibold text-teal-400">PDF</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm">{doc.title}</span>
+                      <span className="block text-sm md:truncate">{doc.title}</span>
                       <span className="block truncate font-mono text-[11px] text-mist-400" title={doc.sha256}>{doc.reference} · sha256 {doc.sha256.slice(0, 16)}…</span>
                     </span>
                   </a>
@@ -331,7 +331,7 @@ export function InvoiceView() {
                 <div className="grid grid-cols-2 rounded-xl bg-ink-850 p-1 text-sm" role="radiogroup" aria-label="Billing">
                   {(["full", "partial"] as const).map((m) => (
                     <button key={m} role="radio" aria-checked={mode === m} onClick={() => { setMode(m); setBillNow(new Set(d.lines.map((l) => l.id))); }}
-                      className={`min-h-10 rounded-lg ${mode === m ? "bg-ink-700 text-teal-400" : "text-mist-300"}`}>{m === "full" ? "Full billing" : "Partial billing"}</button>
+                      className={`min-h-11 rounded-lg ${mode === m ? "bg-ink-700 text-teal-400" : "text-mist-300"}`}>{m === "full" ? "Full billing" : "Partial billing"}</button>
                   ))}
                 </div>
                 {mode === "partial" && (

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router";
 import { getJson } from "../api";
 import { useLive } from "../live";
-import { ErrorNote, Pill } from "../ui/kit";
+import { PageSkeleton, ErrorNote, Pill, Tick } from "../ui/kit";
 import { STEP_LABELS, type Step } from "../engineer/types";
 import { ActingAs, LiveDot } from "./ActingAs";
 import { FraudAlerts } from "../alerts/FraudAlerts";
@@ -52,7 +52,12 @@ function Panel({ title, count, total, tone, children, testId }: { title: string;
 }
 
 function Empty({ children }: { children: ReactNode }) {
-  return <li className="px-5 py-8 text-center text-sm text-mist-400">{children}</li>;
+  return (
+    <li className="flex flex-col items-center px-5 py-8 text-center">
+      <span aria-hidden="true" className="mb-2 grid size-9 place-items-center rounded-full bg-ink-800 text-teal-400"><Tick className="size-4" /></span>
+      <span className="max-w-[16rem] text-sm text-mist-400">{children}</span>
+    </li>
+  );
 }
 
 export function ManagerHome() {
@@ -90,7 +95,7 @@ export function ManagerHome() {
   const connected = useLive(() => void load());
 
   if (error && !d) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /></div>;
-  if (!d) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Loading…</div>;
+  if (!d) return <PageSkeleton variant="cards" label="Loading" />;
 
   const inProgress = d.activity.filter((a) => a.step !== "complete" && a.step !== "prepare");
   const upNext = d.activity.filter((a) => a.step === "prepare");
@@ -123,7 +128,7 @@ export function ManagerHome() {
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
               {sites.filter((s) => s.customer === c.name).map((s) => (
-                <Link key={s.id} to={`/sites/${s.id}`} className="inline-flex min-h-9 items-center rounded-full border border-ink-700 px-3 text-xs text-mist-300 hover:border-teal-400/40 hover:text-teal-400" data-site={s.name}>{s.name}</Link>
+                <Link key={s.id} to={`/sites/${s.id}`} className="inline-flex min-h-11 items-center rounded-full border border-ink-700 px-3.5 text-xs text-mist-300 hover:border-teal-400/40 hover:text-teal-400" data-site={s.name}>{s.name}</Link>
               ))}
             </div>
           </div>
@@ -198,7 +203,7 @@ export function ManagerHome() {
             {[["In progress", inProgress], ["Up next", upNext], ["Completed today", completed]].map(([label, list]) => (
               <div key={label as string}>
                 <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-mist-400">{label as string}</h3>
-                {(list as Dashboard["activity"]).length === 0 && <p className="text-sm text-mist-400">None</p>}
+                {(list as Dashboard["activity"]).length === 0 && <p className="text-sm text-mist-400">{{ "In progress": "No engineer is on a job right now. Jobs move here when an engineer arrives on site.", "Up next": "Nothing else scheduled today.", "Completed today": "None signed off yet today." }[label as string]}</p>}
                 <ul className="space-y-2">
                   {(list as Dashboard["activity"]).map((a) => (
                     <li key={a.id} data-job={a.reference}

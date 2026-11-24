@@ -1,0 +1,98 @@
+# What is mocked in the Northgate FM demo
+
+This prototype is built to be shown honestly. This page lists everything you see in the demo that is **simulated, assumed or scripted**, how each one works today, and what replaces it in production. It also lists what is **real**, so nothing is overstated.
+
+All data is synthetic. Northgate FM, its customers, sites, people and addresses are invented. No real companies, people or addresses are used.
+
+Update this file in the same commit as any change that adds, removes or replaces a mock.
+
+---
+
+## What is real
+
+These parts are working software, not mock-ups:
+
+- **One PostgreSQL system of record.** Jobs, assets, stock, invoices, the ledger and compliance documents live in one relational database, with keys, constraints and transactions.
+- **Append-only, tamper-evident history.** Job events, ledger entries and stock movements cannot be edited or deleted: the database rejects it with triggers and role permissions. Each row carries a SHA-256 hash chained to the previous row, and "Verify integrity" recomputes the whole chain.
+- **Live updates between devices.** The phone and laptop update within about a second through Postgres `LISTEN/NOTIFY` and Server-Sent Events, with no polling and no refresh.
+- **Billing from evidence.** Sign-off builds the draft invoice and the certificate from recorded events. Approval rules (£5,000 single-approver limit, schedulers cannot approve their own jobs) are enforced on the server. Approval posts a balanced double-entry ledger.
+- **Board questions in plain English.** Claude translates the question into read-only SQL over approved reporting views. A separate SELECT-only database role, a read-only transaction, a time limit and a single-SELECT parser guard all apply. The query is shown under "Show working". This needs an Anthropic API key in `.env`.
+- **Fraud checks.** Four rules run against live activity and raise alerts with their evidence.
+- **Auditor tools.** As-at reconstruction, ledger filters with evidence links, random sampling with evidence packs, and CSV export are real queries over the real records.
+- **Installable app.** The app installs to a phone's home screen and opens full screen, with its own icon and splash screen.
+
+---
+
+## Identity and sign-in
+
+| What you see | What is mocked | How it works in the demo | In production |
+|---|---|---|---|
+| Role switcher in the header | There is no sign-in; anyone can switch roles. | The header switches between Engineer, Client manager, Board, Auditor and Data. | SSO or passkeys; each person sees only their role's screens. |
+| Engineer | Always Sam Patel. | `DEMO_ENGINEER` (default "Sam Patel"). Each browser gets a random device id, recorded on every event. | Per-user and per-device identity on every request. |
+| Client manager | "Acting as" picker. | Sends `x-acting-user`, defaulting to Hannah Lowther (`DEMO_MANAGER`). The approval rules are still enforced for whoever is chosen. | The approver is the signed-in user. |
+| Board member | Always Fiona Ashworth. | `DEMO_BOARD_MEMBER`. | Questions logged against the signed-in director. |
+| Auditor and alert reviewers | Fixed people. | The Auditor screen shows Owen Bradshaw; alert actions use the "Acting as" person or the board member. | SSO, with auditors limited to read-only access for the audit period. |
+
+## Presenting the demo (demo mode only)
+
+These controls exist only when `DEMO_MODE=true`. They sit behind the settings icon (⚙) in the header and do not exist in production builds.
+
+| Control | What it does | Honest note |
+|---|---|---|
+| Reset demo | Rebuilds all data from the seed (about 20 seconds) and reloads every open screen, phone included. | It wipes the demo database: a deliberate, demo-only operation. |
+| Fast forward | Completes the next step of Sam's current job: prepare, travel, arrive, checklist, work, sign off, leave. | It writes the same hashed events the phone would, marked with device `demo-fast-forward`, simulated locations, generated photos and a generated signature. |
+| Trigger fault | Puts Riverside Medical Centre's Boiler 1 into a low-pressure lockout, with a critical alert. | A scripted sensor fault (see Sensor readings). |
+| Trigger fraud alert | Runs the fraud checks over the seeded history, which contains two planted anomalies. | In demo mode the detector stays quiet about seeded history until this is pressed, so the alert appears on cue. New activity is still checked live. In production every check runs continuously. |
+| Database tamper (Shift+D on the Auditor screen) | Changes one ledger amount directly in the database, then restores it. | A simulated attack to show "Verify integrity" catching it. Real protection would also anchor the chain head outside the database, for example in a timestamping service or write-once store. |
+
+## The engineer's day
+
+| What you see | What is mocked | How it works in the demo | In production |
+|---|---|---|---|
+| Today's jobs | Generated by the seed for "today". | `npm run seed` (or Reset demo) builds the day; `SEED_TODAY` pins the date. | Real scheduling. |
+| Location on a laptop | Laptops have no GPS. | A "Use simulated" toggle, and an automatic fallback when location is unavailable, snap to the access point. Every event records whether its location was `gps` or `simulated`. | Device GPS only, with simulated locations disabled. |
+| Map and ETA | There is no map or routing. | A drawn route placeholder. ETA = straight-line distance at 38 km/h plus 6 minutes. | A mapping and routing API. |
+| "Sam is on the way" | No message is sent. | Shown on screen as what the customer would see. | SMS, email or portal notification from the `travel_start` event. |
+| Access point photos | No real site photos. | An illustrated placeholder. | Photos captured on site. |
+| Three-word labels | Made up, in the style of what3words. | Stored with each access point. | A licensed what3words integration, or similar. |
+| Address lookup | 15 invented addresses in a UPRN-style gazetteer. | The `site_address_lookup` table is seeded. | Licensed address data such as OS AddressBase. |
+| Engineer readings | Typed in. | Recorded as `reading_recorded` events. | Bluetooth instruments (analyser, manometer) where possible. |
+| Trade counter collection | No supplier system. | "Collected" writes a supplier-to-van stock movement and a ledger entry at catalogue cost. | A supplier account or EDI feed, with goods-received matching. |
+| Photo and signature storage | Kept in PostgreSQL. | `job_attachments` (bytea) with SHA-256, linked to the recording event; append-only. | Object storage, with the same metadata and checksum kept in PostgreSQL. |
+
+## Billing, certificates and finance
+
+| What you see | What is mocked | How it works in the demo | In production |
+|---|---|---|---|
+| Sending invoices | No email or e-invoicing. | "Send to customer" sets the status to sent and records who and when. | Email, PDF invoices and e-invoicing (for example Peppol). |
+| Invoice PDFs | None yet. | Invoices are shown on screen only. | A generated PDF, filed like certificates. |
+| Credit notes | Not built. | The screen explains a credit note is needed for sent invoices; unsent approved invoices can be withdrawn by reversal. | Credit notes with reversing ledger entries. |
+| Certificates | Prototype templates, not statutory forms (such as a Gas Safe CP12). | A PDF built from the job's events, checklists, readings and signature, filed with its SHA-256. | Statutory templates per regime, countersigned where required. |
+| Evidence for seeded history | Photo files, signatures and certificates exist only for jobs completed in the demo. | Seeded events carry placeholder references, so evidence packs mark these "Note", not "Fail". | All evidence captured at source. |
+
+## Buildings and sensors
+
+| What you see | What is mocked | How it works in the demo | In production |
+|---|---|---|---|
+| Live sensor readings | No building management system (BMS) connection. | 12 months of generated history every 4 hours. Live readings come from a simulator every 5 seconds for open sites (every 15 minutes otherwise). | A BMS or IoT gateway. |
+| Faults | Scripted. | Rows in `sensor_faults` hold a reading out of range until a job on the cause component records work end. | Faults come from the plant itself. |
+| Schematic | Generated by rule. | Columns by component type and lanes by circuit. No CAD or as-built drawing. | The same generated view, checked against as-built drawings. |
+| Building components and certificates | Synthetic. | 12 components per site and certificates from invented providers. | A condition survey and the customer's compliance records. |
+| Building health score | A transparent heuristic, not a trained model. | Weights and inputs are in `server/src/building/health.ts` and the README. Condition grades are as recorded today across the trend. | A model calibrated against real outcomes. |
+| Lifecycle costs and five-year forecast | Assumptions. | Fixed expected lives, replacement costs and certificate prices, with 3% a year inflation; spend projected from the last 12 months. | Costs from the asset register, supplier quotes and the contract. |
+
+## Board analytics
+
+| What you see | What is mocked | How it works in the demo | In production |
+|---|---|---|---|
+| Failure-risk score | A heuristic, not a prediction model. | Points for condition grade, age, recent faults, sensor drift and open alerts, out of 100. The formula is in the view comment, so answers can say "based on a simple risk score". | A model trained on real failure history, with measured accuracy. |
+| Cost of repeat visits | Labour cost is assumed. | On-site hours × £38/h (setting `engineer_cost_rate_gbp_per_hour`) plus parts at cost. | Actual labour cost from payroll and fleet data. |
+| First-time fix rate | A defined measure. | A reactive visit counts as fixed first time if no further reactive job is reported on the same asset within 30 days. | The same definition, agreed with operations. |
+
+## Running the demo
+
+| What you see | What is mocked | How it works in the demo | In production |
+|---|---|---|---|
+| Hosting | Runs on the presenter's laptop. | The phone connects over the local network on HTTPS. | Cloud hosting (provider not yet chosen). |
+| HTTPS certificate | A local certificate authority. | `npm run certs` creates a CA limited to `localhost` and private network addresses, so it cannot vouch for any public website. The CA is installed once on each device. | A public certificate on a real domain. |
+| Installed app (PWA) | No app store build; no offline mode or push notifications. | A web app manifest, icons, splash screens and a service worker. Screens and static files are cached so the app opens quickly; live data is never cached, so it needs the network. | The same installable app, with offline job capture and push notifications added. |

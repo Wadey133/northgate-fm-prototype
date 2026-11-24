@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { getJson } from "../api";
 import { useLive } from "../live";
-import { Card, ErrorNote, Pill } from "../ui/kit";
+import { PageSkeleton, Card, ErrorNote, Pill } from "../ui/kit";
 import { dateShort, dateTime } from "./format";
 
 interface SiteData {
@@ -22,7 +22,7 @@ export function SiteRecord() {
   useLive((changes) => { if (changes.some((c) => c.table === "documents")) void load(); });
 
   if (error) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /></div>;
-  if (!d) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Loading site…</div>;
+  if (!d) return <PageSkeleton variant="split" label="Loading site" />;
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
       <div className="mb-5 flex items-center gap-3">
@@ -32,7 +32,7 @@ export function SiteRecord() {
           <p className="text-sm text-mist-400">{d.site.customer} · {d.site.type} · UPRN {d.site.uprn}</p>
         </div>
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
           <Card title="Certificates and records" aside={<span className="text-xs text-mist-400">Filed automatically at sign-off</span>}>
             {d.documents.length === 0 && <p className="text-sm text-mist-400">No documents yet. Certificates appear here when engineers sign jobs off.</p>}

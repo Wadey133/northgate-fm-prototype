@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { getJson } from "../api";
-import { ErrorNote, Pill, PrimaryAction, Tick } from "../ui/kit";
+import { PageSkeleton, ErrorNote, Pill, PrimaryAction, Tick } from "../ui/kit";
 import { ASSET_LABEL, STEP_LABELS, time, type Today as TodayData } from "./types";
 
 export function Today() {
@@ -14,7 +14,7 @@ export function Today() {
   }, []);
 
   if (error) return <div className="mx-auto max-w-2xl p-4"><ErrorNote message={error} /></div>;
-  if (!t) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Loading today…</div>;
+  if (!t) return <PageSkeleton variant="list" label="Loading today" />;
 
   const done = t.jobs.filter((j) => j.currentStep === "complete").length;
   const next = t.jobs.find((j) => j.id === t.nextJobId);

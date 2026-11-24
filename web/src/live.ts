@@ -10,26 +10,74 @@ export interface LiveChange {
   customer_id: string | null;
   site_ids?: string[];
 }
+export type DemoState = "resetting" | "ready" | "failed";
 
-/** Subscribes to /api/stream (Server-Sent Events fed by Postgres LISTEN/NOTIFY). The browser reconnects on its own. */
+/**
+ * One Server-Sent Events connection per tab (fed by Postgres LISTEN/NOTIFY), shared by every component that wants
+ * live updates. The browser reconnects by itself; components subscribe and unsubscribe as they mount.
+ */
+const changeListeners = new Set<(c: LiveChange[]) => void>();
+const demoListeners = new Set<(s: DemoState) => void>();
+const statusListeners = new Set<(connected: boolean) => void>();
+let source: EventSource | null = null;
+let connected = false;
+
+function setConnected(v: boolean) {
+  connected = v;
+  for (const fn of statusListeners) fn(v);
+}
+
+function ensure() {
+  if (source || typeof EventSource === "undefined") return;
+  source = new EventSource("/api/stream");
+  source.addEventListener("hello", () => setConnected(true));
+  source.onopen = () => setConnected(true);
+  source.onerror = () => setConnected(false);
+  source.addEventListener("change", (e) => {
+    let changes: LiveChange[] = [];
+    try {
+      changes = (JSON.parse((e as MessageEvent<string>).data) as { changes: LiveChange[] }).changes;
+    } catch {
+      /* treat as "something changed" */
+    }
+    for (const fn of changeListeners) fn(changes);
+  });
+  source.addEventListener("demo", (e) => {
+    try {
+      const s = (JSON.parse((e as MessageEvent<string>).data) as { state: DemoState }).state;
+      for (const fn of demoListeners) fn(s);
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+/** Calls onChange with each batch of database changes. An empty batch means "a lot changed; reload everything". */
 export function useLive(onChange: (changes: LiveChange[]) => void): boolean {
-  const [connected, setConnected] = useState(false);
+  const [isConnected, setIsConnected] = useState(connected);
   const handler = useRef(onChange);
   handler.current = onChange;
   useEffect(() => {
-    const es = new EventSource("/api/stream");
-    es.addEventListener("hello", () => setConnected(true));
-    es.addEventListener("change", (e) => {
-      try {
-        const data = JSON.parse((e as MessageEvent<string>).data) as { changes: LiveChange[] };
-        handler.current(data.changes);
-      } catch {
-        handler.current([]);
-      }
-    });
-    es.onerror = () => setConnected(false);
-    es.onopen = () => setConnected(true);
-    return () => es.close();
+    ensure();
+    const fn = (c: LiveChange[]) => handler.current(c);
+    changeListeners.add(fn);
+    statusListeners.add(setIsConnected);
+    setIsConnected(connected);
+    return () => {
+      changeListeners.delete(fn);
+      statusListeners.delete(setIsConnected);
+    };
   }, []);
-  return connected;
+  return isConnected;
+}
+
+export function useDemoEvents(onState: (s: DemoState) => void) {
+  const handler = useRef(onState);
+  handler.current = onState;
+  useEffect(() => {
+    ensure();
+    const fn = (s: DemoState) => handler.current(s);
+    demoListeners.add(fn);
+    return () => { demoListeners.delete(fn); };
+  }, []);
 }

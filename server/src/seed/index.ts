@@ -28,6 +28,17 @@ async function insertRows(client: pg.PoolClient, table: string, rows: Row[]): Pr
   }
 }
 
+/** Bulk path for the 300k+ sensor readings: four arrays, unnested by Postgres, far faster than VALUES lists. */
+async function insertReadings(client: pg.PoolClient, rows: Row[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += 100_000) {
+    const chunk = rows.slice(i, i + 100_000);
+    await client.query(
+      `INSERT INTO fm.sensor_readings (asset_id, metric, recorded_at, value)
+       SELECT * FROM unnest($1::uuid[], $2::text[], $3::timestamptz[], $4::numeric[])`,
+      [chunk.map((r) => r.asset_id), chunk.map((r) => r.metric), chunk.map((r) => r.recorded_at), chunk.map((r) => r.value)]);
+  }
+}
+
 export async function seed(pool: pg.Pool, opts: { today?: string; log?: (m: string) => void } = {}) {
   const log = opts.log ?? console.log;
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_DESTRUCTIVE_SEED !== "yes") {
@@ -55,9 +66,13 @@ export async function seed(pool: pg.Pool, opts: { today?: string; log?: (m: stri
     for (const table of TABLE_ORDER) {
       const rows = data.tables[table];
       const t0 = Date.now();
+      if (table === "sensor_readings") continue; // written in parallel after commit, below
       await insertRows(c, table, rows);
       log(`  ${table.padEnd(24)} ${String(rows.length).padStart(7)} rows  ${Date.now() - t0} ms`);
     }
+    // When this data set was built, in the same transaction as the data (so the same now()): demo-mode fraud
+    // checks treat everything seeded as history, with no window in which a check sees the data without it.
+    await c.query("INSERT INTO fm.settings (key, value, description) VALUES ('seeded_at', to_jsonb(now()), 'When the demo data was last built (npm run seed or Reset demo).')");
     await c.query("COMMIT"); // deferred ledger-balance checks run here
   } catch (err) {
     await c.query("ROLLBACK");
@@ -65,6 +80,20 @@ export async function seed(pool: pg.Pool, opts: { today?: string; log?: (m: stri
   } finally {
     c.release();
   }
+  // Sensor history (300k+ rows) goes in on four connections at once; it references only committed assets.
+  const readings = data.tables.sensor_readings;
+  const t1 = Date.now();
+  const parts = 4;
+  const size = Math.ceil(readings.length / parts);
+  await Promise.all(Array.from({ length: parts }, async (_, i) => {
+    const pc = await pool.connect();
+    try {
+      await insertReadings(pc, readings.slice(i * size, (i + 1) * size));
+    } finally {
+      pc.release();
+    }
+  }));
+  log(`  ${"sensor_readings".padEnd(24)} ${String(readings.length).padStart(7)} rows  ${Date.now() - t1} ms (4 connections)`);
   await pool.query("ANALYZE");
   log(`seed complete in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   return data.facts;

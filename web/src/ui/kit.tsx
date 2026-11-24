@@ -17,7 +17,7 @@ export function Card({ title, children, className = "", aside }: { title?: React
 /** The one primary action on a screen. Sticks to the bottom of the phone screen, inside the safe area. */
 export function PrimaryAction({ label, onClick, disabled, busy, hint }: { label: string; onClick: () => void; disabled?: boolean; busy?: boolean; hint?: ReactNode }) {
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 bg-gradient-to-t from-ink-950 via-ink-950/95 to-transparent px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] sm:static sm:mt-6 sm:bg-none sm:p-0">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 bg-[linear-gradient(to_top,var(--color-ink-950)_calc(100%-1.75rem),transparent)] px-4 pt-7 pb-[max(1rem,env(safe-area-inset-bottom))] sm:static sm:mt-6 sm:bg-none sm:p-0">
       <div className="mx-auto max-w-2xl">
         {hint && <p className="mb-2 text-center text-xs text-mist-400">{hint}</p>}
         <button
@@ -75,4 +75,40 @@ export function Pill({ tone = "neutral", children }: { tone?: "neutral" | "teal"
 export function ErrorNote({ message }: { message: string | null }) {
   if (!message) return null;
   return <div role="alert" className="rounded-xl border border-rose-400/40 bg-rose-400/10 p-4 text-sm text-rose-400">{message}</div>;
+}
+
+/** Placeholder block with a calm shimmer, shaped like the content that is loading. */
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <div aria-hidden="true" className={`skeleton ${className}`} />;
+}
+
+/** A page-shaped loading state: header, then cards or rows, instead of a spinner. */
+export function PageSkeleton({ variant = "cards", label = "Loading" }: { variant?: "cards" | "list" | "split"; label?: string }) {
+  return (
+    <div className="mx-auto max-w-[1600px] animate-[fade-in_.3s_ease-out] px-4 py-6 sm:px-6" role="status" aria-label={label}>
+      <Skeleton className="mb-2 h-4 w-40" />
+      <Skeleton className="mb-6 h-8 w-72 max-w-full" />
+      {variant === "list" && (
+        <div className="mx-auto max-w-2xl space-y-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28 w-full rounded-card" />)}</div>
+      )}
+      {variant === "cards" && (
+        <div className="grid gap-4 md:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-40 rounded-card" />)}</div>
+      )}
+      {variant === "split" && (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]"><Skeleton className="h-96 rounded-card" /><div className="space-y-4"><Skeleton className="h-44 rounded-card" /><Skeleton className="h-44 rounded-card" /></div></div>
+      )}
+      <span className="sr-only">{label}…</span>
+    </div>
+  );
+}
+
+/** Empty state: what this space is for, and what will fill it. */
+export function EmptyState({ title, body, icon = "○" }: { title: string; body: ReactNode; icon?: string }) {
+  return (
+    <div className="flex flex-col items-center px-6 py-8 text-center">
+      <span aria-hidden="true" className="mb-2 grid size-10 place-items-center rounded-full bg-ink-800 text-mist-400">{icon}</span>
+      <p className="text-sm font-medium text-mist-200">{title}</p>
+      <p className="mt-1 max-w-sm text-xs leading-relaxed text-mist-400">{body}</p>
+    </div>
+  );
 }

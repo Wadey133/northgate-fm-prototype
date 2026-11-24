@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getJson } from "../api";
-import { Lock, Pill } from "../ui/kit";
+import { EmptyState, Lock, Pill } from "../ui/kit";
 import { time, type JobEvent } from "./types";
 
 interface Chain { table_name: string; rows_checked: number; valid: boolean; first_bad_seq: number | null; problem: string | null }
@@ -59,7 +59,7 @@ export function EventTrail({ events, open, onClose }: { events: JobEvent[]; open
           Each event is append-only. The database stamps it with a SHA-256 hash of its contents and the previous event's hash, so any later change breaks the chain.
         </p>
         <ol className="mt-3 flex-1 space-y-2 overflow-y-auto px-5 pb-3">
-          {events.length === 0 && <li className="py-6 text-center text-sm text-mist-400">No events yet.</li>}
+          {events.length === 0 && <li><EmptyState title="No events yet" body="Each step you complete is recorded here with the time, your location and a tamper-evident hash." /></li>}
           {events.map((e) => (
             <li key={e.id} className="rounded-xl bg-ink-850 p-3">
               <div className="flex items-baseline gap-2">

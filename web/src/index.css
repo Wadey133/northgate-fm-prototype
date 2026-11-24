@@ -1,6 +1,11 @@
 @import "tailwindcss";
 
-/* Design tokens: the one place colours, type and radii are defined. */
+/*
+ * Design tokens: the one place colours, type and radii are defined.
+ * Dark slate is the default. Light mode redefines the same tokens (so every screen follows), selected by the device
+ * setting unless Settings forces one: html[data-theme="light" | "dark"].
+ * "ink" = surfaces (950 page, 900 card, 850 raised, 800 control, 700/600 lines); "mist" = text (100 primary to 400 muted).
+ */
 @theme {
   --color-ink-950: #0b1016;
   --color-ink-900: #10161e;
@@ -10,12 +15,13 @@
   --color-ink-600: #334155;
   --color-mist-400: #94a3b8;
   --color-mist-300: #b6c2d1;
+  --color-mist-200: #ccd6e1;
   --color-mist-100: #e7edf4;
   --color-teal-400: #14e0c8;
   --color-teal-500: #0fc2ad;
-  /* Chart marks: validated for lightness, chroma and contrast on the dark chart surface (dataviz validator). */
+  /* Chart marks: validated for lightness, chroma and contrast on the chart surface (dataviz validator). */
   --color-chart-1: #0ea596;
-  /* Categorical series for stacked charts (dataviz slots 1-4, dark steps; validated on the ink-900 surface). */
+  /* Categorical series for stacked charts (dataviz slots 1-4; validated on the card surface). */
   --color-series-1: #3987e5;
   --color-series-2: #d95926;
   --color-series-3: #199e70;
@@ -25,19 +31,72 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
   --radius-card: 1rem;
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root { color-scheme: dark; }
+
+/* Light mode: same token names, stepped for a white surface (accent deepened to keep text contrast above 4.5:1). */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-ink-950: #f4f6f9;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #f1f4f8;
+  --color-ink-800: #e8edf3;
+  --color-ink-700: #d7dee7;
+  --color-ink-600: #b4bfcc;
+  --color-mist-400: #5b6676;
+  --color-mist-300: #3e4958;
+  --color-mist-200: #283241;
+  --color-mist-100: #0f1720;
+  --color-teal-400: #0b7d71;
+  --color-teal-500: #096a60;
+  --color-chart-1: #0d9488;
+  --color-series-1: #2a78d6;
+  --color-series-2: #eb6834;
+  --color-series-3: #1baf7a;
+  --color-series-4: #eda100;
+  --color-amber-400: #b45309;
+  --color-rose-400: #be123c;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --color-ink-950: #f4f6f9;
+    --color-ink-900: #ffffff;
+    --color-ink-850: #f1f4f8;
+    --color-ink-800: #e8edf3;
+    --color-ink-700: #d7dee7;
+    --color-ink-600: #b4bfcc;
+    --color-mist-400: #5b6676;
+    --color-mist-300: #3e4958;
+    --color-mist-200: #283241;
+    --color-mist-100: #0f1720;
+    --color-teal-400: #0b7d71;
+    --color-teal-500: #096a60;
+    --color-chart-1: #0d9488;
+    --color-series-1: #2a78d6;
+    --color-series-2: #eb6834;
+    --color-series-3: #1baf7a;
+    --color-series-4: #eda100;
+    --color-amber-400: #b45309;
+    --color-rose-400: #be123c;
+  }
 }
 
 html, body { background: var(--color-ink-950); color: var(--color-mist-100); }
 /* Keep focused or scrolled-to controls clear of the sticky header and the bottom action bar on phones. */
-html { scroll-padding-top: 5rem; scroll-padding-bottom: 9rem; }
-body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+html { scroll-padding-top: 5rem; scroll-padding-bottom: 9rem; -webkit-text-size-adjust: 100%; }
+body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; transition: background-color 0.3s var(--ease-calm), color 0.3s var(--ease-calm); }
 ::selection { background: color-mix(in oklab, var(--color-teal-400) 35%, transparent); }
+:focus-visible { outline: 2px solid var(--color-teal-400); outline-offset: 2px; }
+/* Installed app (standalone): respect the phone's notch and home indicator. */
+@media (display-mode: standalone) { body { padding-top: env(safe-area-inset-top); } }
 
 @keyframes dash { to { stroke-dashoffset: -32; } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
-}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @keyframes flash {
   0% { background-color: color-mix(in oklab, var(--color-teal-400) 28%, transparent); box-shadow: 0 0 0 1px var(--color-teal-400); }
   100% { background-color: transparent; box-shadow: 0 0 0 1px transparent; }
@@ -47,3 +106,15 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   50% { stroke-opacity: 0.45; filter: drop-shadow(0 0 10px var(--color-rose-400)); }
 }
 @keyframes flow { to { stroke-dashoffset: -32; } }
+
+/* Skeleton loaders: a calm shimmer in the surface colours. */
+.skeleton {
+  background: linear-gradient(90deg, var(--color-ink-800) 25%, var(--color-ink-700) 50%, var(--color-ink-800) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+  border-radius: 0.6rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}

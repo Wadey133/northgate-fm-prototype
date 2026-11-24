@@ -129,9 +129,9 @@ export async function fileCertificate(client: pg.PoolClient, jobId: string, sour
     const sig = signature.rows[0]?.content as Buffer | undefined;
     if (sig) {
       try {
-        // The phone captures light ink on a transparent background, so it sits on a dark panel here.
+        // Signatures are stored in dark ink on a transparent background; a light frame keeps older light-ink ones visible too.
         const y = doc.y + 2;
-        doc.roundedRect(185, y, 220, 70, 6).fill(INK);
+        doc.roundedRect(185, y, 220, 70, 6).lineWidth(0.5).fillAndStroke("#f4f6f8", "#d7dde5");
         doc.image(sig, 195, y + 5, { fit: [200, 60], align: "center", valign: "center" });
         doc.y = y + 76;
       } catch {

@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { getJson } from "../api";
-import { Card, ErrorNote, Lock, Pill } from "../ui/kit";
+import { PageSkeleton, Card, ErrorNote, Lock, Pill } from "../ui/kit";
 import { dateShort, dateTime, gbp, STATUS_LABEL } from "../manager/format";
 
 interface Ev { id: string; seq: number; type: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; deviceId: string; payload: Record<string, unknown>; hash: string }
@@ -57,11 +57,11 @@ export function JobRecord() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { getJson<JobRec>(`/api/records/jobs/${ref}`).then(setD).catch((e: Error) => setError(e.message)); }, [ref]);
   if (error) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /></div>;
-  if (!d) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Loading record…</div>;
+  if (!d) return <PageSkeleton variant="split" label="Loading record" />;
   const j = d.job;
   return (
     <Shell title={j.reference} subtitle={`${j.title} · ${j.site}`}>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
           <Card title="Event trail (hash-chained)"><EventList events={d.events} /></Card>
           {d.movements.length > 0 && (
@@ -117,11 +117,11 @@ export function InvoiceRecord() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { getJson<InvRec>(`/api/records/invoices/${number}`).then(setD).catch((e: Error) => setError(e.message)); }, [number]);
   if (error) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /></div>;
-  if (!d) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Loading record…</div>;
+  if (!d) return <PageSkeleton variant="split" label="Loading record" />;
   const i = d.invoice;
   return (
     <Shell title={i.number} subtitle={`${i.customer} · ${i.site} · ${STATUS_LABEL[i.status] ?? i.status}`}>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
           <Card title="Lines">
             <ul className="divide-y divide-ink-800">
@@ -130,7 +130,7 @@ export function InvoiceRecord() {
               ))}
             </ul>
             <div className="mt-3 flex flex-wrap gap-2 text-sm">
-              {d.jobs.map((j) => <Link key={j.id} to={`/records/jobs/${j.reference}`} className="font-mono text-teal-400">{j.reference}</Link>)}
+              {d.jobs.map((j) => <Link key={j.id} to={`/records/jobs/${j.reference}`} className="inline-flex min-h-11 items-center font-mono text-teal-400 hover:underline">{j.reference}</Link>)}
             </div>
           </Card>
           <Card title="Ledger entries (hash-chained)">

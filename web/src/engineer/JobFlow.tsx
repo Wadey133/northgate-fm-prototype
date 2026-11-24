@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, getJson, postEvent } from "../api";
-import { ErrorNote, Lock } from "../ui/kit";
+import { PageSkeleton, ErrorNote, Lock } from "../ui/kit";
 import { getFix, getLocationMode, setLocationMode as saveLocationMode, type LocationMode } from "./device";
 import { EventTrail } from "./EventTrail";
 import { ProgressLine } from "./ProgressLine";
@@ -75,7 +75,7 @@ export function JobFlow() {
   };
 
   if (loadError) return <div className="mx-auto max-w-2xl p-4"><ErrorNote message={loadError} /><Link to="/engineer" className="mt-4 inline-block min-h-11 text-teal-400">Back to today</Link></div>;
-  if (!d) return <div className="grid min-h-[60dvh] place-items-center text-mist-400">Loading job…</div>;
+  if (!d) return <PageSkeleton variant="list" label="Loading job" />;
 
   const props: StepProps = { d, record, busy, error, setError, locationMode: mode, setLocationMode };
   const step = d.progress.current;

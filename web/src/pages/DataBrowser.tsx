@@ -182,7 +182,7 @@ export function DataBrowser() {
               )}
               {page && <span className="text-sm text-mist-400">{page.total.toLocaleString("en-GB")} rows</span>}
               {filter && (
-                <button onClick={() => { setFilter(null); setOffset(0); }} className="min-h-9 rounded-full border border-teal-400/40 px-3 text-xs text-teal-400">
+                <button onClick={() => { setFilter(null); setOffset(0); }} className="min-h-11 rounded-full border border-teal-400/40 px-3 text-xs text-teal-400">
                   {filter.col} = {filter.val.length > 12 ? `${filter.val.slice(0, 12)}…` : filter.val} ✕
                 </button>
               )}
@@ -206,8 +206,8 @@ export function DataBrowser() {
                     <thead>
                       <tr className="border-b border-ink-700">
                         {page.columns.map((c) => (
-                          <th key={c.name} className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-mist-400">
-                            <button className="hover:text-mist-100" title={c.type}
+                          <th key={c.name} className="whitespace-nowrap px-3 py-0 text-left font-medium text-mist-400">
+                            <button className="inline-flex min-h-11 min-w-11 items-center hover:text-mist-100" title={c.type}
                               onClick={() => { setSort({ col: c.name, dir: sort?.col === c.name && sort.dir === "asc" ? "desc" : "asc" }); setOffset(0); }}>
                               {c.name}{sort?.col === c.name ? (sort.dir === "asc" ? " ↑" : " ↓") : ""}
                             </button>

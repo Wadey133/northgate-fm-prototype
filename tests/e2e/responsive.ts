@@ -1,0 +1,157 @@
+// Responsive and touch-target sweep: every screen at 390 px (phone), 820 px (tablet) and 1440 px (laptop), in dark and
+// light mode. Flags horizontal overflow, and tap targets under 44 px on phone and tablet (inline text links excepted,
+// as WCAG allows). Saves a screenshot of every combination. Run with: npm run e2e:responsive
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import puppeteer, { type Page } from "puppeteer-core";
+import { buildApp } from "../../server/src/app.js";
+import { LiveHub } from "../../server/src/live.js";
+import { SensorSimulator } from "../../server/src/building/simulator.js";
+import { FraudDetector } from "../../server/src/fraud/detector.js";
+import { freshDatabase, withDb } from "../helpers.js";
+import { chromePath } from "./drive.js";
+import { completeJob } from "../journey.js";
+
+process.env.LOG_LEVEL = "warn";
+const PORT = 3106;
+const ORIGIN = `http://localhost:${PORT}`;
+const OUT = path.resolve("e2e-output/responsive");
+const VIEWPORTS = [
+  { name: "phone", width: 390, height: 844, touch: true },
+  { name: "tablet", width: 820, height: 1180, touch: true },
+  { name: "laptop", width: 1440, height: 900, touch: false },
+] as const;
+
+interface Problem { screen: string; viewport: string; theme: string; kind: "overflow" | "target"; detail: string }
+
+async function audit(page: Page, touch: boolean, width: number) {
+  return page.evaluate((checkTargets, deviceWidth) => {
+    const out: string[] = [];
+    // Measure against the device width: mobile browsers zoom out to fit wide content, which hides overflow from innerWidth.
+    const overflow = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - deviceWidth;
+    let culprit = "";
+    if (overflow > 0) {
+      let worst = 0;
+      for (const el of document.querySelectorAll<HTMLElement>("body *")) {
+        const r = el.getBoundingClientRect();
+        if (r.right > deviceWidth + 1 && r.width > 0 && (el.children.length === 0 || r.right > worst)) {
+          if (r.right >= worst) { worst = r.right; culprit = `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} "${(el.innerText || "").slice(0, 30).replace(/s+/g, " ")}" right=${Math.round(r.right)}`; }
+        }
+      }
+    }
+    if (!checkTargets) return { overflow, culprit, targets: out };
+    const els = document.querySelectorAll<HTMLElement>("a[href], button, select, input:not([type=hidden]):not(.sr-only), textarea, summary, [role=button], [role=radio]");
+    for (const el of els) {
+      if (el.closest("svg, [aria-hidden=true], .sr-only, [hidden]")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility === "hidden" || style.display === "none") continue;
+      // Inline text links inside a sentence or table cell are exempt (WCAG 2.5.8 inline exception).
+      const inline = el.tagName === "A" && style.display === "inline";
+      if (inline) continue;
+      // A checkbox inside a large label is fine: the label is the target.
+      const label = el.closest("label");
+      const box = label && (el as HTMLInputElement).type === "checkbox" ? label.getBoundingClientRect() : r;
+      if (box.height < 44 - 0.5 || box.width < 44 - 0.5) {
+        const text = (el.innerText || el.getAttribute("aria-label") || (el as HTMLInputElement).placeholder || el.tagName).trim().replace(/\s+/g, " ").slice(0, 40);
+        out.push(`${el.tagName.toLowerCase()} "${text}" ${Math.round(box.width)}x${Math.round(box.height)}`);
+      }
+    }
+    return { overflow, culprit, targets: [...new Set(out)] };
+  }, touch, width);
+}
+
+async function main() {
+  mkdirSync(OUT, { recursive: true });
+  if (!existsSync(path.resolve("dist/web/index.html"))) throw new Error("Run `npm run build` first");
+  console.log("Seeding northgate_e2e…");
+  const db = await freshDatabase("northgate_e2e");
+  const live = new LiveHub(withDb(process.env.DATABASE_URL as string, "northgate_e2e"));
+  await live.start();
+  const simulator = new SensorSimulator(db.app);
+  await simulator.start(live);
+  const detector = new FraudDetector(db.app);
+  await detector.start(live);
+  const server = buildApp({ read: db.read, write: db.app, live, simulator, detector, demoOwner: db.owner, board: { pool: db.board, translator: null } });
+  await server.listen({ port: PORT, host: "127.0.0.1" });
+
+  // Give every screen real content: one finished job (invoice, certificate, attachments).
+  const today = (await server.inject({ method: "GET", url: "/api/engineer/today" })).json().jobs as { id: string; reference: string }[];
+  await completeJob(server, today[0]!.id, { parts: [{ code: "NG-BLR-0101", qty: 1 }] });
+  const q = async (sql: string) => (await db.owner.query(sql)).rows[0];
+  const invoice = await q(`SELECT i.id, i.invoice_number FROM invoices i JOIN invoice_lines l ON l.invoice_id = i.id WHERE l.job_id = '${today[0]!.id}' LIMIT 1`);
+  const sent = await q("SELECT invoice_number FROM invoices WHERE status = 'sent' ORDER BY invoice_number DESC LIMIT 1");
+  const riverside = await q("SELECT id FROM sites WHERE name = 'Riverside Medical Centre'");
+
+  const screens: { name: string; url: string; ready?: string }[] = [
+    { name: "engineer-today", url: "/engineer" },
+    { name: "engineer-job-prepare", url: `/engineer/jobs/${today[1]!.id}` },
+    { name: "engineer-job-complete", url: `/engineer/jobs/${today[0]!.id}` },
+    { name: "manager-home", url: "/manager", ready: "[data-testid=ready-to-bill]" },
+    { name: "manager-invoice", url: `/manager/invoices/${invoice.id}`, ready: "[data-testid=invoice-number]" },
+    { name: "manager-site-record", url: `/manager/sites/${riverside.id}` },
+    { name: "building", url: `/sites/${riverside.id}`, ready: "[data-testid=schematic]" },
+    { name: "building-engineer", url: `/sites/${riverside.id}?as=engineer`, ready: "[data-testid=schematic]" },
+    { name: "board", url: "/board", ready: "[data-testid=headline]" },
+    { name: "record-job", url: `/records/jobs/${today[0]!.reference}` },
+    { name: "record-invoice", url: `/records/invoices/${sent.invoice_number}` },
+    { name: "auditor", url: "/auditor", ready: "[data-testid=trial-balance]" },
+    { name: "evidence-pack", url: `/auditor/packs/${invoice.invoice_number}`, ready: "[data-testid=pack-checks]" },
+    { name: "data-browser", url: "/data" },
+  ];
+
+  const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true, args: ["--no-first-run"] });
+  const problems: Problem[] = [];
+  const errors: string[] = [];
+  try {
+    const page = await browser.newPage();
+    page.on("pageerror", (e) => errors.push(String(e)));
+    for (const theme of ["dark", "light"] as const) {
+      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }]);
+      for (const vp of VIEWPORTS) {
+        await page.setViewport({ width: vp.width, height: vp.height, isMobile: vp.touch && vp.width < 600, hasTouch: vp.touch, deviceScaleFactor: 1 });
+        for (const s of screens) {
+          await page.goto(`${ORIGIN}${s.url}`, { waitUntil: "domcontentloaded" });
+          try {
+            await page.waitForSelector(s.ready ?? "main, h1, [role=status]", { timeout: 20_000 });
+          } catch (err) {
+            await page.screenshot({ path: path.join(OUT, `FAILED-${theme}-${vp.name}-${s.name}.png`) });
+            throw new Error(`${theme} ${vp.name} ${s.name} (${s.url}) did not render: ${String(err)}`);
+          }
+          await page.waitForFunction(() => !document.querySelector(".skeleton"), { timeout: 20_000, polling: 100 });
+          await new Promise((r) => setTimeout(r, 350));
+          const a = await audit(page, vp.touch, vp.width);
+          if (a.overflow > 0) problems.push({ screen: s.name, viewport: vp.name, theme, kind: "overflow", detail: `${a.overflow}px wider than the screen; widest: ${a.culprit}` });
+          for (const t of a.targets) problems.push({ screen: s.name, viewport: vp.name, theme, kind: "target", detail: t });
+          await page.screenshot({ path: path.join(OUT, `${theme}-${vp.name}-${s.name}.png`), fullPage: true });
+        }
+        process.stdout.write(`  ${theme} ${vp.name}: ${screens.length} screens\n`);
+      }
+    }
+  } finally {
+    await browser.close();
+    simulator.stop();
+    detector.stop();
+    await server.close();
+    await live.stop();
+    await db.close();
+  }
+  // Touch-target findings are the same in both themes; report each once.
+  const unique = problems.filter((p, i) => p.theme === "dark" || !problems.some((o, j) => j < i && o.screen === p.screen && o.viewport === p.viewport && o.detail === p.detail));
+  writeFileSync(path.join(OUT, "report.json"), JSON.stringify({ problems: unique, errors }, null, 2));
+  const overflow = unique.filter((p) => p.kind === "overflow");
+  const targets = unique.filter((p) => p.kind === "target");
+  console.log(`\nOverflow: ${overflow.length}`);
+  for (const p of overflow) console.log(`  ✗ ${p.theme} ${p.viewport} ${p.screen}: ${p.detail}`);
+  console.log(`Small tap targets (phone/tablet): ${targets.length}`);
+  for (const p of targets.slice(0, 60)) console.log(`  ✗ ${p.viewport} ${p.screen}: ${p.detail}`);
+  console.log(`Page errors: ${errors.length}${errors.length ? ` (${errors.slice(0, 3).join(" | ")})` : ""}`);
+  console.log(`\n${unique.length === 0 && errors.length === 0 ? "ALL CLEAN" : "ISSUES FOUND"}. ${screens.length * 6} screenshots in ${OUT}`);
+  if (unique.length || errors.length) process.exitCode = 1;
+}
+
+main().catch((err: unknown) => {
+  console.error(err);
+  process.exitCode = 1;
+});

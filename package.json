@@ -13,7 +13,7 @@
     "dev:api": "tsx watch server/src/index.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "npm run typecheck && vite build --config web/vite.config.ts",
-    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit && tsc -p web/tsconfig.sw.json --noEmit",
     "test": "vitest run",
     "e2e:engineer": "npm run build && tsx tests/e2e/engineer-journey.ts",
     "start": "tsx server/src/index.ts",
@@ -22,7 +22,10 @@
     "demo": "npm run db:up && npm run demo:urls && npm run dev",
     "e2e:board": "npm run build && tsx tests/e2e/board.ts",
     "e2e:audit": "npm run build && tsx tests/e2e/audit.ts",
-    "e2e:building": "npm run build && tsx tests/e2e/building.ts"
+    "e2e:building": "npm run build && tsx tests/e2e/building.ts",
+    "icons": "tsx server/src/tools/make-icons.ts",
+    "certs": "tsx server/src/tools/dev-certs.ts",
+    "e2e:responsive": "npm run build && tsx tests/e2e/responsive.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",

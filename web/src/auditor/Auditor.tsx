@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { getJson, postJson } from "../api";
 import { useLive } from "../live";
-import { Card, ErrorNote, Lock, Pill, Tick } from "../ui/kit";
+import { EmptyState, Card, ErrorNote, Lock, Pill, Tick } from "../ui/kit";
 import { dateShort, dateTime, gbp } from "../manager/format";
 
 interface Overview {
@@ -63,7 +63,7 @@ export function Auditor() {
   useEffect(() => { void loadLedger(); }, [loadLedger]);
   useLive((changes) => { if (!changes.length || changes.some((c) => c.table === "invoices" || c.table === "job_events")) { void loadOverview(); void loadLedger(); } });
 
-  const loadDemo = useCallback(() => getJson<DemoStatus>("/api/demo/status").then(setDemo).catch(() => setDemo(null)), []);
+  const loadDemo = useCallback(() => getJson<DemoStatus & { enabled: boolean }>("/api/demo/status").then((s) => setDemo(s.enabled ? s : null)).catch(() => setDemo(null)), []);
   useEffect(() => { void loadDemo(); }, [loadDemo]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.shiftKey && (e.key === "D" || e.key === "d") && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) setShowDemo((v) => !v); };
@@ -202,7 +202,26 @@ export function Auditor() {
           {ledger && (
             <>
               <p className="mb-2 text-xs text-mist-400">{ledger.total.toLocaleString("en-GB")} entries · Dr {gbp(ledger.debits)} · Cr {gbp(ledger.credits)}</p>
-              <div className="overflow-x-auto">
+              {ledger.rows.length === 0 && <EmptyState title="No ledger entries match" body="Try a wider date range, another account, or clear the search. Entries appear here the moment an invoice is approved." icon="∅" />}
+              {/* Phone: one card per entry. Tablet and laptop: the full ledger table. */}
+              <ul className="space-y-2 md:hidden" data-testid="ledger-cards">
+                {ledger.rows.map((r) => (
+                  <li key={r.seq} data-seq={r.seq} className={`rounded-xl border p-3 text-sm ${r.seq === badSeq ? "border-rose-400/60 bg-rose-400/15" : "border-ink-800 bg-ink-850"}`}>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0 truncate"><span className="font-mono text-xs text-mist-400">#{r.seq}</span> {r.account_code} <span className="text-mist-400">{r.account_name}</span></span>
+                      <span className={`shrink-0 font-mono ${r.seq === badSeq ? "text-rose-400" : ""}`}>{r.debit ? `Dr ${gbp(r.debit)}` : `Cr ${gbp(r.credit ?? 0)}`}</span>
+                    </div>
+                    <p className="mt-1 text-mist-300">{r.reason}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-mist-400">
+                      <span>{dateTime(r.posted_at)} · {r.posted_by}</span>
+                      {r.invoice_number && <Link to={`/records/invoices/${r.invoice_number}`} className="inline-flex min-h-11 items-center font-mono text-teal-400">{r.invoice_number}</Link>}
+                      {r.job_reference && <Link to={`/records/jobs/${r.job_reference}`} className="inline-flex min-h-11 items-center font-mono text-teal-400">{r.job_reference}</Link>}
+                      <span className="font-mono text-[11px]" title={r.hash}>{r.hash.slice(0, 12)}…</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-sm" data-testid="ledger">
                   <thead><tr className="text-left text-xs text-mist-400">
                     {["#", "Posted", "Account", "Description", "Debit", "Credit", "By", "Evidence", "Hash"].map((h) => <th key={h} className="whitespace-nowrap px-2 py-2 font-medium">{h}</th>)}

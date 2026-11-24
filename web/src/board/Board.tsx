@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link } from "react-router";
 import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
-import { ErrorNote, Lock, Pill } from "../ui/kit";
+import { EmptyState, ErrorNote, Lock, Pill } from "../ui/kit";
 import { LiveDot } from "../manager/ActingAs";
 import { ago } from "../manager/format";
 import { BarChart, chartData, LineChart, type ValueFormat } from "./Chart";
@@ -55,7 +55,18 @@ function cell(col: string, v: unknown) {
 
 function ResultTable({ a }: { a: Answer }) {
   return (
-    <div className="max-h-[420px] overflow-auto rounded-xl border border-ink-800">
+    <>
+    {/* Phone: one card per row, every column labelled. */}
+    <ul className="max-h-[520px] space-y-2 overflow-auto md:hidden" data-testid="result-cards">
+      {a.rows.map((r, i) => (
+        <li key={i} className="rounded-xl border border-ink-800 bg-ink-850 px-3 py-2">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-sm">
+            {a.columns.map((c) => <div key={c} className="contents"><dt className="py-0.5 text-xs text-mist-400">{c.replace(/_/g, " ")}</dt><dd className="min-w-0 break-words py-0.5 text-right">{cell(c, r[c])}</dd></div>)}
+          </dl>
+        </li>
+      ))}
+    </ul>
+    <div className="hidden max-h-[420px] overflow-auto rounded-xl border border-ink-800 md:block">
       <table className="w-full border-collapse text-sm" data-testid="result-table">
         <thead className="sticky top-0 bg-ink-850">
           <tr>{a.columns.map((c) => <th key={c} className="whitespace-nowrap px-3 py-2 text-left font-medium text-mist-400">{c.replace(/_/g, " ")}</th>)}</tr>
@@ -69,6 +80,7 @@ function ResultTable({ a }: { a: Answer }) {
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -234,7 +246,7 @@ export function Board() {
 
         <aside className="min-w-0">
           <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-mist-400">Recently asked</h2>
-          {past.length === 0 && <p className="text-sm text-mist-400">No questions yet.</p>}
+          {past.length === 0 && <EmptyState title="No questions asked yet" body="Ask about revenue, margins, overdue payments, compliance or engineer performance. Every answer comes from the records, with the query shown." icon="?" />}
           <ul className="space-y-2">
             {past.map((p) => (
               <li key={p.id}>

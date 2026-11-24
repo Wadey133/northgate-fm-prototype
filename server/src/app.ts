@@ -11,6 +11,8 @@ import { boardRoutes } from "./board/routes.js";
 import { alertRoutes } from "./fraud/alerts.js";
 import { auditRoutes } from "./audit/audit.js";
 import { demoRoutes } from "./demo/tamper.js";
+import { demoControlRoutes } from "./demo/controls.js";
+import type { FraudDetector } from "./fraud/detector.js";
 import { buildingRoutes } from "./building/routes.js";
 import type { SensorSimulator } from "./building/simulator.js";
 import type { Translator } from "./board/translator.js";
@@ -37,7 +39,8 @@ interface Relation {
 export function buildApp(pools: { read: pg.Pool; write: pg.Pool; live?: LiveHub; board?: { pool: pg.Pool; translator: Translator | null };
   /** Demo mode only: the owner pool for the simulated tamper. Leave undefined and the demo routes do not exist. */
   demoOwner?: pg.Pool;
-  simulator?: SensorSimulator }): FastifyInstance {
+  simulator?: SensorSimulator;
+  detector?: FraudDetector }): FastifyInstance {
   const db = pools.read;
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, bodyLimit: 8 * 1024 * 1024 });
   engineerRoutes(app, pools.read, pools.write);
@@ -45,7 +48,13 @@ export function buildApp(pools: { read: pg.Pool; write: pg.Pool; live?: LiveHub;
   alertRoutes(app, pools.read, pools.write);
   auditRoutes(app, pools.read);
   buildingRoutes(app, pools.read, pools.write, pools.simulator);
-  if (pools.demoOwner) demoRoutes(app, pools.demoOwner);
+  if (pools.demoOwner) {
+    demoRoutes(app, pools.demoOwner);
+    demoControlRoutes(app, { read: pools.read, write: pools.write, owner: pools.demoOwner, live: pools.live, detector: pools.detector, simulator: pools.simulator });
+  } else {
+    // Outside demo mode the screens still ask, so answer plainly instead of with a 404.
+    app.get("/api/demo/status", async () => ({ enabled: false, active: [] }));
+  }
   if (pools.board) boardRoutes(app, { read: pools.read, write: pools.write, board: pools.board.pool, translator: pools.board.translator });
 
   async function relations(): Promise<Map<string, { kind: "table" | "view" }>> {

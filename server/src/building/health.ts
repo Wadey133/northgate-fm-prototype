@@ -1,5 +1,5 @@
 // Building health score: a transparent heuristic, not a trained model. Every weight and rule is here and is
-// described in docs/mocked-features.md. Score out of 100 per site, made of five system scores, each made of up to
+// described in MOCKED-FEATURES.md. Score out of 100 per site, made of five system scores, each made of up to
 // five inputs; inputs that don't apply to a system are left out and the rest re-weighted.
 import type pg from "pg";
 import { CERTIFICATES } from "../seed/reference.js";

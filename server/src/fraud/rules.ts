@@ -21,6 +21,7 @@ WITH claimed AS (
     FROM fm.jobs j JOIN fm.sites s ON s.id = j.site_id JOIN fm.job_time_on_site t ON t.job_id = j.id
     LEFT JOIN fm.engineers e ON e.id = j.scheduled_engineer_id LEFT JOIN fm.users u ON u.id = e.user_id
    WHERE t.work_end_at IS NOT NULL
+     AND EXISTS (SELECT 1 FROM fm.job_events z WHERE z.job_id = j.id AND z.recorded_at > $1::timestamptz)
 ), arrivals AS (
   SELECT e.job_id, e.seq, e.occurred_at, e.latitude, e.longitude, e.location_accuracy_m, e.hash, e.device_id,
          e.payload ->> 'location_method' AS method,
@@ -69,6 +70,7 @@ SELECT 'fraud_approval_limit', 'medium', 'open', 'Invoice just under the approva
   FROM fm.invoices i JOIN fm.customers c ON c.id = i.customer_id JOIN fm.users u ON u.id = i.approved_by
  WHERE i.status IN ('approved','sent') AND i.second_approved_by IS NULL
    AND i.net_total >= fm.approval_limit() * 0.95 AND i.net_total <= fm.approval_limit()
+   AND i.updated_at > $1::timestamptz
 ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
   },
   {
@@ -86,6 +88,7 @@ SELECT DISTINCT ON (i.id, u.id) 'fraud_self_approval', 'high', 'open', 'Same per
        'self_approval:' || i.id || ':' || u.id, now()
   FROM fm.invoices i JOIN fm.invoice_lines l ON l.invoice_id = i.id JOIN fm.jobs j ON j.id = l.job_id
   JOIN fm.users u ON u.id = j.scheduled_by AND u.id IN (i.approved_by, i.second_approved_by)
+ WHERE i.updated_at > $1::timestamptz
  ORDER BY i.id, u.id
 ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
   },
@@ -101,7 +104,7 @@ WITH used AS (
     FROM fm.stock_movements m JOIN fm.parts p ON p.id = m.part_id JOIN fm.jobs j ON j.id = m.job_id JOIN fm.sites s ON s.id = j.site_id
     LEFT JOIN fm.engineers e_van ON e_van.van_id = m.from_van_id LEFT JOIN fm.users uv ON uv.id = e_van.user_id
     LEFT JOIN fm.job_time_on_site t ON t.job_id = j.id
-   WHERE m.from_type = 'van' AND m.to_type = 'site'
+   WHERE m.from_type = 'van' AND m.to_type = 'site' AND m.recorded_at > $1::timestamptz
 ), flagged AS (
   SELECT *, CASE
            WHEN NOT has_event THEN 'no part-used event on the job references this stock movement'
@@ -122,14 +125,21 @@ ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
   },
 ];
 
-/** Runs every rule once, in one transaction. Returns how many new alerts each rule raised. */
-export async function runRules(pool: pg.Pool): Promise<Record<string, number>> {
+/**
+ * Runs every rule once, in one transaction. Returns how many new alerts each rule raised.
+ * since: only look at activity recorded after this time (null = the whole history).
+ */
+export async function runRules(pool: pg.Pool, since: Date | null = null): Promise<Record<string, number>> {
   const c = await pool.connect();
   const out: Record<string, number> = {};
   try {
     await c.query("BEGIN");
     await c.query("SELECT set_config('app.device_id', 'fraud-detector', true)");
-    for (const rule of RULES) out[rule.type] = (await c.query(rule.sql)).rowCount ?? 0;
+    // "Only new activity": after the watermark, and after the data set was last built (npm run seed or Reset demo).
+    // Worked out in Postgres as text, keeping microseconds (a JavaScript Date would round them away).
+    const cutoff = since === null ? "-infinity"
+      : (await c.query("SELECT greatest($1::timestamptz, coalesce((SELECT (value #>> '{}')::timestamptz FROM fm.settings WHERE key = 'seeded_at'), '-infinity'))::text AS t", [since])).rows[0].t as string;
+    for (const rule of RULES) out[rule.type] = (await c.query(rule.sql, [cutoff])).rowCount ?? 0;
     await c.query("COMMIT");
     return out;
   } catch (err) {

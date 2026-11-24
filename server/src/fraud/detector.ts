@@ -12,8 +12,22 @@ export class FraudDetector {
   private again = false;
   private unsubscribe: (() => void) | null = null;
   lastRun: { at: Date; raised: Record<string, number> } | null = null;
+  /** Activity recorded before this is not re-checked by continuous runs (demo mode: seeded anomalies wait for a trigger). */
+  private since: Date | null;
 
-  constructor(private readonly pool: pg.Pool, private readonly log: (msg: string) => void = () => undefined) {}
+  constructor(private readonly pool: pg.Pool, private readonly log: (msg: string) => void = () => undefined, opts: { onlyNewActivity?: boolean } = {}) {
+    this.since = opts.onlyNewActivity ? new Date() : null;
+  }
+
+  /** After a demo reset: everything that exists now counts as history. */
+  resetWatermark() {
+    this.since = new Date();
+  }
+
+  /** Check the whole history now (demo "Trigger fraud alert"). */
+  async runFull(): Promise<Record<string, number> | null> {
+    return this.run(null);
+  }
 
   start(live?: LiveHub) {
     this.unsubscribe = live?.subscribe((changes, count) => {
@@ -31,14 +45,14 @@ export class FraudDetector {
     }, delayMs);
   }
 
-  async run(): Promise<Record<string, number> | null> {
+  async run(since: Date | null = this.since): Promise<Record<string, number> | null> {
     if (this.running) {
       this.again = true;
       return null;
     }
     this.running = true;
     try {
-      const raised = await runRules(this.pool);
+      const raised = await runRules(this.pool, since);
       this.lastRun = { at: new Date(), raised };
       const total = Object.values(raised).reduce((a, b) => a + b, 0);
       if (total) this.log(`fraud detector raised ${total} alert(s): ${JSON.stringify(raised)}`);

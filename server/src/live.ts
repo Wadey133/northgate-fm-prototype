@@ -94,6 +94,14 @@ export class LiveHub {
     }
   }
 
+  /** Send a named event to every browser (demo reset progress). */
+  broadcast(event: string, data: unknown) {
+    this.write(`event: ${event}
+data: ${JSON.stringify(data)}
+
+`);
+  }
+
   /** Attach an HTTP response as an SSE stream. */
   attach(res: ServerResponse, onClose: (cb: () => void) => void) {
     res.writeHead(200, {
