@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Fleet module plan</title>
+<style>
+  @page { size: A4; margin: 18mm 17mm 20mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Inter, Arial, sans-serif; color: #0B1720; font-size: 10pt; line-height: 1.45; margin: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .brand img { width: 34px; height: 34px; }
+  .brand .word { font-weight: 800; font-size: 13pt; letter-spacing: .02em; }
+  .brand .word span { color: #0E7C70; }
+  .eyebrow { color: #0E7C70; font-weight: 700; font-size: 8pt; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 4px; }
+  h1 { font-size: 24pt; margin: 0 0 6px; line-height: 1.1; }
+  .lede { color: #3B4A57; font-size: 12pt; margin: 0 0 16px; }
+  h2 { font-size: 14pt; margin: 22px 0 8px; break-after: avoid; }
+  h3 { font-size: 11pt; margin: 14px 0 6px; break-after: avoid; }
+  p { margin: 0 0 8px; }
+  ul, ol { margin: 0 0 8px; padding-left: 18px; }
+  li { margin: 0 0 3px; }
+  .box { border: 1.5px solid #0E7C70; background: #F4F7F8; border-radius: 8px; padding: 10px 14px; margin: 0 0 12px; break-inside: avoid; }
+  .box.amber { border-color: #B45309; }
+  .box .label { font-size: 8pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #0E7C70; margin-bottom: 4px; }
+  .box.amber .label { color: #B45309; }
+  table { width: 100%; border-collapse: collapse; margin: 4px 0 12px; font-size: 9pt; }
+  th { text-align: left; background: #EFF3F5; color: #566573; font-weight: 600; padding: 6px 8px; }
+  td { padding: 6px 8px; border-bottom: 1px solid #D4DEE3; vertical-align: top; }
+  tr { break-inside: avoid; }
+  td:first-child { font-weight: 600; width: 26%; }
+  code { font-family: Consolas, "Cascadia Code", monospace; font-size: 8.6pt; background: #EFF3F5; padding: 0 3px; border-radius: 3px; }
+  .slice { border-left: 4px solid #2DD4BF; padding: 2px 0 2px 14px; margin: 0 0 6px; }
+  .tag { display: inline-block; font-size: 7.5pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; background: #0E2A3B; color: #fff; border-radius: 4px; padding: 1px 6px; margin-right: 6px; vertical-align: 1px; }
+  .order { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+  .order span { background: #0E2A3B; color: #fff; border-radius: 6px; padding: 4px 10px; font-weight: 600; font-size: 9pt; }
+  .order span.alt { background: #0E7C70; }
+  .order i { color: #566573; font-style: normal; }
+  .muted { color: #566573; font-size: 8.5pt; }
+  .keep { break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<div class="brand"><img src="../web/public/icons/icon.svg" alt=""><div class="word">NORTHGATE <span>FM</span></div></div>
+<p class="eyebrow">Northgate FM platform, Project Ruth</p>
+<h1>Fleet module plan</h1>
+<p class="lede">A proposed new module for vans: the fleet record, compliance, telemetry, servicing booked around engineers' jobs, and checks for van misuse. For review before any building starts.</p>
+
+<div class="box">
+  <div class="label">In short</div>
+  <ul>
+    <li>A new <b>Fleet</b> module, switchable on and off like the others, with a new <b>Fleet manager</b> role on the laptop.</li>
+    <li>500 vans (the design allows 400 to 600 and more), mixed makes and models, petrol/diesel and electric, bought or leased in batches with a shared mileage allowance per batch.</li>
+    <li>Built in three slices, each finished and demoable before the next: <b>F1</b> fleet record and compliance, <b>F2</b> telemetry and servicing, <b>F3</b> misuse and inspections.</li>
+    <li>It follows the earlier paper <i>Vans and van misuse</i> (25 November 2026) and makes the decisions that paper asked for, shown below so they can be changed.</li>
+  </ul>
+</div>
+
+<div class="box amber">
+  <div class="label">What is real and what is simulated</div>
+  <p>In the demo, the van's telemetry box and dashboard, fuel card files, the drive-through scanner and weighbridge, the driving-style device and the government MOT and tax look-ups are all simulated with realistic, made-up data. Each one is listed in the prototype's mocked-features list with what it would take to make it real. All vans, makes, suppliers and people are fictional.</p>
+</div>
+
+<h2>Where the prototype is today</h2>
+<p>I checked the code against the table in <i>Vans and van misuse</i>, which had been written from the documents only.</p>
+<table>
+  <tr><th>Misuse</th><th>The paper said</th><th>In the code today</th></tr>
+  <tr><td>Time claimed, not worked</td><td>In the brief</td><td><b>Built.</b> A fraud check, and part of the demo.</td></tr>
+  <tr><td>Parts used, not recorded</td><td>In the brief</td><td><b>Partly built.</b> Parts with no job are caught; usage out of line with job type is not.</td></tr>
+  <tr><td>Stock removed with no record</td><td>Cycle counts in the brief</td><td>Not built.</td></tr>
+  <tr><td>Private use out of hours</td><td>Not covered</td><td>Not built. Van telemetry provides the data.</td></tr>
+  <tr><td>Fuel card misuse</td><td>Not covered</td><td>Not built.</td></tr>
+  <tr><td>Theft of tools or stock</td><td>Not covered</td><td>Not built. No tool register.</td></tr>
+  <tr><td>Damage, defects, missed services</td><td>Pre-journey check only</td><td>The check is one tick box ("walk-round done") with no defect details.</td></tr>
+</table>
+<p>A van today holds only its registration, make and model, depot and parts stock, with one van per engineer. The review process for alerts (a person reviews each alert, assigns a reviewer or marks it explained) is already built, and the new van alerts would use it.</p>
+
+<h2>Decisions built into the plan</h2>
+<p>These answer the questions in <i>Vans and van misuse</i>. They are defaults and can be changed.</p>
+<table>
+  <tr><th>Question</th><th>Proposed answer</th></tr>
+  <tr><td>Is van location tracked, and when?</td><td>In working hours only (default 07:00 to 19:00, a setting). Outside them, only total mileage and alarm events, never the route. Engineers can see a "What we record about me" screen on their phone. Needs legal advice and a data protection impact assessment before real use.</td></tr>
+  <tr><td>Is private use allowed?</td><td>Held as a setting per engineer: "business and commuting only" or "private use allowed, charged per mile". Private miles come from mileage readings at the start and end of the working day, not from tracking where the van went. The van tax position then follows from the records.</td></tr>
+  <tr><td>How does fuel card data arrive?</td><td>As provider files, loaded through an import step. The demo uses made-up files.</td></tr>
+  <tr><td>Are tools tracked one by one?</td><td>Tools worth £100 or more (a setting) get QR tags, as assets do. Cheaper tools stay as a pre-journey check item.</td></tr>
+  <tr><td>Who sees misuse alerts?</td><td>Fraud reviewers, through the existing review process, kept separate from the engineer's own line managers.</td></tr>
+  <tr><td>How are engineers treated fairly?</td><td>A person reviews every alert, a false alarm is cleared with a note, and the engineer can see what is recorded about them.</td></tr>
+</table>
+
+<h2>The three slices</h2>
+
+<div class="slice">
+<h3><span class="tag">F1</span>Fleet record and compliance</h3>
+<p><b>Database changes</b> (migration <code>011_fleet_record.sql</code>, number depends on order):</p>
+<table>
+  <tr><th>Table</th><th>What it holds, and why</th></tr>
+  <tr><td><code>vehicle_models</code> (new)</td><td>Make, model, petrol/diesel or electric, payload and gross weight, battery size and range, service interval in miles and months. Servicing, weight checks and range all depend on the model.</td></tr>
+  <tr><td><code>fleet_batches</code> (new)</td><td>Purchase or lease, leasing company (made-up), start and end dates, the batch's shared mileage allowance and excess-mileage charge. Needed for the batch mileage forecast.</td></tr>
+  <tr><td><code>vans</code> (new columns)</td><td>Model, batch, VIN, first registered, and status (in use, spare, off the road, disposed of). Existing columns and data stay.</td></tr>
+  <tr><td><code>van_due_dates</code> (new)</td><td>MOT, tax, insurance, service and inspection dates, and service mileage, for each van.</td></tr>
+  <tr><td><code>van_assignments</code> (new)</td><td>Which engineer has which van and from when, with their private-use setting.</td></tr>
+  <tr><td><code>van_events</code> (new, append-only)</td><td>Pairing, mileage readings, defects, checks and handovers. Same rules as the job history: rows can't be changed or deleted, each row is chained to the one before by a hash, and every row records who, when, which device and, in working hours, where.</td></tr>
+  <tr><td><code>users.role</code></td><td>Gains <code>fleet_manager</code>.</td></tr>
+</table>
+<p><b>Demo data:</b> a separate fleet step, with its own random numbers, so Sam's day and all existing data stay exactly the same (a test already checks this). 500 vans in about 12 batches, about 10 made-up makes and models, about a quarter electric; about 490 made-up engineers in other regions to drive them, with no job history; due dates spread so the "due soon" list is realistic.</p>
+<p><b>Screens:</b></p>
+<ul>
+  <li><b>Fleet manager home (laptop):</b> what needs doing now (vans off the road, anything overdue), what is due in the next 30 days, and each batch's forecast mileage against its allowance, with suggested van swaps between high- and low-mileage engineers.</li>
+  <li><b>Van page:</b> details, history and due dates.</li>
+  <li><b>Engineer's phone:</b> "Pair with van" at the start of the day. The pre-journey walk-round becomes a real check, where a defect can be reported with a photo.</li>
+</ul>
+</div>
+
+<div class="slice">
+<h3><span class="tag">F2</span>Telemetry and servicing</h3>
+<p><b>Database changes</b> (<code>012_fleet_telemetry.sql</code>): <code>van_readings</code> (mileage, fuel or battery level, tyre pressures, fault codes); <code>fleet_suppliers</code> (made-up mobile fitters, garages and inspection sites, each with a map pin and three-word label); <code>fleet_fault_rules</code> (each fault code with its urgency and next step); <code>fleet_work_orders</code> (each repair, with status changes kept as events); new alert types; new ledger accounts for van maintenance.</p>
+<p><b>The servicing process:</b></p>
+<ol>
+  <li><b>Signal:</b> a telemetry alert, a due date coming up, a defect from the walk-round check, or a finding from the monthly inspection.</li>
+  <li><b>Sort by urgency, by rule:</b> safety-critical (for example brake warning, a tyre well under pressure, a headlight out) takes the van off the road and moves its jobs to a spare van or another engineer, recorded in the job history; urgent means fixed within 48 hours; routine is added to the next planned visit.</li>
+  <li><b>Combine:</b> if the MOT is due in 6 weeks and the service in 8, book both together.</li>
+  <li><b>Book around the engineer's day:</b> first choice, a mobile fitter at the site while the engineer works there; second, a mobile fitter at home overnight; third, a garage slot in a gap in the day. The cost of each option includes the engineer's lost hours. This is a first piece of the resource scheduling still marked as a gap on the module map.</li>
+  <li><b>Close:</b> invoice, photos and mileage recorded; cost posted to the ledger per van, so the Board can ask about cost per mile by batch, make and model, and electric against petrol/diesel.</li>
+</ol>
+<p><b>Demo moment:</b> the presenter triggers "low tyre pressure on Sam's van". The fleet manager's screen shows it live, with a suggested booking: a mobile fitter at Calder Bank Surgery during Sam's 14:00 job. The fleet manager approves it, and Sam's phone shows "A tyre fitter will meet you on site".</p>
+</div>
+
+<div class="slice">
+<h3><span class="tag">F3</span>Misuse and inspections</h3>
+<p><b>Database changes</b> (<code>013_fleet_misuse.sql</code>): fuel card imports and transactions; a tool register with QR tags; weekly stock counts (any difference becomes a write-off through the existing stock movements); condition photos when a van changes hands; monthly inspection results from the drive-through scanner (damage, tyre tread) and the weighbridge (weight against the van's legal maximum); a daily driving-style score.</p>
+<p><b>New fraud checks:</b> private miles over the policy; fuel bought away from the van, or the wrong fuel for the van; stock count gaps; damage found at inspection that was never reported; overloading.</p>
+<p><b>Engineer's phone:</b> a monthly "drive-through inspection" task on the Today list, and a weekly stock count.</p>
+<p class="muted">Lightfoot was mentioned as an in-van driving-style device. It is a real company, so the demo uses a made-up equivalent; a real device could be connected later.</p>
+</div>
+
+<h2>Things to know</h2>
+<ul>
+  <li><b>Real company names:</b> the 9 existing demo vans are seeded as a real manufacturer's model, which the project rules don't allow. The plan uses made-up makes for the whole fleet and changes those 9 as well. Only the van name changes, not Sam's jobs.</li>
+  <li><b>Header:</b> the role switcher gains a sixth role, Fleet.</li>
+  <li><b>Size:</b> each slice is about the size of the Building view slice.</li>
+  <li><b>The evidence:</b> as <i>Vans and van misuse</i> notes, most published figures on van misuse come from companies selling trackers and fuel cards. The demo makes the point with its own seeded examples rather than those figures.</li>
+</ul>
+
+<h2>Order, and the finance slice</h2>
+<p>Slice 8 (finance, and the Irish company trading in euro) is also waiting. F1 has no costs, so it can go first with no rework. F2 posts van costs to the ledger, so finance should come before F2, letting each cost land in the right company and currency from the start.</p>
+<div class="order"><span>F1 Fleet record</span><i>→</i><span class="alt">Slice 8 Finance</span><i>→</i><span>F2 Telemetry and servicing</span><i>→</i><span>F3 Misuse and inspections</span></div>
+
+<div class="keep"><h2>Checks after each slice</h2>
+<ul>
+  <li>The database is still PostgreSQL only.</li>
+  <li>The new van history table rejects changes and deletions, and its hash chain verifies.</li>
+  <li>Type-check, build and all tests pass.</li>
+  <li>New screens checked at phone (390 px) and laptop (1440 px) widths: no overflow, no small touch targets.</li>
+  <li>Sam Patel's journey re-run end to end, and the existing demo data unchanged.</li>
+  <li>No real names, companies or addresses.</li>
+</ul></div>
+
+</body>
+</html>
