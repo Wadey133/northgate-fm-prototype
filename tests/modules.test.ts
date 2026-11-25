@@ -6,7 +6,7 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../server/src/app.js";
 import { MODULES } from "../server/src/modules.js";
 import { seed } from "../server/src/seed/index.js";
-import { generate, TABLE_ORDER } from "../server/src/seed/generate.js";
+import { generate } from "../server/src/seed/generate.js";
 import { dayFromIso } from "../server/src/seed/util.js";
 import { freshDatabase, TODAY_FIXED } from "./helpers.js";
 
@@ -72,13 +72,33 @@ describe("product modules", () => {
   });
 });
 
+// The tables that existed before the Fleet module. Frozen here so later modules can add tables without moving this.
+const PRE_FLEET_TABLES = ["users", "settings", "customers", "contracts", "site_address_lookup", "sites", "access_points", "assets",
+  "asset_connections", "compliance_certificates", "parts", "vans", "engineers", "engineer_certifications", "checklist_templates", "library_documents", "ledger_accounts",
+  "jobs", "job_parts_required", "sensor_faults", "checklist_responses", "job_events", "stock_movements", "van_stock", "invoices",
+  "invoice_lines", "invoice_adjustments", "ledger_entries", "sensor_readings", "alerts"] as const;
+
 describe("seed split", () => {
-  it("generates exactly the data it did before modules were split out (fingerprint for 2026-11-25)", () => {
-    const data = generate(dayFromIso("2026-11-25"));
+  it("generates exactly the data it did before modules were split out (fingerprint for 2026-11-25, without the fleet step)", () => {
+    const data = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["fleet"] });
     const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
-    const lines = TABLE_ORDER.map((t) => `${t.padEnd(26)} ${String(data.tables[t].length).padStart(7)}  ${sha(data.tables[t]).slice(0, 16)}`);
+    const lines = PRE_FLEET_TABLES.map((t) => `${t.padEnd(26)} ${String(data.tables[t].length).padStart(7)}  ${sha(data.tables[t]).slice(0, 16)}`);
     lines.push(`${"facts".padEnd(26)} ${"".padStart(7)}  ${sha(data.facts).slice(0, 16)}`);
-    // Recorded from the single-file generator before the split. Change only when a change to the data is intended.
-    expect(sha(lines.join("\n"))).toBe("b9f45c345196c6dac5aaccb90be5fb66b0e76a73f172f29b944cbea6143edd03");
+    // Was b9f45c34… from the single-file generator. The only intended change since: the 8 demo vans' make and model
+    // were renamed to made-up makes (Fleet slice F1); every other table was checked identical, table by table.
+    expect(sha(lines.join("\n"))).toBe("983ca5501ee9ed094ece01622e17ed54583394f1ad026a3441d05de9dff74beb");
+  });
+
+  it("the fleet step only adds rows: every earlier row is unchanged in the full data", () => {
+    const without = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["fleet"] });
+    const full = generate(dayFromIso("2026-11-25"));
+    for (const t of PRE_FLEET_TABLES) {
+      const before = without.tables[t];
+      const after = full.tables[t].slice(0, before.length);
+      // Existing rows may gain the new fleet columns (vans), but keep every value they had.
+      const trimmed = after.map((row, i) => Object.fromEntries(Object.keys(before[i] ?? {}).map((k) => [k, row[k]])));
+      expect(JSON.stringify(trimmed), t).toBe(JSON.stringify(before));
+    }
+    expect(full.facts).toEqual(without.facts);
   });
 });

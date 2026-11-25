@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { getJson } from "../api";
 import { PageSkeleton, ErrorNote, Pill, PrimaryAction, Tick } from "../ui/kit";
 import { ASSET_LABEL, STEP_LABELS, time, type Today as TodayData } from "./types";
+import { VanCard } from "./VanCard";
 
 export function Today() {
   const [t, setT] = useState<TodayData | null>(null);
@@ -28,6 +29,8 @@ export function Today() {
         <h1 className="mt-0.5 text-3xl font-semibold tracking-tight">Today</h1>
         <p className="mt-1 text-sm text-mist-300">{t.engineer.name} · Van {t.engineer.van} · {done} of {t.jobs.length} done</p>
       </header>
+
+      <VanCard />
 
       <ol className="space-y-3">
         {t.jobs.map((j, i) => {

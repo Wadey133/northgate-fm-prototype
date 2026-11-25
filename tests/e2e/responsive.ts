@@ -83,6 +83,7 @@ async function main() {
   const invoice = await q(`SELECT i.id, i.invoice_number FROM invoices i JOIN invoice_lines l ON l.invoice_id = i.id WHERE l.job_id = '${today[0]!.id}' LIMIT 1`);
   const sent = await q("SELECT invoice_number FROM invoices WHERE status = 'sent' ORDER BY invoice_number DESC LIMIT 1");
   const riverside = await q("SELECT id FROM sites WHERE name = 'Riverside Medical Centre'");
+  const offRoadVan = await q("SELECT id FROM vans WHERE status = 'off_road' ORDER BY registration LIMIT 1");
 
   const screens: { name: string; url: string; ready?: string }[] = [
     { name: "engineer-today", url: "/engineer" },
@@ -101,6 +102,9 @@ async function main() {
     { name: "evidence-pack", url: `/auditor/packs/${invoice.invoice_number}`, ready: "[data-testid=pack-checks]" },
     { name: "data-browser", url: "/data" },
     { name: "brand", url: "/brand" },
+    { name: "fleet", url: "/fleet", ready: "[data-testid=needs-action]" },
+    { name: "fleet-van", url: `/fleet/vans/${offRoadVan.id}`, ready: "[data-testid=van-page]" },
+    { name: "engineer-my-van", url: "/engineer/van", ready: "[data-testid=my-van]" },
   ];
 
   const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true, args: ["--no-first-run"] });
@@ -114,7 +118,11 @@ async function main() {
       for (const vp of VIEWPORTS) {
         await page.setViewport({ width: vp.width, height: vp.height, isMobile: vp.touch && vp.width < 600, hasTouch: vp.touch, deviceScaleFactor: 1 });
         for (const s of screens) {
+          process.stdout.write(`    ${s.name}…`);
+          const tGo = Date.now();
           await page.goto(`${ORIGIN}${s.url}`, { waitUntil: "domcontentloaded" });
+          process.stdout.write(` ${Date.now() - tGo} ms
+`);
           try {
             await page.waitForSelector(s.ready ?? "main, h1, [role=status]", { timeout: 20_000 });
           } catch (err) {

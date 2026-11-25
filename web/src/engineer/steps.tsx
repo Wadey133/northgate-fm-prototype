@@ -4,6 +4,18 @@ import { Card, CheckRow, ErrorNote, Pill, PrimaryAction, SecondaryButton, Tick }
 import { imageToDataUrl, type LocationMode } from "./device";
 import { SignaturePad } from "./SignaturePad";
 import { ASSET_LABEL, time, type ChecklistTemplate, type JobDetail, type JobEvent } from "./types";
+import { Link } from "react-router";
+import { useModuleOn } from "../modules";
+
+/** On the pre-journey check: a found problem with the van goes to the fleet team (Fleet module only). */
+function DefectLink() {
+  if (!useModuleOn("fleet")) return null;
+  return (
+    <Link to="/engineer/van" className="mt-3 flex min-h-11 items-center justify-between rounded-xl bg-ink-850 px-3 text-sm text-mist-300" data-testid="report-van-defect">
+      Found a problem with the van? Report a defect <span aria-hidden="true">→</span>
+    </Link>
+  );
+}
 
 export interface RecordOptions {
   data?: Record<string, unknown>;
@@ -243,6 +255,7 @@ export function PrepareStep({ d, record, busy, error }: StepProps) {
       </Card>
       <Card title={tpl.name}>
         <Checklist tpl={tpl} answers={answers} setAnswers={setAnswers} />
+        <DefectLink />
       </Card>
       <ErrorNote message={error} />
       <PrimaryAction label="Complete pre-journey check" busy={busy}

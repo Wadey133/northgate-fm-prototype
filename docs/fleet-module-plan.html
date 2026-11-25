@@ -44,7 +44,18 @@
 <div class="brand"><img src="../web/public/icons/icon.svg" alt=""><div class="word">NORTHGATE <span>FM</span></div></div>
 <p class="eyebrow">Northgate FM platform, Project Ruth</p>
 <h1>Fleet module plan</h1>
-<p class="lede">A proposed new module for vans: the fleet record, compliance, telemetry, servicing booked around engineers' jobs, and checks for van misuse. For review before any building starts.</p>
+<p class="lede">A new module for vans: the fleet record, compliance, telemetry, servicing booked around engineers' jobs, and checks for van misuse.</p>
+
+<div class="box">
+  <div class="label">Version 2: updated after review, 25 November 2026</div>
+  <ul>
+    <li><b>Status:</b> slice F1 (fleet record and compliance) is built in the prototype. F2 and F3 are still plans.</li>
+    <li><b>Dashboard tablet:</b> each van has a tablet in the dashboard that reads the van's telemetry (mileage and warnings) and tracks the van. The engineer's phone pairs with the tablet at the start of the day. Built into F1.</li>
+    <li><b>Private use:</b> allowed up to 1,000 miles a year (a setting). Miles over it are flagged for review. Built into F1 as the policy; the check on miles over the allowance comes in F3.</li>
+    <li><b>Cameras:</b> a camera in the van's load area to help with theft of tools and stock, and stock removed without a record. Added to F3.</li>
+    <li><b>Fuel cards:</b> fuel card data arrives through the Data IO module. Added to F3; Data IO is not built yet, so it comes first or with F3.</li>
+  </ul>
+</div>
 
 <div class="box">
   <div class="label">In short</div>
@@ -58,7 +69,7 @@
 
 <div class="box amber">
   <div class="label">What is real and what is simulated</div>
-  <p>In the demo, the van's telemetry box and dashboard, fuel card files, the drive-through scanner and weighbridge, the driving-style device and the government MOT and tax look-ups are all simulated with realistic, made-up data. Each one is listed in the prototype's mocked-features list with what it would take to make it real. All vans, makes, suppliers and people are fictional.</p>
+  <p>In the demo, the van's dashboard tablet and the telemetry it reads, the load-area camera, fuel card files, the drive-through scanner and weighbridge, the driving-style device and the government MOT and tax look-ups are all simulated with realistic, made-up data. Each one is listed in the prototype's mocked-features list with what it would take to make it real. All vans, makes, suppliers and people are fictional.</p>
 </div>
 
 <h2>Where the prototype is today</h2>
@@ -79,10 +90,11 @@
 <p>These answer the questions in <i>Vans and van misuse</i>. They are defaults and can be changed.</p>
 <table>
   <tr><th>Question</th><th>Proposed answer</th></tr>
-  <tr><td>Is van location tracked, and when?</td><td>In working hours only (default 07:00 to 19:00, a setting). Outside them, only total mileage and alarm events, never the route. Engineers can see a "What we record about me" screen on their phone. Needs legal advice and a data protection impact assessment before real use.</td></tr>
-  <tr><td>Is private use allowed?</td><td>Held as a setting per engineer: "business and commuting only" or "private use allowed, charged per mile". Private miles come from mileage readings at the start and end of the working day, not from tracking where the van went. The van tax position then follows from the records.</td></tr>
-  <tr><td>How does fuel card data arrive?</td><td>As provider files, loaded through an import step. The demo uses made-up files.</td></tr>
+  <tr><td>Is van location tracked, and when?</td><td>By the tablet in the van's dashboard, in working hours only (default 07:00 to 19:00, a setting). Outside them, only total mileage and alarm events, never the route. Engineers can see a "What we record about me" screen on their phone. Needs legal advice and a data protection impact assessment before real use.</td></tr>
+  <tr><td>Is private use allowed?</td><td><b>Yes, up to 1,000 miles a year</b> (company policy, held as a setting, with "business and commuting only" for anyone excluded). Private miles come from the tablet's mileage readings before and after working hours, not from tracking where the van went. Miles over the allowance are flagged for a person to review. <b>Tax:</b> HMRC exempts a company van from the van benefit charge only when private use is insignificant; regular private use such as 1,000 miles a year is likely to bring each driver into the yearly van benefit charge (and a fuel benefit charge if private fuel is paid for). The rates change each April. Worth confirming with a tax adviser before this policy goes live.</td></tr>
+  <tr><td>How does fuel card data arrive?</td><td>Through the <b>Data IO module</b>: the provider's files or feed are loaded, checked and staged there, then matched to vans. The demo uses made-up files.</td></tr>
   <tr><td>Are tools tracked one by one?</td><td>Tools worth £100 or more (a setting) get QR tags, as assets do. Cheaper tools stay as a pre-journey check item.</td></tr>
+  <tr><td>Are there cameras in the van?</td><td>Yes, one facing the <b>load area</b>, not the driver. It records only when a load-area door opens outside working hours, or when the van's alarm goes off, and keeps clips for a set time (a setting, for example 30 days) unless one is attached to an incident. Footage is personal data, so it needs the same legal advice and data protection assessment as tracking, and signs in the van.</td></tr>
   <tr><td>Who sees misuse alerts?</td><td>Fraud reviewers, through the existing review process, kept separate from the engineer's own line managers.</td></tr>
   <tr><td>How are engineers treated fairly?</td><td>A person reviews every alert, a false alarm is cleared with a note, and the engineer can see what is recorded about them.</td></tr>
 </table>
@@ -91,23 +103,25 @@
 
 <div class="slice">
 <h3><span class="tag">F1</span>Fleet record and compliance</h3>
-<p><b>Database changes</b> (migration <code>011_fleet_record.sql</code>, number depends on order):</p>
+<p class="muted"><b>Built 25 November 2026.</b> As described below, with the dashboard tablet and the 1,000-mile private allowance.</p>
+<p><b>Database changes</b> (migration <code>011_fleet_record.sql</code>):</p>
 <table>
   <tr><th>Table</th><th>What it holds, and why</th></tr>
   <tr><td><code>vehicle_models</code> (new)</td><td>Make, model, petrol/diesel or electric, payload and gross weight, battery size and range, service interval in miles and months. Servicing, weight checks and range all depend on the model.</td></tr>
   <tr><td><code>fleet_batches</code> (new)</td><td>Purchase or lease, leasing company (made-up), start and end dates, the batch's shared mileage allowance and excess-mileage charge. Needed for the batch mileage forecast.</td></tr>
   <tr><td><code>vans</code> (new columns)</td><td>Model, batch, VIN, first registered, and status (in use, spare, off the road, disposed of). Existing columns and data stay.</td></tr>
-  <tr><td><code>van_due_dates</code> (new)</td><td>MOT, tax, insurance, service and inspection dates, and service mileage, for each van.</td></tr>
-  <tr><td><code>van_assignments</code> (new)</td><td>Which engineer has which van and from when, with their private-use setting.</td></tr>
-  <tr><td><code>van_events</code> (new, append-only)</td><td>Pairing, mileage readings, defects, checks and handovers. Same rules as the job history: rows can't be changed or deleted, each row is chained to the one before by a hash, and every row records who, when, which device and, in working hours, where.</td></tr>
+  <tr><td><code>van_due_dates</code> (new)</td><td>MOT, tax, insurance and service dates, and service mileage, for each van.</td></tr>
+  <tr><td><code>van_assignments</code> (new)</td><td>Which engineer has which van and from when, with their private-use allowance (1,000 miles a year).</td></tr>
+  <tr><td><code>van_events</code> (new, append-only)</td><td>Pairing with the dashboard tablet, the tablet's mileage readings, defects, services, MOTs and status changes. Same rules as the job history: rows can't be changed or deleted, each row is chained to the one before by a hash, and every row records who, when, which device and, in working hours, where.</td></tr>
+  <tr><td><code>van_attachments</code> (new, write-once)</td><td>Photos of defects reported on the walk-round check.</td></tr>
   <tr><td><code>users.role</code></td><td>Gains <code>fleet_manager</code>.</td></tr>
 </table>
-<p><b>Demo data:</b> a separate fleet step, with its own random numbers, so Sam's day and all existing data stay exactly the same (a test already checks this). 500 vans in about 12 batches, about 10 made-up makes and models, about a quarter electric; about 490 made-up engineers in other regions to drive them, with no job history; due dates spread so the "due soon" list is realistic.</p>
+<p><b>Demo data:</b> a separate fleet step, with its own random numbers, so Sam's day and all existing data stay exactly the same (a test already checks this). 500 vans in 11 batches, 10 made-up makes and models, a third electric; 477 made-up engineers at 20 depots across the UK to drive them, with no job history; due dates spread so the "due soon" list is realistic.</p>
 <p><b>Screens:</b></p>
 <ul>
   <li><b>Fleet manager home (laptop):</b> what needs doing now (vans off the road, anything overdue), what is due in the next 30 days, and each batch's forecast mileage against its allowance, with suggested van swaps between high- and low-mileage engineers.</li>
   <li><b>Van page:</b> details, history and due dates.</li>
-  <li><b>Engineer's phone:</b> "Pair with van" at the start of the day. The pre-journey walk-round becomes a real check, where a defect can be reported with a photo.</li>
+  <li><b>Engineer's phone:</b> "Pair with van" (with the dashboard tablet) at the start of the day. A defect found on the walk-round check can be reported with a photo, and "What we record about me" shows the tracking hours, the private-use allowance and every record tied to the engineer.</li>
 </ul>
 </div>
 
@@ -127,15 +141,16 @@
 
 <div class="slice">
 <h3><span class="tag">F3</span>Misuse and inspections</h3>
-<p><b>Database changes</b> (<code>013_fleet_misuse.sql</code>): fuel card imports and transactions; a tool register with QR tags; weekly stock counts (any difference becomes a write-off through the existing stock movements); condition photos when a van changes hands; monthly inspection results from the drive-through scanner (damage, tyre tread) and the weighbridge (weight against the van's legal maximum); a daily driving-style score.</p>
-<p><b>New fraud checks:</b> private miles over the policy; fuel bought away from the van, or the wrong fuel for the van; stock count gaps; damage found at inspection that was never reported; overloading.</p>
+<p><b>Database changes</b> (<code>013_fleet_misuse.sql</code>): fuel card transactions, received through the Data IO module; a tool register with QR tags; load-area camera clips, each linked to the door-open or alarm event that started it; weekly stock counts (any difference becomes a write-off through the existing stock movements); condition photos when a van changes hands; monthly inspection results from the drive-through scanner (damage, tyre tread) and the weighbridge (weight against the van's legal maximum); a daily driving-style score.</p>
+<p><b>Theft and stock removed:</b> the dashboard tablet reports a load-area door opened or the alarm going off out of hours; the camera clip is attached to that event; the next weekly stock count or tool check shows what went missing, and the three together go to a reviewer as one alert.</p>
+<p><b>New fraud checks:</b> private miles over the 1,000-mile allowance; fuel bought away from the van, or the wrong fuel for the van; stock count gaps; damage found at inspection that was never reported; overloading.</p>
 <p><b>Engineer's phone:</b> a monthly "drive-through inspection" task on the Today list, and a weekly stock count.</p>
 <p class="muted">Lightfoot was mentioned as an in-van driving-style device. It is a real company, so the demo uses a made-up equivalent; a real device could be connected later.</p>
 </div>
 
 <h2>Things to know</h2>
 <ul>
-  <li><b>Real company names:</b> the 9 existing demo vans are seeded as a real manufacturer's model, which the project rules don't allow. The plan uses made-up makes for the whole fleet and changes those 9 as well. Only the van name changes, not Sam's jobs.</li>
+  <li><b>Real company names:</b> the 8 existing demo vans were seeded as a real manufacturer's model, which the project rules don't allow. F1 gave the whole fleet made-up makes, those 8 included. Only the van name changed, not Sam's jobs.</li>
   <li><b>Header:</b> the role switcher gains a sixth role, Fleet.</li>
   <li><b>Size:</b> each slice is about the size of the Building view slice.</li>
   <li><b>The evidence:</b> as <i>Vans and van misuse</i> notes, most published figures on van misuse come from companies selling trackers and fuel cards. The demo makes the point with its own seeded examples rather than those figures.</li>

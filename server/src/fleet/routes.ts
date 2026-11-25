@@ -1,0 +1,111 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type pg from "pg";
+import { demoEngineer, JourneyError } from "../engineer/service.js";
+import { clearDefect, fleetHome, fleetManager, myRecord, myVan, pairVan, reportDefect, searchVans, vanDetail, vanPhoto, type Fix } from "./service.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Until sign-in exists: the engineer is the demo engineer, and the fleet manager is Bethany Croft. */
+const DEMO_ENGINEER = process.env.DEMO_ENGINEER ?? "Sam Patel";
+const DEMO_FLEET_MANAGER = process.env.DEMO_FLEET_MANAGER ?? "Bethany Croft";
+
+function deviceIdOf(req: FastifyRequest): string {
+  const raw = req.headers["x-device-id"];
+  const id = typeof raw === "string" ? raw : "";
+  if (!/^[a-zA-Z0-9._-]{6,64}$/.test(id)) throw new JourneyError("x-device-id header is required", 400);
+  return id;
+}
+
+function handle(reply: FastifyReply, err: unknown) {
+  if (err instanceof JourneyError) return reply.code(err.status).send({ error: err.message, ...err.details });
+  throw err;
+}
+
+function fixOf(raw: unknown): Fix | null {
+  if (!raw || typeof raw !== "object") return null;
+  const l = raw as Record<string, unknown>;
+  return { lat: Number(l.lat), lng: Number(l.lng), accuracy: l.accuracy === undefined ? undefined : Number(l.accuracy), method: l.method === "gps" ? "gps" : "simulated" };
+}
+
+type Body = Record<string, unknown>;
+
+export function fleetRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool) {
+  // ------------------------------------------------------------ fleet manager (laptop)
+  app.get("/api/fleet/home", async (_req, reply) => {
+    try {
+      return await fleetHome(read, await fleetManager(read, DEMO_FLEET_MANAGER));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.get<{ Querystring: { q?: string } }>("/api/fleet/vans", async (req) => searchVans(read, String(req.query.q ?? "")));
+
+  app.get<{ Params: { id: string } }>("/api/fleet/vans/:id", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Van not found" });
+    try {
+      return await vanDetail(read, req.params.id);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string; eventId: string }; Body: Body }>("/api/fleet/vans/:id/defects/:eventId/clear", async (req, reply) => {
+    if (!UUID.test(req.params.id) || !UUID.test(req.params.eventId)) return reply.code(404).send({ error: "Defect not found" });
+    try {
+      const me = await fleetManager(write, DEMO_FLEET_MANAGER);
+      const r = await clearDefect(write, me, deviceIdOf(req), req.params.id, req.params.eventId, { idempotencyKey: String(req.body?.idempotencyKey ?? ""), note: String(req.body?.note ?? "") });
+      return reply.code(r.replayed ? 200 : 201).send(r);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.get<{ Params: { id: string } }>("/api/fleet/photos/:id", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Not found" });
+    const p = await vanPhoto(read, req.params.id);
+    if (!p) return reply.code(404).send({ error: "Not found" });
+    return reply.header("content-type", p.mime_type).header("x-content-sha256", p.sha256).header("cache-control", "private, max-age=31536000, immutable").send(p.content);
+  });
+
+  // ------------------------------------------------------------ engineer (phone)
+  app.get("/api/fleet/my-van", async (_req, reply) => {
+    try {
+      return await myVan(read, await demoEngineer(read, DEMO_ENGINEER));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.get("/api/fleet/my-van/record", async (_req, reply) => {
+    try {
+      return await myRecord(read, await demoEngineer(read, DEMO_ENGINEER));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.post<{ Body: Body }>("/api/fleet/my-van/pair", async (req, reply) => {
+    try {
+      const actor = await demoEngineer(write, DEMO_ENGINEER);
+      const r = await pairVan(write, actor, deviceIdOf(req), { idempotencyKey: String(req.body?.idempotencyKey ?? ""), location: fixOf(req.body?.location) });
+      return reply.code(r.replayed ? 200 : 201).send(r);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.post<{ Body: Body }>("/api/fleet/my-van/defects", async (req, reply) => {
+    try {
+      const actor = await demoEngineer(write, DEMO_ENGINEER);
+      const b = req.body ?? {};
+      const r = await reportDefect(write, actor, deviceIdOf(req), {
+        idempotencyKey: String(b.idempotencyKey ?? ""), location: fixOf(b.location),
+        category: String(b.category ?? ""), description: String(b.description ?? ""), photo: typeof b.photo === "string" ? b.photo : null,
+      });
+      return reply.code(r.replayed ? 200 : 201).send(r);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+}

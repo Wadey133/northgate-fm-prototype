@@ -196,7 +196,7 @@ function publicEvent(e: Awaited<ReturnType<typeof eventsFor>>[number]) {
 }
 
 const DATA_URL = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
-function decodeImage(dataUrl: unknown): { mime: string; bytes: Buffer; sha256: string } {
+export function decodeImage(dataUrl: unknown): { mime: string; bytes: Buffer; sha256: string } {
   const m = typeof dataUrl === "string" ? DATA_URL.exec(dataUrl) : null;
   if (!m || !m[1] || !m[2]) throw new JourneyError("Image must be a JPEG, PNG or WebP data URL", 400);
   const bytes = Buffer.from(m[2], "base64");

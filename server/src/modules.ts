@@ -16,6 +16,7 @@ import { boardRoutes } from "./board/routes.js";
 import { alertRoutes } from "./fraud/alerts.js";
 import { auditRoutes } from "./audit/audit.js";
 import { buildingRoutes } from "./building/routes.js";
+import { fleetRoutes } from "./fleet/routes.js";
 import type { LiveHub } from "./live.js";
 import type { Translator } from "./board/translator.js";
 import type { SensorSimulator } from "./building/simulator.js";
@@ -34,7 +35,7 @@ export interface AppDeps {
   detector?: FraudDetector;
 }
 
-export type ModuleKey = "engineer" | "manager" | "board" | "assurance" | "building";
+export type ModuleKey = "engineer" | "manager" | "board" | "assurance" | "building" | "fleet";
 
 export interface ModuleDef {
   key: ModuleKey;
@@ -74,6 +75,11 @@ export const MODULES: ModuleDef[] = [
     key: "building", name: "Building record and sensors", description: "Live plant-room schematic, sensor readings, health score",
     api: ["/api/sites"], screens: ["/sites"],
     register: (app, d) => buildingRoutes(app, d.read, d.write, d.simulator),
+  },
+  {
+    key: "fleet", name: "Fleet", description: "500 vans: due dates, defects, lease mileage, and the engineer's van on the phone",
+    api: ["/api/fleet"], screens: ["/fleet", "/engineer/van"],
+    register: (app, d) => fleetRoutes(app, d.read, d.write),
   },
 ];
 

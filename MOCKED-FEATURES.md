@@ -13,7 +13,7 @@ Update this file in the same commit as any change that adds, removes or replaces
 These parts are working software, not mock-ups:
 
 - **One PostgreSQL system of record.** Jobs, assets, stock, invoices, the ledger and compliance documents live in one relational database, with keys, constraints and transactions.
-- **Append-only, tamper-evident history.** Job events, ledger entries and stock movements cannot be edited or deleted: the database rejects it with triggers and role permissions. Each row carries a SHA-256 hash chained to the previous row, and "Verify integrity" recomputes the whole chain.
+- **Append-only, tamper-evident history.** Job events, ledger entries, stock movements and van events cannot be edited or deleted: the database rejects it with triggers and role permissions. Each row carries a SHA-256 hash chained to the previous row, and "Verify integrity" recomputes the whole chain.
 - **Live updates between devices.** The phone and laptop update within about a second through Postgres `LISTEN/NOTIFY` and Server-Sent Events, with no polling and no refresh.
 - **Billing from evidence.** Sign-off builds the draft invoice and the certificate from recorded events. Approval rules (£5,000 single-approver limit, schedulers cannot approve their own jobs) are enforced on the server. Approval posts a balanced double-entry ledger.
 - **Board questions in plain English.** Claude translates the question into read-only SQL over approved reporting views. A separate SELECT-only database role, a read-only transaction, a time limit and a single-SELECT parser guard all apply. The query is shown under "Show working". This needs an Anthropic API key in `.env`.
@@ -80,6 +80,17 @@ These controls exist only when `DEMO_MODE=true`. They sit behind the settings ic
 | Building components and certificates | Synthetic. | 12 components per site and certificates from invented providers. | A condition survey and the customer's compliance records. |
 | Building health score | A transparent heuristic, not a trained model. | Weights and inputs are in `server/src/building/health.ts` and the README. Condition grades are as recorded today across the trend. | A model calibrated against real outcomes. |
 | Lifecycle costs and five-year forecast | Assumptions. | Fixed expected lives, replacement costs and certificate prices, with 3% a year inflation; spend projected from the last 12 months. | Costs from the asset register, supplier quotes and the contract. |
+
+## Fleet
+
+| What you see | What is mocked | How it works in the demo | In production |
+|---|---|---|---|
+| The van's dashboard tablet, its mileage readings and "Pair with van" | There is no tablet or telemetry. | Mileage readings are generated: one each month-end and one last night, at the van's usual yearly mileage. Pairing reads the last reading plus the usual daily miles. The engineer's phone "pairs" by tapping a button. | A tablet mounted in each van's dashboard, reading the van's telemetry (mileage, warnings, tyre pressures, battery), paired with the engineer's phone over Bluetooth or NFC, sending readings to the platform. |
+| Van location, kept only 07:00 to 19:00 | The location comes from the phone (GPS when allowed, otherwise simulated near the engineer's home). | The server stores a location only inside the tracking hours (a setting); outside them it stores the mileage alone. | The tablet's GPS, with the same rule enforced on the server, after legal advice and a data protection impact assessment. |
+| 500 vans, 11 batches, leasing companies, VINs and registrations | All made up: makes, models, leasing companies, VINs, plates and the 477 extra engineers. | The fleet seed step (`server/src/seed/fleet.ts`) builds them deterministically. Only the 8 demo engineers' vans carry tracked parts stock. | The real fleet register, lease agreements and HR records. |
+| MOT, tax, insurance and service due dates | No government or insurer look-up. | Dates are generated from first registration, service intervals and mileage. One van failed its MOT six days ago. | DVSA MOT history and DVLA vehicle enquiry look-ups, the fleet insurance policy and the service schedule from the telemetry. |
+| Lease mileage forecasts and swap suggestions | Real calculations on made-up mileage. | Each lease's mileage so far is projected to the end of its term against the shared allowance. Swaps pair a high-mileage driver in a lease heading over with a low-mileage driver at the same depot. | The same, on real readings; a swap would also record the handover and condition photos (slice F3). |
+| Private use up to 1,000 miles a year | The allowance is held and shown; miles over it are not yet checked. | The policy and allowance are stored per assignment and shown to the engineer and fleet manager. | Private miles worked out from readings before and after working hours, with miles over the allowance flagged for review (slice F3). |
 
 ## Board analytics
 

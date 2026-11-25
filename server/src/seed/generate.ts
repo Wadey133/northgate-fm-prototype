@@ -12,6 +12,7 @@ import { finaliseHistory, seedCore } from "./core.js";
 import { seedJobs } from "./jobs.js";
 import { seedInvoicing } from "./invoicing.js";
 import { seedBuilding } from "./building.js";
+import { seedFleet } from "./fleet.js";
 import { isoFromDay, type Day } from "./util.js";
 import type { SeedContext, SeedResult } from "./model.js";
 
@@ -23,11 +24,13 @@ export const SEED_STEPS: { module: string; run: (ctx: SeedContext) => void }[] =
   { module: "manager", run: seedInvoicing }, // invoicing, approvals and payments
   { module: "core", run: finaliseHistory }, // history tables in time (hash-chain) order
   { module: "building", run: seedBuilding }, // sensor history, sensor alerts, building components and certificates
+  { module: "fleet", run: seedFleet }, // vehicle models, batches, 500 vans, their drivers, due dates and van history
 ];
 
-export function generate(today: Day, seed = 20261124): SeedResult {
+/** opts.skip leaves steps out (tests use it to prove a new step changes no existing data). */
+export function generate(today: Day, seed = 20261124, opts: { skip?: string[] } = {}): SeedResult {
   const ctx = seedCore(today, seed);
-  for (const step of SEED_STEPS) step.run(ctx);
+  for (const step of SEED_STEPS) if (!opts.skip?.includes(step.module)) step.run(ctx);
   const { samJobs, fakeJob } = ctx.story;
   return {
     tables: ctx.t,

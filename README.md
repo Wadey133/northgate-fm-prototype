@@ -169,6 +169,7 @@ The product is built as modules on one shared system of record. Each module has 
 | Board Ask | `board` | `server/src/board` | `web/src/board` (`/board`) | none |
 | Fraud, audit and integrity | `assurance` | `server/src/fraud`, `server/src/audit` | `web/src/alerts`, `web/src/auditor` (`/auditor`) | none (its anomalies are planted by the jobs and invoicing steps) |
 | Building record and sensors | `building` | `server/src/building` | `web/src/building` (`/sites/:id`) | `seed/building.ts` |
+| Fleet (slice F1: fleet record and compliance) | `fleet` | `server/src/fleet` | `web/src/fleet` (`/fleet`), `web/src/engineer/MyVan.tsx` (`/engineer/van`) | `seed/fleet.ts` |
 
 The shared base is not a module and is always on: the data browser (`/data`), the read-only records (`/records/...`), the live stream, documents and attachments, and the core seed (`seed/core.ts`: people, customers, sites, assets, parts, engineers, checklists and the chart of accounts).
 
@@ -180,6 +181,16 @@ The shared base is not a module and is always on: the data browser (`/data`), th
 3. Schema changes in the next numbered migration.
 4. Demo data in `server/src/seed/<module>.ts`, added to `SEED_STEPS` in `seed/generate.ts`. Give it its own random stream (as `seed/building.ts` does) so adding it never changes other modules' data.
 5. Run `npm run seed:fingerprint` before and after a seed change. The fingerprint must not change unless you meant to change existing data. `tests/modules.test.ts` checks it too.
+
+## Fleet
+
+The Fleet module (slice F1 of [the fleet plan](docs/fleet-module-plan.pdf)) covers 500 vans in 11 purchase and lease batches, 10 made-up makes and models, a third of them electric, at 20 depots.
+
+- **Fleet manager (laptop, `/fleet`, Bethany Croft):** what needs doing now (vans off the road, anything overdue, safety defects), what is due in the next 30 days (MOT, service, tax, insurance), each lease's mileage against its shared allowance with a forecast, suggested van swaps between drivers at the same depot, and the latest from the vans, live. Search finds a van by plate, driver, depot or model; the van page shows its record, due dates, open defects (mark fixed) and its sealed history.
+- **Engineer (phone):** the Today screen shows the van and a **Pair with van** button (the phone pairs with the van's dashboard tablet, which reads the mileage). **Walk-round defects and what we record** opens `/engineer/van`: report a defect with a photo, and see the tracking hours (07:00 to 19:00), the private-use allowance (1,000 miles a year) and every van record tied to you.
+- **Privacy:** location is stored only inside the tracking hours; outside them only the mileage is kept.
+
+To try it: switch to **Fleet** in the header, or on the phone tap **Pair with van**, then report a defect and watch it appear under "Needs action now" on the laptop.
 
 ## Brand
 
@@ -234,10 +245,11 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `007_board_views.sql` | The `board` schema of approved, commented reporting views; the `northgate_board` role (SELECT on `board.*` only); and the append-only `board_questions` log |
 | `005_engineer_journey.sql` | `job_attachments` (photos and signatures, append-only, SHA-256 checked by constraint), `library_documents` (Library procedures), and the `part_collected` event type |
 | `010_module_switches.sql` | `module_switches`: which product modules are on (no row means on), with who, when and which device changed each one. The app role can insert and update it |
+| `011_fleet_record.sql` | Fleet slice F1: `vehicle_models`, `fleet_batches` (purchase or lease, with the lease's shared mileage allowance), new `vans` columns (model, batch, VIN, first registered, status), `van_assignments` (driver history and private-use allowance), `van_due_dates` (MOT, tax, insurance, service), the append-only, hash-chained `van_events`, write-once `van_attachments` (defect photos), and the `fleet_manager` role |
 
 ### Integrity rules enforced by the database
 
-- **Append-only.** `job_events`, `ledger_entries` and `stock_movements` reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
+- **Append-only.** `job_events`, `ledger_entries`, `stock_movements` and `van_events` reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
 - **Hash chain.** On insert, the database assigns `seq` and `prev_hash`, and sets `hash` to the SHA-256 of the row's canonical JSON. Hashes are never taken from the app. A locked chain-head row serialises inserts, so chain order is the commit order. `SELECT * FROM fm.verify_chain('job_events')` recomputes the chain from the first row and reports the first altered, missing or truncated row.
 - **Double entry.** Rows in `ledger_entries` that share an `entry_group` must balance. This is checked at commit by a deferred constraint trigger.
 - **Evidence.** Every `invoice_lines` row must cite a `job_event` (time or call-out) or a `stock_movement` (parts).

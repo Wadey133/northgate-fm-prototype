@@ -7,12 +7,13 @@ import { demoRoutes } from "./demo/tamper.js";
 import { demoControlRoutes } from "./demo/controls.js";
 import { registerModules, type AppDeps } from "./modules.js";
 
-const APPEND_ONLY = new Set(["job_events", "ledger_entries", "stock_movements"]);
+const APPEND_ONLY = new Set(["job_events", "ledger_entries", "stock_movements", "van_events", "van_attachments"]);
 
 const GROUPS: [string, string[]][] = [
   ["Customers and sites", ["customers", "contracts", "site_address_lookup", "sites", "site_addresses", "access_points"]],
   ["Assets", ["assets", "asset_connections", "sensor_readings", "alerts"]],
-  ["People and stock", ["users", "engineers", "engineer_certifications", "vans", "van_stock", "parts", "stock_movements", "van_stock_reconciliation"]],
+  ["People and stock", ["users", "engineers", "engineer_certifications", "van_stock", "parts", "stock_movements", "van_stock_reconciliation"]],
+  ["Fleet", ["vans", "vehicle_models", "fleet_batches", "van_assignments", "van_due_dates", "van_events", "van_attachments"]],
   ["Jobs", ["jobs", "job_parts_required", "job_events", "job_time_on_site", "checklist_templates", "checklist_responses"]],
   ["Finance", ["invoices", "invoice_lines", "invoice_balances", "ledger_accounts", "ledger_entries", "settings"]],
 ];
@@ -108,7 +109,7 @@ export function buildApp(pools: AppDeps): FastifyInstance {
 
   app.get("/api/integrity", async () => {
     const res = await db.query(
-      `SELECT * FROM fm.verify_chain('job_events') UNION ALL SELECT * FROM fm.verify_chain('ledger_entries') UNION ALL SELECT * FROM fm.verify_chain('stock_movements')`,
+      `SELECT * FROM fm.verify_chain('job_events') UNION ALL SELECT * FROM fm.verify_chain('ledger_entries') UNION ALL SELECT * FROM fm.verify_chain('stock_movements') UNION ALL SELECT * FROM fm.verify_chain('van_events')`,
     );
     return { checkedAt: new Date().toISOString(), chains: res.rows };
   });

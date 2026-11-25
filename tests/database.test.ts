@@ -52,7 +52,8 @@ describe("seed data", () => {
       (SELECT count(DISTINCT van_id)::int FROM van_stock) vans_with_stock,
       (SELECT count(*)::int FROM jobs WHERE status = 'completed') completed,
       (SELECT min(reported_at)::date - $1::date FROM jobs) earliest_offset`, [TODAY]);
-    expect(r).toMatchObject({ customers: 6, sites: 15, assets: 120, engineers: 8, vans: 8, no_van: 0, vans_with_stock: 8 });
+    // 8 demo engineers plus the Fleet module's drivers across the UK; only the demo engineers' vans carry tracked stock.
+    expect(r).toMatchObject({ customers: 6, sites: 15, assets: 120, engineers: 485, vans: 500, no_van: 0, vans_with_stock: 8 });
     expect(r.completed).toBeGreaterThan(300);
     expect(r.earliest_offset).toBeLessThanOrEqual(-330);
   });
@@ -132,7 +133,7 @@ describe("hidden anomalies", () => {
 });
 
 describe("append-only history tables", () => {
-  const tables = ["job_events", "ledger_entries", "stock_movements"];
+  const tables = ["job_events", "ledger_entries", "stock_movements", "van_events"];
 
   for (const table of tables) {
     it(`rejects UPDATE, DELETE and TRUNCATE on ${table}, even for the owner`, async () => {
@@ -147,9 +148,9 @@ describe("append-only history tables", () => {
     });
   }
 
-  it("has a valid hash chain on all three tables", async () => {
-    const r = await owner.query("SELECT * FROM verify_chain('job_events') UNION ALL SELECT * FROM verify_chain('ledger_entries') UNION ALL SELECT * FROM verify_chain('stock_movements')");
-    expect(r.rows.map((x) => x.valid)).toEqual([true, true, true]);
+  it("has a valid hash chain on all four tables", async () => {
+    const r = await owner.query("SELECT * FROM verify_chain('job_events') UNION ALL SELECT * FROM verify_chain('ledger_entries') UNION ALL SELECT * FROM verify_chain('stock_movements') UNION ALL SELECT * FROM verify_chain('van_events')");
+    expect(r.rows.map((x) => x.valid)).toEqual([true, true, true, true]);
   });
 
   it("detects an altered row and a deleted row (simulated tamper with triggers disabled, rolled back)", async () => {

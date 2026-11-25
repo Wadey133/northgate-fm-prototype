@@ -15,6 +15,9 @@ import { DemoOverlay, SettingsButton } from "./settings/Settings";
 import { ModuleGate, useModules, type ModuleKey } from "./modules";
 import { Mark } from "./brand/Logo";
 import { BrandPage } from "./brand/BrandPage";
+import { FleetHome } from "./fleet/FleetHome";
+import { VanPage } from "./fleet/VanPage";
+import { MyVan } from "./engineer/MyVan";
 
 /** The role switcher. A role whose module is switched off is hidden (Data is the shared base and always shown). */
 const ALL_ROLES: { path: string; label: string; module?: ModuleKey }[] = [
@@ -22,6 +25,7 @@ const ALL_ROLES: { path: string; label: string; module?: ModuleKey }[] = [
   { path: "/manager", label: "Client manager", module: "manager" },
   { path: "/board", label: "Board", module: "board" },
   { path: "/auditor", label: "Auditor", module: "assurance" },
+  { path: "/fleet", label: "Fleet", module: "fleet" },
   { path: "/data", label: "Data" },
 ];
 
@@ -81,6 +85,7 @@ function Screens() {
         <Route path="/" element={<FirstRole />} />
         <Route path="/engineer" element={<ModuleGate module="engineer"><Today /></ModuleGate>} />
         <Route path="/engineer/jobs/:id" element={<ModuleGate module="engineer"><JobFlow /></ModuleGate>} />
+        <Route path="/engineer/van" element={<ModuleGate module="engineer"><ModuleGate module="fleet"><MyVan /></ModuleGate></ModuleGate>} />
         <Route path="/manager" element={<ModuleGate module="manager"><ManagerHome /></ModuleGate>} />
         <Route path="/manager/invoices/:id" element={<ModuleGate module="manager"><InvoiceView /></ModuleGate>} />
         <Route path="/manager/sites/:id" element={<ModuleGate module="manager"><SiteRecord /></ModuleGate>} />
@@ -91,6 +96,8 @@ function Screens() {
         <Route path="/auditor" element={<ModuleGate module="assurance"><Auditor /></ModuleGate>} />
         <Route path="/auditor/packs/:number" element={<ModuleGate module="assurance"><EvidencePack /></ModuleGate>} />
         <Route path="/sites/:id" element={<ModuleGate module="building"><BuildingView /></ModuleGate>} />
+        <Route path="/fleet" element={<ModuleGate module="fleet"><FleetHome /></ModuleGate>} />
+        <Route path="/fleet/vans/:id" element={<ModuleGate module="fleet"><VanPage /></ModuleGate>} />
         <Route path="/data" element={<DataBrowser />} />
         <Route path="/brand" element={<BrandPage />} />
         <Route path="*" element={<FirstRole />} />
