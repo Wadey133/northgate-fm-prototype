@@ -3,19 +3,9 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyInstance } from "fastify";
 import fastifyStatic from "@fastify/static";
-import type pg from "pg";
-import { engineerRoutes } from "./engineer/routes.js";
-import { managerRoutes } from "./billing/routes.js";
-import type { LiveHub } from "./live.js";
-import { boardRoutes } from "./board/routes.js";
-import { alertRoutes } from "./fraud/alerts.js";
-import { auditRoutes } from "./audit/audit.js";
 import { demoRoutes } from "./demo/tamper.js";
 import { demoControlRoutes } from "./demo/controls.js";
-import type { FraudDetector } from "./fraud/detector.js";
-import { buildingRoutes } from "./building/routes.js";
-import type { SensorSimulator } from "./building/simulator.js";
-import type { Translator } from "./board/translator.js";
+import { registerModules, type AppDeps } from "./modules.js";
 
 const APPEND_ONLY = new Set(["job_events", "ledger_entries", "stock_movements"]);
 
@@ -36,18 +26,11 @@ interface Relation {
 }
 
 /** read: app role with read-only transactions. write: app role (INSERT-only on history tables). */
-export function buildApp(pools: { read: pg.Pool; write: pg.Pool; live?: LiveHub; board?: { pool: pg.Pool; translator: Translator | null };
-  /** Demo mode only: the owner pool for the simulated tamper. Leave undefined and the demo routes do not exist. */
-  demoOwner?: pg.Pool;
-  simulator?: SensorSimulator;
-  detector?: FraudDetector }): FastifyInstance {
+export function buildApp(pools: AppDeps): FastifyInstance {
   const db = pools.read;
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, bodyLimit: 8 * 1024 * 1024 });
-  engineerRoutes(app, pools.read, pools.write);
-  managerRoutes(app, pools.read, pools.write, pools.live);
-  alertRoutes(app, pools.read, pools.write);
-  auditRoutes(app, pools.read);
-  buildingRoutes(app, pools.read, pools.write, pools.simulator);
+  // Every product module's routes, the module switches and their guard (see modules.ts).
+  registerModules(app, pools);
   if (pools.demoOwner) {
     demoRoutes(app, pools.demoOwner);
     demoControlRoutes(app, { read: pools.read, write: pools.write, owner: pools.demoOwner, live: pools.live, detector: pools.detector, simulator: pools.simulator });
@@ -55,7 +38,6 @@ export function buildApp(pools: { read: pg.Pool; write: pg.Pool; live?: LiveHub;
     // Outside demo mode the screens still ask, so answer plainly instead of with a 404.
     app.get("/api/demo/status", async () => ({ enabled: false, active: [] }));
   }
-  if (pools.board) boardRoutes(app, { read: pools.read, write: pools.write, board: pools.board.pool, translator: pools.board.translator });
 
   async function relations(): Promise<Map<string, { kind: "table" | "view" }>> {
     const res = await db.query<{ table_name: string; table_type: string }>(

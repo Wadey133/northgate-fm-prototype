@@ -158,13 +158,37 @@ Open `https://<your PC's IP>:5173/engineer` on a phone and `https://localhost:51
 
 See [MOCKED-FEATURES.md](MOCKED-FEATURES.md) for what is simulated.
 
+## Modules
+
+The product is built as modules on one shared system of record. Each module has its own server code, screens and seed step, and they all share one database (customers, sites, assets, people, jobs, stock and the ledger).
+
+| Module | Key | Server | Screens | Seed step |
+|---|---|---|---|---|
+| Jobs and field service (with stock control, health and safety) | `engineer` | `server/src/engineer` | `web/src/engineer` (`/engineer`) | `seed/jobs.ts` |
+| Client manager and invoicing | `manager` | `server/src/billing` | `web/src/manager` (`/manager`) | `seed/invoicing.ts` |
+| Board Ask | `board` | `server/src/board` | `web/src/board` (`/board`) | none |
+| Fraud, audit and integrity | `assurance` | `server/src/fraud`, `server/src/audit` | `web/src/alerts`, `web/src/auditor` (`/auditor`) | none (its anomalies are planted by the jobs and invoicing steps) |
+| Building record and sensors | `building` | `server/src/building` | `web/src/building` (`/sites/:id`) | `seed/building.ts` |
+
+The shared base is not a module and is always on: the data browser (`/data`), the read-only records (`/records/...`), the live stream, documents and attachments, and the core seed (`seed/core.ts`: people, customers, sites, assets, parts, engineers, checklists and the chart of accounts).
+
+**Switching modules on and off.** The settings icon (⚙) has a **Modules** section. Switching a module off hides its role tab, screens and links on every open screen. Screens with a live connection update at once; the engineer's phone updates when it next comes into view. The module's API also answers `404 "… is switched off"`. Its data stays, because other modules may read it. Each switch records who, when and which device in `module_switches`. A demo reset (or `npm run seed`) keeps the switches as they were.
+
+**Adding a module:**
+1. Server code in `server/src/<module>/`, registered with one entry in `server/src/modules.ts` (key, name, API prefixes, screens).
+2. Screens in `web/src/<module>/`, wrapped in `<ModuleGate module="…">` in `web/src/App.tsx`, plus the key in `web/src/modules.tsx`.
+3. Schema changes in the next numbered migration.
+4. Demo data in `server/src/seed/<module>.ts`, added to `SEED_STEPS` in `seed/generate.ts`. Give it its own random stream (as `seed/building.ts` does) so adding it never changes other modules' data.
+5. Run `npm run seed:fingerprint` before and after a seed change. The fingerprint must not change unless you meant to change existing data. `tests/modules.test.ts` checks it too.
+
 ## Scripts
 
 | Command | What it does |
 |---|---|
 | `npm run db:up` / `db:down` | Start or stop the local Postgres container (data persists in the `pgdata` volume) |
 | `npm run db:migrate` | Apply any new numbered migrations in `db/migrations/` |
-| `npm run seed` | **Reset** and reseed. It is re-runnable and deterministic for a given day. `SEED_TODAY=YYYY-MM-DD` pins "today". It refuses to run when `NODE_ENV=production` |
+| `npm run seed` | **Reset** and reseed. It is re-runnable and deterministic for a given day. `SEED_TODAY=YYYY-MM-DD` pins "today". It keeps the module switches and refuses to run when `NODE_ENV=production` |
+| `npm run seed:fingerprint [YYYY-MM-DD]` | Prints a SHA-256 fingerprint of every table the seed would load for that day, without touching the database. Use it before and after changing the seed |
 | `npm run dev` | API and web dev servers with reload |
 | `npm run demo` | Starts the database and app for a presentation, and prints the laptop and phone addresses |
 | `npm run certs` | Creates the local demo CA (once) and a certificate for this laptop's addresses, in git-ignored `certs/` |
@@ -178,6 +202,7 @@ See [MOCKED-FEATURES.md](MOCKED-FEATURES.md) for what is simulated.
 | `npm run e2e:board` | Builds, then asks the four suggested board questions at 1440 px, opens Show working and a record link, and checks the headline figures update live. Uses the real model if `ANTHROPIC_API_KEY` is set (a few pence), or replays known-good SQL otherwise. Screenshots go to `e2e-output/board/` |
 | `npm run e2e:responsive` | Builds, then opens every screen at 390, 820 and 1440 px in dark and light mode. It fails on horizontal overflow or any tap target under 44 px on phone and tablet, and saves 84 screenshots to `e2e-output/responsive/` |
 | `npm run e2e:engineer` | Builds, then drives Sam's first job end to end in headless Chrome at 390 px (GPS, photos, signature), checks the database, and saves screenshots to `e2e-output/`. It uses its own `northgate_e2e` database. Needs Chrome, or set `CHROME_PATH` |
+| `npm run e2e:modules` | Builds, then switches Board and Building off and on from the settings panel at 390 and 1440 px. It checks that the panel fits with 44 px targets, and that a second open screen hides and restores the role tab and links without a refresh. Screenshots go to `e2e-output/modules/` |
 
 ## Database design
 
@@ -199,6 +224,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `008_fraud_audit.sql` | Fraud alert types; a duplicate-prevention key, reviewer and explained resolution on `alerts`; the append-only `alert_actions`; `fm.distance_m()`; and the owner-only `demo_tamper_backups` |
 | `007_board_views.sql` | The `board` schema of approved, commented reporting views; the `northgate_board` role (SELECT on `board.*` only); and the append-only `board_questions` log |
 | `005_engineer_journey.sql` | `job_attachments` (photos and signatures, append-only, SHA-256 checked by constraint), `library_documents` (Library procedures), and the `part_collected` event type |
+| `010_module_switches.sql` | `module_switches`: which product modules are on (no row means on), with who, when and which device changed each one. The app role can insert and update it |
 
 ### Integrity rules enforced by the database
 

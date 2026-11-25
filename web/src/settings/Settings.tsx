@@ -3,6 +3,48 @@ import { ApiError, postJson } from "../api";
 import { useDemoMode } from "../demoMode";
 import { useDemoEvents } from "../live";
 import { applyTheme, getTheme, type ThemeChoice } from "../theme";
+import { setModuleEnabled, useModules, type ModuleKey } from "../modules";
+
+/** Switch product modules on and off. A switched-off module's screens and role tab are hidden on every device. */
+function ModuleSwitches() {
+  const modules = useModules();
+  const [busy, setBusy] = useState<ModuleKey | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!modules) return null;
+  const flip = async (key: ModuleKey, enabled: boolean) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await setModuleEnabled(key, enabled);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not change the module");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <>
+      <p className="mt-5 mb-2 text-xs font-medium uppercase tracking-wider text-mist-400">Modules</p>
+      <ul className="space-y-1" data-testid="module-switches">
+        {modules.map((m) => (
+          <li key={m.key}>
+            <button role="switch" aria-checked={m.enabled} disabled={busy !== null} onClick={() => void flip(m.key, !m.enabled)} data-module={m.key}
+              className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-left transition hover:bg-ink-850 disabled:opacity-60">
+              <span className="min-w-0 flex-1">
+                <span className={`block text-sm ${m.enabled ? "" : "text-mist-400"}`}>{m.name}</span>
+                <span className="block truncate text-xs text-mist-400">{m.description}</span>
+              </span>
+              <span aria-hidden="true" className={`relative h-6 w-10 shrink-0 rounded-full transition ${m.enabled ? "bg-teal-400/80" : "bg-ink-700"}`}>
+                <span className={`absolute top-0.5 size-5 rounded-full bg-ink-950 shadow transition-all duration-200 ${m.enabled ? "left-[18px]" : "left-0.5"}`} />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p role="status" className="mt-2 text-xs text-rose-400">{error}</p>}
+    </>
+  );
+}
 
 function Gear() {
   return (
@@ -96,7 +138,7 @@ export function SettingsButton() {
         <Gear />
       </button>
       {open && (
-        <div className="absolute right-0 top-13 z-50 w-[min(340px,calc(100vw-2rem))] origin-top-right animate-[rise_.2s_var(--ease-calm)] rounded-2xl border border-ink-700 bg-ink-900 p-4 shadow-2xl" role="dialog" aria-label="Settings">
+        <div className="absolute right-0 top-13 z-50 max-h-[calc(100dvh-5rem)] w-[min(340px,calc(100vw-2rem))] origin-top-right overflow-y-auto overscroll-contain animate-[rise_.2s_var(--ease-calm)] rounded-2xl border border-ink-700 bg-ink-900 p-4 shadow-2xl" role="dialog" aria-label="Settings">
           <p className="mb-2 text-xs font-medium uppercase tracking-wider text-mist-400">Appearance</p>
           <div className="grid grid-cols-3 rounded-xl bg-ink-850 p-1 text-sm" role="radiogroup" aria-label="Theme">
             {(["system", "light", "dark"] as const).map((t) => (
@@ -104,6 +146,7 @@ export function SettingsButton() {
                 className={`min-h-11 rounded-lg capitalize transition ${theme === t ? "bg-ink-700 text-teal-400" : "text-mist-300"}`}>{t === "system" ? "Device" : t}</button>
             ))}
           </div>
+          <ModuleSwitches />
           {demo && (
             <>
               <p className="mt-5 mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-amber-400">Demo mode <span className="normal-case tracking-normal text-mist-400">(for presenting)</span></p>

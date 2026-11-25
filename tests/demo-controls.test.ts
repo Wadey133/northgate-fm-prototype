@@ -70,7 +70,9 @@ describe("demo controls", () => {
     expect(await count("SELECT count(*) n FROM job_events")).toBeGreaterThan(before + 10);
     expect(await count("SELECT count(*) n FROM job_events WHERE device_id = 'demo-fast-forward'")).toBeGreaterThan(10);
     // Sign-off built the draft invoice and certificate, as a real sign-off would.
-    expect(await count("SELECT count(DISTINCT i.id) n FROM invoices i JOIN invoice_lines l ON l.invoice_id = i.id JOIN jobs j ON j.id = l.job_id WHERE j.reference = 'NG-240442'")).toBe(1);
+    // Sam's first job's reference depends on the day the data was built, so take it from the seed's facts.
+    const firstJob = db.facts.samJobRefs[0];
+    expect(Number((await db.owner.query("SELECT count(DISTINCT i.id) n FROM invoices i JOIN invoice_lines l ON l.invoice_id = i.id JOIN jobs j ON j.id = l.job_id WHERE j.reference = $1", [firstJob])).rows[0].n)).toBe(1);
     const chain = (await db.owner.query("SELECT bool_and(valid) ok FROM verify_chain('job_events')")).rows[0];
     expect(chain.ok).toBe(true);
     // work_end on the boiler clears its seeded lockout (the running simulator does this on the live notification).

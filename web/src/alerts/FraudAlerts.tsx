@@ -4,6 +4,7 @@ import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
 import { ErrorNote, Pill, Tick } from "../ui/kit";
 import { ago, dateTime, gbp } from "../manager/format";
+import { useModuleOn } from "../modules";
 
 type Ev = Record<string, unknown>;
 interface Alert {
@@ -224,6 +225,10 @@ function AlertRow({ a, reviewers, scope, onChanged }: { a: Alert; reviewers: Rev
 
 /** A calm but noticeable card of fraud alerts. Scope "manager" follows "Acting as"; "board" sees every customer. */
 export function FraudAlerts({ scope, refreshKey }: { scope: "manager" | "board"; refreshKey?: unknown }) {
+  return useModuleOn("assurance") ? <FraudAlertsCard scope={scope} refreshKey={refreshKey} /> : null;
+}
+
+function FraudAlertsCard({ scope, refreshKey }: { scope: "manager" | "board"; refreshKey?: unknown }) {
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [reviewers, setReviewers] = useState<Reviewer[]>([]);
   const load = useCallback(() => getJson<{ alerts: Alert[] }>(`/api/alerts?scope=${scope}`).then((r) => setAlerts(r.alerts)).catch(() => undefined), [scope]);

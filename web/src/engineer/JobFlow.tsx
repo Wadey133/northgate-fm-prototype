@@ -10,6 +10,7 @@ import {
   type Recorder, type StepProps,
 } from "./steps";
 import { STEP_LABELS, type JobDetail, type JobEvent, type Today } from "./types";
+import { useModuleOn } from "../modules";
 
 export function JobFlow() {
   const { id = "" } = useParams();
@@ -22,6 +23,7 @@ export function JobFlow() {
   const [mode, setMode] = useState<LocationMode>(getLocationMode);
   const [lastFix, setLastFix] = useState<string | null>(null);
   const [nextJob, setNextJob] = useState<string | null>(null);
+  const buildingOn = useModuleOn("building");
 
   const load = useCallback(async () => {
     try {
@@ -81,14 +83,14 @@ export function JobFlow() {
   const step = d.progress.current;
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pt-3">
+    <div className="mx-auto max-w-2xl px-4 pt-3" data-testid="job-flow">
       <div className="mb-4 flex items-center gap-2">
         <Link to="/engineer" className="-ml-2 grid min-h-11 min-w-11 place-items-center rounded-full text-mist-300" aria-label="Back to today">←</Link>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{d.site.name}</p>
           <p className="truncate text-xs text-mist-400">{d.job.reference} · {d.asset.tag} · {step === "complete" ? "Complete" : STEP_LABELS[step]}</p>
         </div>
-        <Link to={`/sites/${d.site.id}?as=engineer`} className="inline-flex min-h-11 items-center rounded-full border border-ink-700 px-3 text-xs text-mist-300" data-testid="building-link">Building</Link>
+        {buildingOn && <Link to={`/sites/${d.site.id}?as=engineer`} className="inline-flex min-h-11 items-center rounded-full border border-ink-700 px-3 text-xs text-mist-300" data-testid="building-link">Building</Link>}
         <button onClick={() => setTrailOpen(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-ink-700 px-3 text-xs text-mist-300">
           <span className="text-amber-400"><Lock className="size-3" /></span>Event trail <span className="font-mono text-teal-400">{d.events.length}</span>
         </button>

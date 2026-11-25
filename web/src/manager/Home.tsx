@@ -6,6 +6,19 @@ import { PageSkeleton, ErrorNote, Pill, Tick } from "../ui/kit";
 import { STEP_LABELS, type Step } from "../engineer/types";
 import { ActingAs, LiveDot } from "./ActingAs";
 import { FraudAlerts } from "../alerts/FraudAlerts";
+import { useModuleOn } from "../modules";
+
+/** A customer's sites, each opening its Building view. Hidden while the Building module is switched off. */
+function BuildingLinks({ sites }: { sites: { id: string; name: string }[] }) {
+  if (!useModuleOn("building")) return null;
+  return (
+    <div className="mt-3 flex flex-wrap gap-1.5">
+      {sites.map((s) => (
+        <Link key={s.id} to={`/sites/${s.id}`} className="inline-flex min-h-11 items-center rounded-full border border-ink-700 px-3.5 text-xs text-mist-300 hover:border-teal-400/40 hover:text-teal-400" data-site={s.name}>{s.name}</Link>
+      ))}
+    </div>
+  );
+}
 import { ago, clock, dateShort, EVENT_LABEL, gbp, gbp0 } from "./format";
 
 interface InvoiceItem { id: string; number: string; status: string; net: number; gross: number; customer: string; site: string; jobRefs: string[]; jobTitles: string[]; createdAt: string; approvedBy: string | null; canApprove: boolean; blockedReason: string | null; overLimit: boolean }
@@ -126,11 +139,7 @@ export function ManagerHome() {
               <span><span className="font-semibold">{c.openJobs}</span> <span className="text-mist-400">open jobs</span></span>
               <span className={c.overdue ? "text-amber-400" : ""}><span className="font-semibold">{gbp0(c.outstanding)}</span> <span className="text-mist-400">owed</span></span>
             </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {sites.filter((s) => s.customer === c.name).map((s) => (
-                <Link key={s.id} to={`/sites/${s.id}`} className="inline-flex min-h-11 items-center rounded-full border border-ink-700 px-3.5 text-xs text-mist-300 hover:border-teal-400/40 hover:text-teal-400" data-site={s.name}>{s.name}</Link>
-              ))}
-            </div>
+            <BuildingLinks sites={sites.filter((s) => s.customer === c.name)} />
           </div>
         ))}
       </div>

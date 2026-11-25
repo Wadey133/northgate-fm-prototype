@@ -51,7 +51,11 @@ export async function seed(pool: pg.Pool, opts: { today?: string; log?: (m: stri
   log(`generated dataset for ${data.facts.today} in ${Date.now() - started} ms`);
 
   const client = await pool.connect();
+  let switches: Row[] = [];
   try {
+    // Module switches are a presenter's setting, not demo data: carry them over the rebuild (see 010_module_switches).
+    switches = await client.query("SELECT module_key, enabled, changed_at, changed_by::text AS changed_by, changed_device FROM fm.module_switches")
+      .then((r) => r.rows as Row[]).catch(() => []);
     await client.query("DROP SCHEMA IF EXISTS board CASCADE");
     await client.query("DROP SCHEMA IF EXISTS fm CASCADE");
   } finally {
@@ -73,6 +77,13 @@ export async function seed(pool: pg.Pool, opts: { today?: string; log?: (m: stri
     // When this data set was built, in the same transaction as the data (so the same now()): demo-mode fraud
     // checks treat everything seeded as history, with no window in which a check sees the data without it.
     await c.query("INSERT INTO fm.settings (key, value, description) VALUES ('seeded_at', to_jsonb(now()), 'When the demo data was last built (npm run seed or Reset demo).')");
+    for (const s of switches) {
+      await c.query(
+        `INSERT INTO fm.module_switches (module_key, enabled, changed_at, changed_by, changed_device)
+         VALUES ($1, $2, $3, (SELECT id FROM fm.users WHERE id::text = $4), $5)`,
+        [s.module_key, s.enabled, s.changed_at, s.changed_by, s.changed_device]);
+    }
+    if (switches.length) log(`  module switches carried over: ${switches.map((s) => `${String(s.module_key)} ${s.enabled ? "on" : "off"}`).join(", ")}`);
     await c.query("COMMIT"); // deferred ledger-balance checks run here
   } catch (err) {
     await c.query("ROLLBACK");

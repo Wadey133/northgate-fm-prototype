@@ -19,6 +19,7 @@ export type DemoState = "resetting" | "ready" | "failed";
 const changeListeners = new Set<(c: LiveChange[]) => void>();
 const demoListeners = new Set<(s: DemoState) => void>();
 const statusListeners = new Set<(connected: boolean) => void>();
+const namedListeners = new Map<string, Set<(data: unknown) => void>>();
 let source: EventSource | null = null;
 let connected = false;
 
@@ -42,6 +43,7 @@ function ensure() {
     }
     for (const fn of changeListeners) fn(changes);
   });
+  for (const name of namedListeners.keys()) listenFor(name);
   source.addEventListener("demo", (e) => {
     try {
       const s = (JSON.parse((e as MessageEvent<string>).data) as { state: DemoState }).state;
@@ -69,6 +71,34 @@ export function useLive(onChange: (changes: LiveChange[]) => void): boolean {
     };
   }, []);
   return isConnected;
+}
+
+const listening = new Set<string>();
+function listenFor(name: string) {
+  if (!source || listening.has(name)) return;
+  listening.add(name);
+  source.addEventListener(name, (e) => {
+    let data: unknown = null;
+    try {
+      data = JSON.parse((e as MessageEvent<string>).data);
+    } catch {
+      /* deliver null: "something changed" */
+    }
+    for (const fn of namedListeners.get(name) ?? []) fn(data);
+  });
+}
+
+/**
+ * Subscribe to a named server event outside React (for example "modules" when a module is switched).
+ * It rides on the tab's live connection when a screen has opened one, and never opens one itself: screens that
+ * don't need live updates (the engineer's phone) keep no connection open.
+ */
+export function onServerEvent(name: string, fn: (data: unknown) => void): () => void {
+  const set = namedListeners.get(name) ?? new Set();
+  namedListeners.set(name, set);
+  set.add(fn);
+  listenFor(name);
+  return () => { set.delete(fn); };
 }
 
 export function useDemoEvents(onState: (s: DemoState) => void) {

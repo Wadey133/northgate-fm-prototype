@@ -86,8 +86,9 @@ async function main() {
 
   const screens: { name: string; url: string; ready?: string }[] = [
     { name: "engineer-today", url: "/engineer" },
-    { name: "engineer-job-prepare", url: `/engineer/jobs/${today[1]!.id}` },
-    { name: "engineer-job-complete", url: `/engineer/jobs/${today[0]!.id}` },
+    // The job screen has no heading or landmark once loaded, so wait for the screen itself (not its brief skeleton).
+    { name: "engineer-job-prepare", url: `/engineer/jobs/${today[1]!.id}`, ready: "[data-testid=job-flow]" },
+    { name: "engineer-job-complete", url: `/engineer/jobs/${today[0]!.id}`, ready: "[data-testid=job-flow]" },
     { name: "manager-home", url: "/manager", ready: "[data-testid=ready-to-bill]" },
     { name: "manager-invoice", url: `/manager/invoices/${invoice.id}`, ready: "[data-testid=invoice-number]" },
     { name: "manager-site-record", url: `/manager/sites/${riverside.id}` },

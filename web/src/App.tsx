@@ -12,20 +12,25 @@ import { Auditor } from "./auditor/Auditor";
 import { EvidencePack } from "./auditor/Pack";
 import { BuildingView } from "./building/BuildingView";
 import { DemoOverlay, SettingsButton } from "./settings/Settings";
+import { ModuleGate, useModules, type ModuleKey } from "./modules";
 
-const ROLES = [
-  { path: "/engineer", label: "Engineer" },
-  { path: "/manager", label: "Client manager" },
-  { path: "/board", label: "Board" },
-  { path: "/auditor", label: "Auditor" },
+/** The role switcher. A role whose module is switched off is hidden (Data is the shared base and always shown). */
+const ALL_ROLES: { path: string; label: string; module?: ModuleKey }[] = [
+  { path: "/engineer", label: "Engineer", module: "engineer" },
+  { path: "/manager", label: "Client manager", module: "manager" },
+  { path: "/board", label: "Board", module: "board" },
+  { path: "/auditor", label: "Auditor", module: "assurance" },
   { path: "/data", label: "Data" },
-] as const;
+];
 
 function Header() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const active = pathname.startsWith("/sites/") ? (search.includes("as=engineer") ? "/engineer" : "/manager")
-    : pathname.startsWith("/records/") ? "/board" : ROLES.find((r) => pathname.startsWith(r.path))?.path ?? "/engineer";
+  const modules = useModules();
+  const ROLES = ALL_ROLES.filter((r) => !r.module || modules?.find((m) => m.key === r.module)?.enabled !== false);
+  const matched = pathname.startsWith("/sites/") ? (search.includes("as=engineer") ? "/engineer" : "/manager")
+    : pathname.startsWith("/records/") ? "/board" : ALL_ROLES.find((r) => pathname.startsWith(r.path))?.path ?? "/engineer";
+  const active = ROLES.some((r) => r.path === matched) ? matched : "";
   return (
     <header className="sticky top-0 z-30 border-b border-ink-700/60 bg-ink-950/85 backdrop-blur print:hidden">
       <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-3 px-4 sm:px-6">
@@ -37,6 +42,7 @@ function Header() {
         <label className="ml-auto md:hidden">
           <span className="sr-only">Role</span>
           <select value={active} onChange={(e) => navigate(e.target.value)} className="min-h-11 rounded-full border border-ink-700 bg-ink-900 px-3 text-sm">
+            {!active && <option value="" disabled>Role</option>}
             {ROLES.map((r) => <option key={r.path} value={r.path}>{r.label}</option>)}
           </select>
         </label>
@@ -54,27 +60,36 @@ function Header() {
   );
 }
 
-/** Each screen fades in when the route changes; scroll returns to the top. */
+/** The first role whose module is on (the engineer screen, unless it is switched off). */
+function FirstRole() {
+  const modules = useModules();
+  if (!modules) return null;
+  const first = ALL_ROLES.find((r) => !r.module || modules.find((m) => m.key === r.module)?.enabled !== false);
+  return <Navigate to={first?.path ?? "/data"} replace />;
+}
+
+/** Each screen fades in when the route changes; scroll returns to the top. Each module's screens sit in a ModuleGate. */
 function Screens() {
   const location = useLocation();
   useEffect(() => { window.scrollTo({ top: 0 }); }, [location.pathname]);
   return (
     <div key={location.pathname} className="animate-[fade-in_.28s_var(--ease-calm)]">
       <Routes location={location}>
-        <Route path="/" element={<Navigate to="/engineer" replace />} />
-        <Route path="/engineer" element={<Today />} />
-        <Route path="/engineer/jobs/:id" element={<JobFlow />} />
-        <Route path="/manager" element={<ManagerHome />} />
-        <Route path="/manager/invoices/:id" element={<InvoiceView />} />
-        <Route path="/manager/sites/:id" element={<SiteRecord />} />
-        <Route path="/board" element={<Board />} />
+        <Route path="/" element={<FirstRole />} />
+        <Route path="/engineer" element={<ModuleGate module="engineer"><Today /></ModuleGate>} />
+        <Route path="/engineer/jobs/:id" element={<ModuleGate module="engineer"><JobFlow /></ModuleGate>} />
+        <Route path="/manager" element={<ModuleGate module="manager"><ManagerHome /></ModuleGate>} />
+        <Route path="/manager/invoices/:id" element={<ModuleGate module="manager"><InvoiceView /></ModuleGate>} />
+        <Route path="/manager/sites/:id" element={<ModuleGate module="manager"><SiteRecord /></ModuleGate>} />
+        <Route path="/board" element={<ModuleGate module="board"><Board /></ModuleGate>} />
+        {/* Read-only records are the shared base: other modules link to them, so they are never switched off. */}
         <Route path="/records/jobs/:ref" element={<JobRecord />} />
         <Route path="/records/invoices/:number" element={<InvoiceRecord />} />
-        <Route path="/auditor" element={<Auditor />} />
-        <Route path="/auditor/packs/:number" element={<EvidencePack />} />
-        <Route path="/sites/:id" element={<BuildingView />} />
+        <Route path="/auditor" element={<ModuleGate module="assurance"><Auditor /></ModuleGate>} />
+        <Route path="/auditor/packs/:number" element={<ModuleGate module="assurance"><EvidencePack /></ModuleGate>} />
+        <Route path="/sites/:id" element={<ModuleGate module="building"><BuildingView /></ModuleGate>} />
         <Route path="/data" element={<DataBrowser />} />
-        <Route path="*" element={<Navigate to="/engineer" replace />} />
+        <Route path="*" element={<FirstRole />} />
       </Routes>
     </div>
   );
