@@ -126,9 +126,10 @@ describe("asking a question", () => {
   });
 
   it("retries once with the database error when the SQL fails to run", async () => {
-    const translator = new ScriptedTranslator([plan("SELECT no_such_column FROM invoices"), plan("SELECT invoice_number, days_overdue FROM invoices WHERE days_overdue > 30 ORDER BY days_overdue DESC")]);
+    // The second plan must return rows on any seed date: this test is about the retry, not about how overdue the data is.
+    const translator = new ScriptedTranslator([plan("SELECT no_such_column FROM invoices"), plan("SELECT invoice_number, days_overdue FROM invoices ORDER BY days_overdue DESC LIMIT 10")]);
     const app = appWith(translator);
-    const body = (await ask(app, "Which invoices are overdue more than 30 days?")).json();
+    const body = (await ask(app, "Which invoices are most overdue?")).json();
     expect(body.outcome).toBe("answered");
     expect(translator.calls[1]?.previousAttempt?.error).toMatch(/no_such_column/);
     await app.close();
