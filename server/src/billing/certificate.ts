@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import PDFDocument from "pdfkit";
 import type pg from "pg";
+import { BRAND, MARK_SHAPES, MARK_TILE_RADIUS } from "../../../web/src/brand/mark.js";
 
 const DOC_TYPES: Record<string, { type: string; title: string }> = {
   boiler: { type: "boiler_service_record", title: "Boiler service and repair record" },
@@ -17,9 +18,22 @@ const METRIC_LABEL: Record<string, string> = {
   filter_dp_pa: "Filter pressure drop", stored_temp_c: "Stored temperature",
 };
 
-const INK = "#0b1016";
-const TEAL = "#0fb8a5";
+const INK = BRAND.nightSlate;
+const TEAL = BRAND.deepTeal;
 const MUTED = "#5b6676";
+
+/** The brand mark (web/src/brand/mark.ts), drawn as vectors at (x, y), size points square. */
+function drawMark(doc: PDFKit.PDFDocument, x: number, y: number, size: number) {
+  doc.save().translate(x, y).scale(size / 100);
+  doc.roundedRect(0, 0, 100, 100, MARK_TILE_RADIUS).fill(BRAND.navy);
+  for (const s of MARK_SHAPES) {
+    doc.fillOpacity(s.opacity ?? 1).strokeOpacity(s.opacity ?? 1);
+    if (s.kind === "rect") doc.roundedRect(s.x, s.y, s.w, s.h, s.r).fill(BRAND[s.fill]);
+    else if (s.stroke) doc.path(s.d).lineWidth(s.width ?? 1).lineCap("round").stroke(BRAND[s.stroke]);
+    else doc.path(s.d).fill(BRAND[s.fill ?? "sandstone"]);
+  }
+  doc.fillOpacity(1).strokeOpacity(1).restore();
+}
 
 const fmt = (d: Date | string | null | undefined) =>
   d ? new Date(d).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
@@ -53,8 +67,9 @@ export async function fileCertificate(client: pg.PoolClient, jobId: string, sour
   const pdf = await renderPdf((doc) => {
     // Header band
     doc.rect(0, 0, doc.page.width, 78).fill(INK);
-    doc.circle(48, 39, 5).fill("#14e0c8");
-    doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(15).text("Northgate FM", 60, 30);
+    drawMark(doc, 36, 19, 40);
+    doc.font("Helvetica-Bold").fontSize(15).fillColor("#ffffff").text("NORTHGATE ", 86, 26, { continued: true, characterSpacing: 0.4 }).fillColor(BRAND.teal).text("FM");
+    doc.font("Helvetica-Bold").fontSize(6.5).fillColor("#93a4b5").text("FACILITIES MANAGEMENT", 86, 45, { characterSpacing: 1.6 });
     doc.font("Helvetica").fontSize(9).fillColor("#b6c2d1").text(reference, 300, 26, { width: 255, align: "right" });
     doc.font("Helvetica-Bold").fontSize(12).fillColor("#ffffff").text(docType.title, 300, 40, { width: 255, align: "right" });
     doc.y = 100;

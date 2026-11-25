@@ -45,7 +45,7 @@ export function SignaturePad({ onChange, disabled }: { onChange: (dataUrl: strin
     ctx.lineWidth = 2.6;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    ctx.strokeStyle = "#0b1016";
+    ctx.strokeStyle = "#0b1720";
     for (const s of strokes.current) {
       ctx.beginPath();
       s.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));

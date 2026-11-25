@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { ApiError, postJson } from "../api";
 import { useDemoMode } from "../demoMode";
 import { useDemoEvents } from "../live";
@@ -147,6 +148,10 @@ export function SettingsButton() {
             ))}
           </div>
           <ModuleSwitches />
+          <Link to="/brand" onClick={() => setOpen(false)} data-testid="brand-link"
+            className="mt-4 flex min-h-11 items-center justify-between rounded-xl px-2 text-sm text-mist-300 transition hover:bg-ink-850">
+            Brand: logo and colours <span aria-hidden="true" className="text-mist-400">→</span>
+          </Link>
           {demo && (
             <>
               <p className="mt-5 mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-amber-400">Demo mode <span className="normal-case tracking-normal text-mist-400">(for presenting)</span></p>

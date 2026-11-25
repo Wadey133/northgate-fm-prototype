@@ -100,6 +100,7 @@ async function main() {
     { name: "auditor", url: "/auditor", ready: "[data-testid=trial-balance]" },
     { name: "evidence-pack", url: `/auditor/packs/${invoice.invoice_number}`, ready: "[data-testid=pack-checks]" },
     { name: "data-browser", url: "/data" },
+    { name: "brand", url: "/brand" },
   ];
 
   const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true, args: ["--no-first-run"] });

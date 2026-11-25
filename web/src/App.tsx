@@ -13,6 +13,8 @@ import { EvidencePack } from "./auditor/Pack";
 import { BuildingView } from "./building/BuildingView";
 import { DemoOverlay, SettingsButton } from "./settings/Settings";
 import { ModuleGate, useModules, type ModuleKey } from "./modules";
+import { Mark } from "./brand/Logo";
+import { BrandPage } from "./brand/BrandPage";
 
 /** The role switcher. A role whose module is switched off is hidden (Data is the shared base and always shown). */
 const ALL_ROLES: { path: string; label: string; module?: ModuleKey }[] = [
@@ -28,15 +30,16 @@ function Header() {
   const navigate = useNavigate();
   const modules = useModules();
   const ROLES = ALL_ROLES.filter((r) => !r.module || modules?.find((m) => m.key === r.module)?.enabled !== false);
-  const matched = pathname.startsWith("/sites/") ? (search.includes("as=engineer") ? "/engineer" : "/manager")
+  const matched = pathname.startsWith("/brand") ? "" : pathname.startsWith("/sites/") ? (search.includes("as=engineer") ? "/engineer" : "/manager")
     : pathname.startsWith("/records/") ? "/board" : ALL_ROLES.find((r) => pathname.startsWith(r.path))?.path ?? "/engineer";
   const active = ROLES.some((r) => r.path === matched) ? matched : "";
   return (
     <header className="sticky top-0 z-30 border-b border-ink-700/60 bg-ink-950/85 backdrop-blur print:hidden">
       <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-3 px-4 sm:px-6">
-        <NavLink to="/engineer" className="flex min-h-11 items-center gap-2.5" aria-label="Northgate FM home">
-          <span className="size-2.5 rounded-full bg-teal-400 shadow-[0_0_12px_var(--color-teal-400)]" />
-          <span className="font-semibold tracking-tight">Northgate FM</span>
+        <NavLink to="/engineer" className="flex min-h-11 min-w-11 items-center gap-2.5" aria-label="Northgate FM home">
+          <Mark size={32} />
+          {/* Phones show the mark alone; wider screens add the wordmark. */}
+          <span className="hidden text-[17px] leading-none font-extrabold tracking-[0.01em] uppercase sm:inline">Northgate <span className="text-teal-400">FM</span></span>
         </NavLink>
         {/* Phone: compact picker. Tablet and laptop: segmented control. */}
         <label className="ml-auto md:hidden">
@@ -89,6 +92,7 @@ function Screens() {
         <Route path="/auditor/packs/:number" element={<ModuleGate module="assurance"><EvidencePack /></ModuleGate>} />
         <Route path="/sites/:id" element={<ModuleGate module="building"><BuildingView /></ModuleGate>} />
         <Route path="/data" element={<DataBrowser />} />
+        <Route path="/brand" element={<BrandPage />} />
         <Route path="*" element={<FirstRole />} />
       </Routes>
     </div>

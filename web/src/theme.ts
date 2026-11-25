@@ -15,7 +15,7 @@ export function applyTheme(choice: ThemeChoice) {
   if (choice === "system") delete root.dataset.theme;
   else root.dataset.theme = choice;
   const light = choice === "light" || (choice === "system" && window.matchMedia("(prefers-color-scheme: light)").matches);
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", light ? "#f4f6f9" : "#0b1016"));
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", light ? "#f4f7f8" : "#0b1720"));
   try {
     if (choice === "system") localStorage.removeItem("ngfm.theme");
     else localStorage.setItem("ngfm.theme", choice);

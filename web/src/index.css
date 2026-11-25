@@ -1,24 +1,25 @@
 @import "tailwindcss";
 
 /*
- * Design tokens: the one place colours, type and radii are defined.
+ * Design tokens: the one place colours, type and radii are defined. Built on the brand palette (web/src/brand/mark.ts):
+ * Night Slate page, navy-tinted surfaces, Sandstone text, Electric Teal accent (Deep Teal in light mode).
  * Dark slate is the default. Light mode redefines the same tokens (so every screen follows), selected by the device
  * setting unless Settings forces one: html[data-theme="light" | "dark"].
  * "ink" = surfaces (950 page, 900 card, 850 raised, 800 control, 700/600 lines); "mist" = text (100 primary to 400 muted).
  */
 @theme {
-  --color-ink-950: #0b1016;
-  --color-ink-900: #10161e;
-  --color-ink-850: #141b24;
-  --color-ink-800: #19212c;
-  --color-ink-700: #243041;
-  --color-ink-600: #334155;
-  --color-mist-400: #94a3b8;
-  --color-mist-300: #b6c2d1;
-  --color-mist-200: #ccd6e1;
-  --color-mist-100: #e7edf4;
-  --color-teal-400: #14e0c8;
-  --color-teal-500: #0fc2ad;
+  --color-ink-950: #0b1720;
+  --color-ink-900: #0f1d29;
+  --color-ink-850: #132331;
+  --color-ink-800: #172a39;
+  --color-ink-700: #223849;
+  --color-ink-600: #31495c;
+  --color-mist-400: #93a4b5;
+  --color-mist-300: #b5c3d0;
+  --color-mist-200: #ccd7e0;
+  --color-mist-100: #f4f7f8;
+  --color-teal-400: #2dd4bf;
+  --color-teal-500: #22b3a1;
   /* Chart marks: validated for lightness, chroma and contrast on the chart surface (dataviz validator). */
   --color-chart-1: #0ea596;
   /* Categorical series for stacked charts (dataviz slots 1-4; validated on the card surface). */
@@ -39,18 +40,18 @@
 /* Light mode: same token names, stepped for a white surface (accent deepened to keep text contrast above 4.5:1). */
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-ink-950: #f4f6f9;
+  --color-ink-950: #f4f7f8;
   --color-ink-900: #ffffff;
-  --color-ink-850: #f1f4f8;
-  --color-ink-800: #e8edf3;
-  --color-ink-700: #d7dee7;
-  --color-ink-600: #b4bfcc;
-  --color-mist-400: #5b6676;
-  --color-mist-300: #3e4958;
-  --color-mist-200: #283241;
-  --color-mist-100: #0f1720;
-  --color-teal-400: #0b7d71;
-  --color-teal-500: #096a60;
+  --color-ink-850: #eff3f5;
+  --color-ink-800: #e6ecef;
+  --color-ink-700: #d4dee3;
+  --color-ink-600: #b1bfc8;
+  --color-mist-400: #566573;
+  --color-mist-300: #3b4a57;
+  --color-mist-200: #26343f;
+  --color-mist-100: #0b1720;
+  --color-teal-400: #0e7c70;
+  --color-teal-500: #0b6a60;
   --color-chart-1: #0d9488;
   --color-series-1: #2a78d6;
   --color-series-2: #eb6834;
@@ -62,18 +63,18 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
-    --color-ink-950: #f4f6f9;
+    --color-ink-950: #f4f7f8;
     --color-ink-900: #ffffff;
-    --color-ink-850: #f1f4f8;
-    --color-ink-800: #e8edf3;
-    --color-ink-700: #d7dee7;
-    --color-ink-600: #b4bfcc;
-    --color-mist-400: #5b6676;
-    --color-mist-300: #3e4958;
-    --color-mist-200: #283241;
-    --color-mist-100: #0f1720;
-    --color-teal-400: #0b7d71;
-    --color-teal-500: #096a60;
+    --color-ink-850: #eff3f5;
+    --color-ink-800: #e6ecef;
+    --color-ink-700: #d4dee3;
+    --color-ink-600: #b1bfc8;
+    --color-mist-400: #566573;
+    --color-mist-300: #3b4a57;
+    --color-mist-200: #26343f;
+    --color-mist-100: #0b1720;
+    --color-teal-400: #0e7c70;
+    --color-teal-500: #0b6a60;
     --color-chart-1: #0d9488;
     --color-series-1: #2a78d6;
     --color-series-2: #eb6834;

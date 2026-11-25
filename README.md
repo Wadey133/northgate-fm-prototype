@@ -181,6 +181,15 @@ The shared base is not a module and is always on: the data browser (`/data`), th
 4. Demo data in `server/src/seed/<module>.ts`, added to `SEED_STEPS` in `seed/generate.ts`. Give it its own random stream (as `seed/building.ts` does) so adding it never changes other modules' data.
 5. Run `npm run seed:fingerprint` before and after a seed change. The fingerprint must not change unless you meant to change existing data. `tests/modules.test.ts` checks it too.
 
+## Brand
+
+The mark is a single-arch stone bridge on a Bridge Navy tile, after Skerne Bridge in Darlington (1825). It is drawn once, in `web/src/brand/mark.ts`, and that one drawing is used by the app header, the app icons and splash screens (`npm run icons`) and the PDF certificates. Small sizes (under 40 px) use a simplified version.
+
+- **Header:** the mark and wordmark on tablet and laptop; the mark alone on phones.
+- **Brand page:** ⚙ → Brand (`/brand`) shows the group mark and the Northgate FM Ireland endorsement on light and dark, icon sizes and the palette.
+- **Palette:** Bridge Navy `#0E2A3B`, Electric Teal `#2DD4BF` (accent on dark), Deep Teal `#0E7C70` (accent and text on light), Sandstone `#F4F7F8`, Night Slate `#0B1720` (dark background), Liffey Green `#15803D` and Liffey Mist `#E6F4EC` (Ireland). The light and dark design tokens in `web/src/index.css` are built on these.
+- **Countries:** each country adds an endorsement tag to the same mark (`ENTITIES` in `web/src/brand/Logo.tsx`). The Ireland mark is ready; the company and currency switcher arrives with the finance slice.
+
 ## Scripts
 
 | Command | What it does |
@@ -192,7 +201,7 @@ The shared base is not a module and is always on: the data browser (`/data`), th
 | `npm run dev` | API and web dev servers with reload |
 | `npm run demo` | Starts the database and app for a presentation, and prints the laptop and phone addresses |
 | `npm run certs` | Creates the local demo CA (once) and a certificate for this laptop's addresses, in git-ignored `certs/` |
-| `npm run icons` | Regenerates the app icons and iPhone splash screens in `web/public/icons/` from one SVG |
+| `npm run icons` | Regenerates the app icons and iPhone splash screens in `web/public/icons/` from the brand mark in `web/src/brand/mark.ts` |
 | `npm run typecheck` | Strict type check of server, web and tests |
 | `npm run build` | Type check, then build the web app to `dist/web` (the API serves it when present) |
 | `npm test` | Integration tests (database rules and the engineer API) against separate test databases. The dev data is untouched |
