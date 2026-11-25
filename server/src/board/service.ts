@@ -71,7 +71,13 @@ export interface AskResult {
   durationMs: number;
 }
 
-export async function ask(deps: BoardDeps, question: string, user: { id: string; device: string }): Promise<AskResult> {
+/** The company the board member is looking at, as an instruction for the query (null = the whole group). */
+export function scopeNote(entity: { code: string; name: string; currency: string } | null): string | undefined {
+  if (!entity) return "The board member is looking at the whole group: for money across both companies use the _gbp columns, in pounds.";
+  return `The board member is looking at ${entity.name}: unless the question names the other company or the group, limit results to entity_code = '${entity.code}', with amounts in ${entity.currency}.`;
+}
+
+export async function ask(deps: BoardDeps, question: string, user: { id: string; device: string }, scope?: string): Promise<AskResult> {
   const q = question.trim();
   if (q.length < 3 || q.length > 500) throw new BoardError("Ask a question of 3 to 500 characters");
   if (!deps.translator) throw new BoardError("Board questions need an Anthropic API key. Add ANTHROPIC_API_KEY to .env and restart.", 503);
@@ -88,7 +94,7 @@ export async function ask(deps: BoardDeps, question: string, user: { id: string;
     let run: Awaited<ReturnType<typeof runReadOnly>> | null = null;
     let lastError = "";
     for (let i = 0; i < 2 && !run; i++) {
-      const p = await deps.translator.plan({ question: q, today, dictionary: dict.text, previousAttempt: attempt });
+      const p = await deps.translator.plan({ question: q, today, dictionary: dict.text, scope, previousAttempt: attempt });
       add(p.usage);
       plan = p.plan;
       if (p.refused || !plan) throw new BoardError("The model declined or could not interpret this question.", 422);
@@ -141,16 +147,20 @@ export async function ask(deps: BoardDeps, question: string, user: { id: string;
 }
 
 /** The three live headline figures. Fixed queries over the same approved views; no model involved. */
-export async function headlines(board: pg.Pool) {
+/** One company in its own currency, or the group (entity null) in pounds. */
+export async function headlines(board: pg.Pool, entity: string | null = null) {
+  const rev = entity ? "total_revenue" : "total_revenue_gbp";
   const r = await board.query(`
-    SELECT (SELECT coalesce(total_revenue, 0) FROM revenue_by_month WHERE month = date_trunc('month', current_date)::date) AS revenue_month,
-           (SELECT coalesce(total_revenue, 0) FROM revenue_by_month WHERE month = (date_trunc('month', current_date) - interval '1 month')::date) AS revenue_last_month,
-           (SELECT count(*)::int FROM jobs WHERE completed_at::date = current_date) AS completed_today,
-           (SELECT count(*)::int FROM jobs WHERE scheduled_start::date = current_date AND status <> 'cancelled') AS scheduled_today,
-           (SELECT round(100.0 * avg(fixed_first_time::int), 1) FROM reactive_visits WHERE completed_at >= date_trunc('month', current_date)) AS ftf_month,
-           (SELECT count(*)::int FROM reactive_visits WHERE completed_at >= date_trunc('month', current_date)) AS reactive_month`);
+    SELECT (SELECT coalesce(sum(${rev}), 0) FROM revenue_by_month WHERE month = date_trunc('month', current_date)::date AND ($1::text IS NULL OR entity_code = $1)) AS revenue_month,
+           (SELECT coalesce(sum(${rev}), 0) FROM revenue_by_month WHERE month = (date_trunc('month', current_date) - interval '1 month')::date AND ($1::text IS NULL OR entity_code = $1)) AS revenue_last_month,
+           (SELECT count(*)::int FROM jobs WHERE completed_at::date = current_date AND ($1::text IS NULL OR entity_code = $1)) AS completed_today,
+           (SELECT count(*)::int FROM jobs WHERE scheduled_start::date = current_date AND status <> 'cancelled' AND ($1::text IS NULL OR entity_code = $1)) AS scheduled_today,
+           (SELECT round(100.0 * avg(v.fixed_first_time::int), 1) FROM reactive_visits v JOIN jobs j USING (job_id) WHERE v.completed_at >= date_trunc('month', current_date) AND ($1::text IS NULL OR j.entity_code = $1)) AS ftf_month,
+           (SELECT count(*)::int FROM reactive_visits v JOIN jobs j USING (job_id) WHERE v.completed_at >= date_trunc('month', current_date) AND ($1::text IS NULL OR j.entity_code = $1)) AS reactive_month,
+           (SELECT currency FROM legal_entities WHERE entity_code = $1) AS currency`, [entity]);
   const h = r.rows[0];
   return {
+    currency: (h.currency as string | null) ?? "GBP",
     revenueThisMonth: Number(h.revenue_month ?? 0),
     revenueLastMonth: Number(h.revenue_last_month ?? 0),
     jobsCompletedToday: h.completed_today,

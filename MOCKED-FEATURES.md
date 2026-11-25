@@ -92,6 +92,16 @@ These controls exist only when `DEMO_MODE=true`. They sit behind the settings ic
 | Lease mileage forecasts and swap suggestions | Real calculations on made-up mileage. | Each lease's mileage so far is projected to the end of its term against the shared allowance. Swaps pair a high-mileage driver in a lease heading over with a low-mileage driver at the same depot. | The same, on real readings; a swap would also record the handover and condition photos (slice F3). |
 | Private use up to 1,000 miles a year | The allowance is held and shown; miles over it are not yet checked. | The policy and allowance are stored per assignment and shown to the engineer and fleet manager. | Private miles worked out from readings before and after working hours, with miles over the allowance flagged for review (slice F3). |
 
+## Companies and currencies
+
+| What you see | What is mocked | How it works in the demo | In production |
+|---|---|---|---|
+| Northgate FM Ireland Ltd, its customers, sites, staff and VAT number | All made up, including Eircodes, company (CRO) numbers and VAT numbers. | The Ireland seed step (`server/src/seed/ireland.ts`) builds a year of history with the same generators as the UK. | The real Irish company's records. |
+| EUR to GBP exchange rates | Synthetic: a gentle random walk around 0.85. | One rate a day in `fx_rates`; group figures convert each posting at its day's rate. | A daily reference-rate feed (for example a central bank or the bank's own rates), loaded through Data IO. |
+| Irish euro prices for parts | The UK catalogue price × 1.18. | Irish van stock and purchases are costed in euro. | An Irish price list from Irish suppliers. |
+| Irish VAT | One rate (13.5%) for all repair and maintenance work. | Stored on the company; applied to every Irish invoice. | Rates by supply type, reverse charge rules and Revenue (ROS) returns, set up with an Irish accountant. |
+| Irish gas registration (RGII) and van registrations | Made-up numbers in the Irish formats. | Stored like the UK equivalents. | Real registrations, checked against the registers. |
+
 ## Board analytics
 
 | What you see | What is mocked | How it works in the demo | In production |

@@ -14,6 +14,11 @@ import { BuildingView } from "./building/BuildingView";
 import { DemoOverlay, SettingsButton } from "./settings/Settings";
 import { ModuleGate, useModules, type ModuleKey } from "./modules";
 import { Mark } from "./brand/Logo";
+import { BRAND } from "./brand/mark";
+import { EntitySwitcher, useEntity } from "./entity";
+
+/** Screens that follow the company switcher. */
+export const ENTITY_SCREENS = ["/manager", "/board", "/auditor", "/records"];
 import { BrandPage } from "./brand/BrandPage";
 import { FleetHome } from "./fleet/FleetHome";
 import { VanPage } from "./fleet/VanPage";
@@ -33,6 +38,8 @@ function Header() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const modules = useModules();
+  const entity = useEntity();
+  const entityScreen = ENTITY_SCREENS.some((p) => pathname.startsWith(p));
   const ROLES = ALL_ROLES.filter((r) => !r.module || modules?.find((m) => m.key === r.module)?.enabled !== false);
   const matched = pathname.startsWith("/brand") ? "" : pathname.startsWith("/sites/") ? (search.includes("as=engineer") ? "/engineer" : "/manager")
     : pathname.startsWith("/records/") ? "/board" : ALL_ROLES.find((r) => pathname.startsWith(r.path))?.path ?? "/engineer";
@@ -44,6 +51,9 @@ function Header() {
           <Mark size={32} />
           {/* Phones show the mark alone; wider screens add the wordmark. */}
           <span className="hidden text-[17px] leading-none font-extrabold tracking-[0.01em] uppercase sm:inline">Northgate <span className="text-teal-400">FM</span></span>
+          {entityScreen && entity === "NGFM-IE" && (
+            <span className="hidden rounded-[0.3em] px-[0.6em] py-[0.2em] text-[10px] font-bold tracking-[0.2em] text-white uppercase lg:inline" style={{ background: BRAND.liffey }} data-testid="ireland-tag">Ireland</span>
+          )}
         </NavLink>
         {/* Phone: compact picker. Tablet and laptop: segmented control. */}
         <label className="ml-auto md:hidden">
@@ -61,6 +71,7 @@ function Header() {
             </NavLink>
           ))}
         </nav>
+        {entityScreen && <EntitySwitcher className="hidden lg:flex" />}
         <SettingsButton />
       </div>
     </header>

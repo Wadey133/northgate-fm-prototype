@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { getJson } from "../api";
 import { PageSkeleton, Card, ErrorNote, Lock, Pill } from "../ui/kit";
-import { dateShort, dateTime, gbp, STATUS_LABEL } from "../manager/format";
+import { dateShort, dateTime, money, STATUS_LABEL } from "../manager/format";
 
 interface Ev { id: string; seq: number; type: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; deviceId: string; payload: Record<string, unknown>; hash: string }
 
@@ -43,7 +43,7 @@ function EventList({ events }: { events: Ev[] }) {
 }
 
 interface JobRec {
-  job: { reference: string; title: string; jobType: string; priority: string; status: string; site: string; customer: string; address: string; asset: string; assetDetail: string; engineer: string; reportedAt: string; arrivedAt: string | null; completedAt: string | null; workHours: number | null; partsCost: number; invoicedNet: number };
+  job: { currency: string; reference: string; title: string; jobType: string; priority: string; status: string; site: string; customer: string; address: string; asset: string; assetDetail: string; engineer: string; reportedAt: string; arrivedAt: string | null; completedAt: string | null; workHours: number | null; partsCost: number; invoicedNet: number };
   events: Ev[];
   attachments: { id: string; kind: string; sha256: string }[];
   documents: { id: string; reference: string; title: string; sha256: string }[];
@@ -68,7 +68,7 @@ export function JobRecord() {
             <Card title="Stock movements">
               <ul className="space-y-1.5 text-sm">
                 {d.movements.map((m) => (
-                  <li key={m.seq} className="flex flex-wrap gap-x-3"><span className="font-mono text-xs text-mist-400">#{m.seq}</span><span className="flex-1">{m.quantity} × {m.description} ({m.from} → {m.to})</span><span className="font-mono">{gbp(m.unitCost)}</span></li>
+                  <li key={m.seq} className="flex flex-wrap gap-x-3"><span className="font-mono text-xs text-mist-400">#{m.seq}</span><span className="flex-1">{m.quantity} × {m.description} ({m.from} → {m.to})</span><span className="font-mono">{money(m.unitCost, d.job.currency)}</span></li>
                 ))}
               </ul>
             </Card>
@@ -79,14 +79,14 @@ export function JobRecord() {
             <dl className="space-y-1.5 text-sm">
               {[["Customer", j.customer], ["Address", j.address], ["Asset", `${j.asset} (${j.assetDetail})`], ["Engineer", j.engineer], ["Type", `${j.jobType} · ${j.priority} · ${j.status}`],
                 ["Reported", dateTime(j.reportedAt)], ["Arrived", dateTime(j.arrivedAt)], ["Completed", dateTime(j.completedAt)],
-                ["Work", j.workHours === null ? "–" : `${j.workHours.toFixed(2)} h`], ["Parts at cost", gbp(j.partsCost)], ["Invoiced (net)", gbp(j.invoicedNet)]].map(([k, v]) => (
+                ["Work", j.workHours === null ? "–" : `${j.workHours.toFixed(2)} h`], ["Parts at cost", money(j.partsCost, d.job.currency)], ["Invoiced (net)", money(j.invoicedNet, d.job.currency)]].map(([k, v]) => (
                 <div key={k} className="flex gap-3"><dt className="w-28 shrink-0 text-mist-400">{k}</dt><dd className="min-w-0">{v}</dd></div>
               ))}
             </dl>
           </Card>
           {d.invoices.length > 0 && (
             <Card title="Invoices">
-              {d.invoices.map((i) => <Link key={i.number} to={`/records/invoices/${i.number}`} className="flex min-h-11 items-center gap-2 text-sm"><span className="font-mono text-teal-400">{i.number}</span><span className="text-mist-400">{STATUS_LABEL[i.status]}</span><span className="ml-auto font-mono">{gbp(i.net)}</span></Link>)}
+              {d.invoices.map((i) => <Link key={i.number} to={`/records/invoices/${i.number}`} className="flex min-h-11 items-center gap-2 text-sm"><span className="font-mono text-teal-400">{i.number}</span><span className="text-mist-400">{STATUS_LABEL[i.status]}</span><span className="ml-auto font-mono">{money(i.net, d.job.currency)}</span></Link>)}
             </Card>
           )}
           {(d.documents.length > 0 || d.attachments.length > 0) && (
@@ -104,7 +104,7 @@ export function JobRecord() {
 }
 
 interface InvRec {
-  invoice: { number: string; status: string; customer: string; site: string; net: number; vat: number; gross: number; issueDate: string | null; dueDate: string | null; approvedBy: string | null; secondApprovedBy: string | null; schedulers: string[] };
+  invoice: { number: string; status: string; currency: string; customer: string; site: string; net: number; vat: number; gross: number; issueDate: string | null; dueDate: string | null; approvedBy: string | null; secondApprovedBy: string | null; schedulers: string[] };
   lines: { id: string; lineNo: number; type: string; description: string; quantity: number; unitPrice: number; total: number }[];
   jobs: { id: string; reference: string; title: string }[];
   ledger: { seq: number; account: string; accountName: string; debit: number; credit: number; reason: string; at: string; user: string; hash: string }[];
@@ -126,7 +126,7 @@ export function InvoiceRecord() {
           <Card title="Lines">
             <ul className="divide-y divide-ink-800">
               {d.lines.map((l) => (
-                <li key={l.id} className="flex flex-wrap items-baseline gap-x-3 py-2 text-sm"><span className="min-w-0 flex-1">{l.description}<span className="block text-xs text-mist-400">{l.type} · {l.quantity} × {gbp(l.unitPrice)}</span></span><span className="font-mono">{gbp(l.total)}</span></li>
+                <li key={l.id} className="flex flex-wrap items-baseline gap-x-3 py-2 text-sm"><span className="min-w-0 flex-1">{l.description}<span className="block text-xs text-mist-400">{l.type} · {l.quantity} × {money(l.unitPrice, i.currency)}</span></span><span className="font-mono">{money(l.total, i.currency)}</span></li>
               ))}
             </ul>
             <div className="mt-3 flex flex-wrap gap-2 text-sm">
@@ -138,7 +138,7 @@ export function InvoiceRecord() {
               <ul className="space-y-2">
                 {d.ledger.map((l) => (
                   <li key={l.seq} className="rounded-xl bg-ink-850 p-3 text-sm">
-                    <div className="flex flex-wrap items-baseline gap-2"><span className="font-mono text-xs text-mist-400">{l.account}</span><span className="flex-1">{l.accountName}</span><span className="font-mono">{l.debit ? `Dr ${gbp(l.debit)}` : `Cr ${gbp(l.credit)}`}</span></div>
+                    <div className="flex flex-wrap items-baseline gap-2"><span className="font-mono text-xs text-mist-400">{l.account}</span><span className="flex-1">{l.accountName}</span><span className="font-mono">{l.debit ? `Dr ${money(l.debit, i.currency)}` : `Cr ${money(l.credit, i.currency)}`}</span></div>
                     <p className="mt-1 text-xs text-mist-400">{l.reason} · {l.user} · {dateTime(l.at)} · #{l.seq}</p>
                     <p className="truncate font-mono text-[11px] text-teal-400" title={l.hash}>{l.hash}</p>
                   </li>
@@ -150,9 +150,9 @@ export function InvoiceRecord() {
         <div className="space-y-4">
           <Card>
             <dl className="space-y-1.5 text-sm">
-              <div className="flex justify-between"><dt className="text-mist-400">Net</dt><dd className="font-mono">{gbp(i.net)}</dd></div>
-              <div className="flex justify-between"><dt className="text-mist-400">VAT</dt><dd className="font-mono">{gbp(i.vat)}</dd></div>
-              <div className="flex justify-between border-t border-ink-800 pt-2 font-semibold"><dt>Total</dt><dd className="font-mono">{gbp(i.gross)}</dd></div>
+              <div className="flex justify-between"><dt className="text-mist-400">Net</dt><dd className="font-mono">{money(i.net, i.currency)}</dd></div>
+              <div className="flex justify-between"><dt className="text-mist-400">VAT</dt><dd className="font-mono">{money(i.vat, i.currency)}</dd></div>
+              <div className="flex justify-between border-t border-ink-800 pt-2 font-semibold"><dt>Total</dt><dd className="font-mono">{money(i.gross, i.currency)}</dd></div>
             </dl>
             <p className="mt-3 text-xs text-mist-400">Issued {dateShort(i.issueDate)} · due {dateShort(i.dueDate)}</p>
             <p className="mt-1 text-xs text-mist-400">Approved by {i.approvedBy ?? "–"}{i.secondApprovedBy ? ` and ${i.secondApprovedBy}` : ""} · scheduled by {i.schedulers.join(", ")}</p>

@@ -6,12 +6,36 @@ import { PARTS } from "./reference.js";
 import { addMinutes, dayFromIso, isWorkingDay, isoFromDay, londonInstant, money, must, round2, type Day } from "./util.js";
 import type { PlannedJob, Row, SeedContext } from "./model.js";
 
-export function seedInvoicing(ctx: SeedContext) {
-  const { rng, t, now, U, D, P, customerId, contractId, customerDef, post, purchasesByMonth } = ctx;
-  const jobs = ctx.jobs;
-  const nextWorkingDay = (d: Day) => { let x = d; while (!isWorkingDay(x)) x++; return x; };
+/**
+ * What invoicing needs: the UK step builds one from the shared SeedContext; the Ireland step its own (euro prices,
+ * Irish VAT, its own approvers, invoice numbers and ledger), so it never shifts UK data.
+ */
+export type BillingKit = Pick<SeedContext, "rng" | "t" | "now" | "U" | "D" | "P" | "customerId" | "contractId" | "customerDef" | "post" | "purchasesByMonth"> & {
+  jobs: PlannedJob[];
+  /** Net amount above which a second (finance) approval is needed, in the company's currency. */
+  limit: number;
+  vatRate: number;
+  /** First invoice number (INV-nnnnnn). */
+  numberStart: number;
+  /** User key of the finance approver, who also records payments. */
+  financeKey: string;
+  /** The UK story plants exactly one invoice just under the limit; check that nothing else sits in that band. */
+  plantedNearLimit: boolean;
+};
 
-  const limit = 5000;
+export function seedInvoicing(ctx: SeedContext) {
+  const k: BillingKit = { ...ctx, jobs: ctx.jobs, limit: 5000, vatRate: 0.2, numberStart: 100001, financeKey: "gareth", plantedNearLimit: true };
+  ctx.facts.approvalLimitAnomalyInvoice = billJobs(k);
+  paySuppliers(k);
+}
+
+const nextWorkingDay = (d: Day) => { let x = d; while (!isWorkingDay(x)) x++; return x; };
+
+/** Draft, approve, send and get paid for every signed-off job. Returns the planted near-limit invoice's number. */
+export function billJobs(k: BillingKit): string {
+  const { rng, t, now, U, D, P, customerId, contractId, customerDef, post, limit } = k;
+  const jobs = k.jobs;
+  const fin = k.financeKey;
   const invoiceDrafts: { job: PlannedJob; created: Date; row: Row; lines: Row[] }[] = [];
   for (const job of jobs) {
     if (!job.signedOffAt || !job.workStart || !job.workEnd) continue;
@@ -32,16 +56,16 @@ export function seedInvoicing(ctx: SeedContext) {
     }
     const net = round2(lines.reduce((s, l) => s + Number(l.line_total), 0));
     if (job.special === "approval_limit" && net !== 4985) throw new Error(`approval-limit anomaly invoice is ${net}, expected 4985.00`);
-    const vat = round2(net * 0.2);
+    const vat = round2(net * k.vatRate);
     const created = addMinutes(job.signedOffAt, rng.int(1, 4));
-    const row: Row = { id: invoiceId, customer_id: must(customerId.get(job.site.customerKey), "customer"), site_id: job.site.id, contract_id: must(contractId.get(job.site.customerKey), "contract"), status: "draft", issue_date: null, due_date: null, net_total: money(net), vat_rate: "0.2000", vat_total: money(vat), gross_total: money(round2(net + vat)), approved_by: null, approved_at: null, second_approved_by: null, second_approved_at: null, sent_at: null, created_at: created, created_by: U("platform"), updated_at: created };
+    const row: Row = { id: invoiceId, customer_id: must(customerId.get(job.site.customerKey), "customer"), site_id: job.site.id, contract_id: must(contractId.get(job.site.customerKey), "contract"), status: "draft", issue_date: null, due_date: null, net_total: money(net), vat_rate: k.vatRate.toFixed(4), vat_total: money(vat), gross_total: money(round2(net + vat)), approved_by: null, approved_at: null, second_approved_by: null, second_approved_at: null, sent_at: null, created_at: created, created_by: U("platform"), updated_at: created };
     invoiceDrafts.push({ job, created, row, lines });
   }
 
   invoiceDrafts.sort((a, b) => a.created.getTime() - b.created.getTime());
   let limitInvoiceNumber = "";
   invoiceDrafts.forEach(({ job, row, lines }, i) => {
-    const number = `INV-${String(100001 + i)}`;
+    const number = `INV-${String(k.numberStart + i)}`;
     row.invoice_number = number;
     t.invoice_lines.push(...lines);
     const cust = customerDef(job.site.customerKey);
@@ -58,8 +82,8 @@ export function seedInvoicing(ctx: SeedContext) {
       t.invoice_adjustments.push({ id: rng.uuid(), invoice_id: row.id, line_id: null, action, field: "status", old_value: null, new_value: null, reason: null, user_id: U(user), device_id: D(user), created_at: at });
     if (job.special === "pending_second") {
       const at = londonInstant(nextWorkingDay(signedDay + 1), 11 * 60 + 20);
-      Object.assign(row, { status: "pending_second_approval", approved_by: U("gareth"), approved_at: at, updated_at: at, updated_by: U("gareth"), updated_device: D("gareth") });
-      logAction("approved", "gareth", at);
+      Object.assign(row, { status: "pending_second_approval", approved_by: U(fin), approved_at: at, updated_at: at, updated_by: U(fin), updated_device: D(fin) });
+      logAction("approved", fin, at);
       t.invoices.push(row);
       return;
     }
@@ -76,9 +100,9 @@ export function seedInvoicing(ctx: SeedContext) {
     if (net > limit) {
       const second = addMinutes(approvedAt, rng.int(40, 300));
       if (second >= now) { row.status = "draft"; row.approved_by = null; row.approved_at = null; row.issue_date = null; row.due_date = null; t.invoices.push(row); return; }
-      row.second_approved_by = U("gareth");
+      row.second_approved_by = U(fin);
       row.second_approved_at = second;
-      logAction("second_approved", "gareth", second);
+      logAction("second_approved", fin, second);
       row.updated_at = second;
       postAt = second;
     }
@@ -94,29 +118,34 @@ export function seedInvoicing(ctx: SeedContext) {
       { account: "1100", debit: gross },
       { account: job.jobType === "reactive" ? "4000" : "4010", credit: net },
       { account: "2200", credit: Number(row.vat_total) },
-    ], { at: postAt, user: net > limit ? U("gareth") : U(cm), device: net > limit ? D("gareth") : D(cm), reason: `Invoice ${number} approved`, jobId: job.id, invoiceId: String(row.id) });
+    ], { at: postAt, user: net > limit ? U(fin) : U(cm), device: net > limit ? D(fin) : D(cm), reason: `Invoice ${number} approved`, jobId: job.id, invoiceId: String(row.id) });
     if (row.status === "sent") {
       const due = approveDay + cust.contract.termsDays;
       const payDay = due + (cust.slowPayer ? rng.int(12, 55) : rng.int(-14, 6));
       const payAt = londonInstant(payDay, 10 * 60 + rng.int(0, 300));
       if (payAt < now && job.special !== "approval_limit") {
-        post([{ account: "1200", debit: gross }, { account: "1100", credit: gross }], { at: payAt, user: U("gareth"), device: D("gareth"), reason: `Payment received for ${number} (BACS)`, jobId: job.id, invoiceId: String(row.id) });
+        post([{ account: "1200", debit: gross }, { account: "1100", credit: gross }], { at: payAt, user: U(fin), device: D(fin), reason: `Payment received for ${number} (BACS)`, jobId: job.id, invoiceId: String(row.id) });
       }
     }
     t.invoices.push(row);
   });
 
   // No other invoice may sit in the GBP 4,900-5,000 band, so the anomaly is the only one there.
-  const nearLimit = t.invoices.filter((r) => Number(r.net_total) >= 4900 && Number(r.net_total) <= limit);
-  if (nearLimit.length !== 1) throw new Error(`Expected exactly one near-limit invoice, found ${nearLimit.length}. Change the seed.`);
+  if (k.plantedNearLimit) {
+    const nearLimit = t.invoices.filter((r) => Number(r.net_total) >= 4900 && Number(r.net_total) <= limit);
+    if (nearLimit.length !== 1) throw new Error(`Expected exactly one near-limit invoice, found ${nearLimit.length}. Change the seed.`);
+  }
+  return limitInvoiceNumber;
+}
 
-  // Supplier payments: each month's purchases are paid on the 28th of the next month.
+/** Supplier payments: each month's purchases are paid on the 28th of the next month. */
+export function paySuppliers(k: BillingKit) {
+  const { now, U, D, post, purchasesByMonth } = k;
+  const fin = k.financeKey;
   for (const [month, total] of purchasesByMonth) {
     const [y, m] = month.split("-").map(Number) as [number, number];
     const payDay = dayFromIso(`${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, "0")}-28`);
     const at = londonInstant(payDay, 11 * 60);
-    if (at < now) post([{ account: "2100", debit: total }, { account: "1200", credit: total }], { at, user: U("gareth"), device: D("gareth"), reason: `Supplier payment: parts purchased ${month}` });
+    if (at < now) post([{ account: "2100", debit: total }, { account: "1200", credit: total }], { at, user: U(fin), device: D(fin), reason: `Supplier payment: parts purchased ${month}` });
   }
-
-  ctx.facts.approvalLimitAnomalyInvoice = limitInvoiceNumber;
 }

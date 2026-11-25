@@ -28,11 +28,11 @@ const q = async (sql: string, params: unknown[] = []) => (await db.owner.query(s
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 describe("seeded fleet", () => {
-  it("has 500 vans in 11 batches, a third electric, every van with a model, batch and VIN", async () => {
+  it("has 500 vans in 12 batches (one the Irish company's), a third electric, every van with a model, batch and VIN", async () => {
     const [r] = await q(`SELECT count(*)::int n, count(*) FILTER (WHERE m.powertrain = 'electric')::int ev,
                                 count(DISTINCT v.batch_id)::int batches, count(*) FILTER (WHERE v.model_id IS NULL OR v.batch_id IS NULL OR v.vin IS NULL)::int missing
                            FROM vans v LEFT JOIN vehicle_models m ON m.id = v.model_id`);
-    expect(r).toMatchObject({ n: 500, batches: 11, missing: 0 });
+    expect(r).toMatchObject({ n: 500, batches: 12, missing: 0 });
     expect(r.ev / r.n).toBeGreaterThan(0.25);
     expect(r.ev / r.n).toBeLessThan(0.4);
   });

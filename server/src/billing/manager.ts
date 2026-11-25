@@ -15,32 +15,59 @@ export interface Approver {
   name: string;
   role: "client_manager" | "finance";
   device: string;
+  /** The company this person works for: they approve only that company's invoices. */
+  entityId: string | null;
+  entityCode: string | null;
+  currency: string | null;
 }
+
+const SYMBOL: Record<string, string> = { GBP: "£", EUR: "€" };
+export const moneyText = (n: number, currency: string) => `${SYMBOL[currency] ?? ""}${n.toLocaleString("en-GB", { maximumFractionDigits: 0 })}`;
+
+/**
+ * May this person work on this customer's invoices? Client managers: their own customers. Finance: their company's.
+ * A finance identity with no company is a read-only group viewer (auditor, records): it can read every company's
+ * invoices, but approvalCheck and the database still refuse it any approval.
+ */
+function canManage(actor: Approver, row: { client_manager_id: unknown; entity_id: unknown }) {
+  return actor.role === "finance" ? actor.entityId === null || row.entity_id === actor.entityId : row.client_manager_id === actor.id;
+}
+
+const APPROVER_SELECT = `SELECT u.id, u.display_name, u.role, u.entity_id, e.code AS entity_code, e.currency
+  FROM fm.users u LEFT JOIN fm.legal_entities e ON e.id = u.entity_id`;
+const toApprover = (u: Record<string, unknown>, device: string): Approver => ({
+  id: String(u.id), name: String(u.display_name), role: u.role as Approver["role"], device,
+  entityId: (u.entity_id as string | null) ?? null, entityCode: (u.entity_code as string | null) ?? null, currency: (u.currency as string | null) ?? null,
+});
 
 type Db = pg.Pool | pg.PoolClient;
 
 export async function approvers(db: Db): Promise<Approver[]> {
-  const r = await db.query("SELECT id, display_name, role FROM fm.users WHERE role IN ('client_manager','finance') AND is_active ORDER BY role, display_name");
-  return r.rows.map((u) => ({ id: u.id, name: u.display_name, role: u.role, device: "" }));
+  const r = await db.query(`${APPROVER_SELECT} WHERE u.role IN ('client_manager','finance') AND u.is_active ORDER BY e.code DESC, u.role, u.display_name`);
+  return r.rows.map((u) => toApprover(u, ""));
 }
 
 export async function resolveActor(db: Db, userId: string | undefined, device: string): Promise<Approver> {
   const fallback = process.env.DEMO_MANAGER ?? "Hannah Lowther";
   const r = userId && /^[0-9a-f-]{36}$/.test(userId)
-    ? await db.query("SELECT id, display_name, role FROM fm.users WHERE id = $1 AND role IN ('client_manager','finance')", [userId])
-    : await db.query("SELECT id, display_name, role FROM fm.users WHERE display_name = $1", [fallback]);
+    ? await db.query(`${APPROVER_SELECT} WHERE u.id = $1 AND u.role IN ('client_manager','finance')`, [userId])
+    : await db.query(`${APPROVER_SELECT} WHERE u.display_name = $1`, [fallback]);
   const u = r.rows[0];
   if (!u) throw new ManagerError("Unknown approver", 403);
-  return { id: u.id, name: u.display_name, role: u.role, device };
+  return toApprover(u, device);
 }
 
-const SCOPE = "($1::text = 'finance' OR c.client_manager_id = $2::uuid)";
+// Client managers see their own customers; finance sees every customer of their own company.
+const SCOPE = "(($1::text = 'finance' AND c.entity_id = $3::uuid) OR c.client_manager_id = $2::uuid)";
 
 interface InvoiceRow {
   id: string;
   invoice_number: string;
   status: string;
   net_total: string;
+  entity_id: string;
+  entity_limit: string;
+  currency: string;
   customer_id: string;
   client_manager_id: string;
   approved_by: string | null;
@@ -49,23 +76,25 @@ interface InvoiceRow {
   job_refs: string[] | null;
 }
 
-export function approvalCheck(inv: InvoiceRow, actor: Approver, limit: number): { allowed: boolean; reason: string | null; outcome: string | null } {
+export function approvalCheck(inv: InvoiceRow, actor: Approver): { allowed: boolean; reason: string | null; outcome: string | null } {
   const net = Number(inv.net_total);
+  const limit = Number(inv.entity_limit);
   const isScheduler = (inv.schedulers ?? []).includes(actor.id);
-  const inScope = actor.role === "finance" || inv.client_manager_id === actor.id;
-  if (!inScope) return { allowed: false, reason: "This customer is managed by another client manager.", outcome: null };
+  if (actor.entityId !== inv.entity_id) return { allowed: false, reason: "This invoice belongs to another company in the group.", outcome: null };
+  if (!canManage(actor, inv)) return { allowed: false, reason: "This customer is managed by another client manager.", outcome: null };
   if (inv.status === "approved" || inv.status === "sent") return { allowed: false, reason: `Already ${inv.status}.`, outcome: null };
   if (isScheduler) return { allowed: false, reason: `You scheduled ${(inv.job_refs ?? []).join(", ")}, so someone else must approve this invoice.`, outcome: null };
   if (inv.status === "pending_second_approval") {
     if (inv.approved_by === actor.id) return { allowed: false, reason: "You gave the first approval. A different person must give the second.", outcome: null };
     return { allowed: true, reason: null, outcome: "Second approval: the invoice is approved and posted to the ledger." };
   }
-  if (net > limit) return { allowed: true, reason: null, outcome: `Over the £${limit.toLocaleString("en-GB")} limit: your approval is the first of two.` };
+  if (net > limit) return { allowed: true, reason: null, outcome: `Over the ${moneyText(limit, inv.currency)} limit: your approval is the first of two.` };
   return { allowed: true, reason: null, outcome: "Approves the invoice and posts it to the ledger." };
 }
 
 const INVOICE_SELECT = `
   SELECT i.*, c.organisation_name AS customer, c.client_manager_id, s.name AS site_name, s.id AS site_id,
+         le.code AS entity_code, le.name AS entity_name, le.approval_limit AS entity_limit, le.vat_note,
          ct.reference AS contract_ref, ct.hourly_rate, ct.callout_fee, ct.parts_markup_pct, ct.payment_terms_days,
          ua.display_name AS approved_by_name, us.display_name AS second_approved_by_name,
          (SELECT array_agg(DISTINCT j.scheduled_by) FROM fm.invoice_lines l JOIN fm.jobs j ON j.id = l.job_id WHERE l.invoice_id = i.id) AS schedulers,
@@ -73,19 +102,19 @@ const INVOICE_SELECT = `
          (SELECT array_agg(DISTINCT j.reference) FROM fm.invoice_lines l JOIN fm.jobs j ON j.id = l.job_id WHERE l.invoice_id = i.id) AS job_refs,
          (SELECT array_agg(DISTINCT j.title) FROM fm.invoice_lines l JOIN fm.jobs j ON j.id = l.job_id WHERE l.invoice_id = i.id) AS job_titles
     FROM fm.invoices i JOIN fm.customers c ON c.id = i.customer_id JOIN fm.sites s ON s.id = i.site_id
-    JOIN fm.contracts ct ON ct.id = i.contract_id
+    JOIN fm.contracts ct ON ct.id = i.contract_id JOIN fm.legal_entities le ON le.id = i.entity_id
     LEFT JOIN fm.users ua ON ua.id = i.approved_by LEFT JOIN fm.users us ON us.id = i.second_approved_by`;
 
-async function limitOf(db: Db): Promise<number> {
-  return Number((await db.query("SELECT fm.approval_limit() AS l")).rows[0].l);
+async function limitOf(db: Db, entityId: string | null): Promise<number> {
+  return Number((await db.query("SELECT coalesce(fm.approval_limit_for($1), fm.approval_limit()) AS l", [entityId])).rows[0].l);
 }
 
 export async function dashboard(db: Db, actor: Approver) {
-  const p = [actor.role, actor.id];
-  const limit = await limitOf(db);
+  const p = [actor.role, actor.id, actor.entityId];
+  const limit = await limitOf(db, actor.entityId);
   const [customers, invoices, overdue, jobs, events] = await Promise.all([
     db.query(
-      `SELECT c.id, c.organisation_name AS name, c.sector,
+      `SELECT c.id, c.organisation_name AS name, c.sector, (SELECT currency FROM fm.legal_entities e WHERE e.id = c.entity_id) AS currency,
               (SELECT count(*)::int FROM fm.sites s WHERE s.customer_id = c.id) AS sites,
               (SELECT count(*)::int FROM fm.jobs j JOIN fm.sites s ON s.id = j.site_id WHERE s.customer_id = c.id AND j.status NOT IN ('completed','cancelled')) AS open_jobs,
               (SELECT coalesce(sum(outstanding), 0) FROM fm.invoice_balances b WHERE b.customer_id = c.id) AS outstanding,
@@ -93,7 +122,7 @@ export async function dashboard(db: Db, actor: Approver) {
          FROM fm.customers c WHERE ${SCOPE} ORDER BY c.organisation_name`, p),
     db.query(`${INVOICE_SELECT} WHERE i.status IN ('draft','pending_second_approval') AND ${SCOPE} ORDER BY i.created_at DESC`, p),
     db.query(
-      `SELECT b.invoice_id AS id, b.invoice_number, c.organisation_name AS customer, s.name AS site_name, b.due_date, b.outstanding,
+      `SELECT b.invoice_id AS id, b.invoice_number, c.organisation_name AS customer, s.name AS site_name, b.due_date, b.outstanding, i.currency,
               (current_date - b.due_date) AS days_overdue
          FROM fm.invoice_balances b JOIN fm.customers c ON c.id = b.customer_id JOIN fm.invoices i ON i.id = b.invoice_id JOIN fm.sites s ON s.id = i.site_id
         WHERE b.is_overdue AND ${SCOPE} ORDER BY b.due_date`, p),
@@ -118,30 +147,31 @@ export async function dashboard(db: Db, actor: Approver) {
     ? (await db.query("SELECT job_id, event_type, payload FROM fm.job_events WHERE job_id = ANY($1::uuid[])", [jobIds])).rows
     : [];
   const shapeInvoice = (i: InvoiceRow & Record<string, unknown>) => {
-    const check = approvalCheck(i, actor, limit);
+    const check = approvalCheck(i, actor);
     return {
-      id: i.id, number: i.invoice_number, status: i.status, net: Number(i.net_total), gross: Number(i.gross_total),
+      id: i.id, number: i.invoice_number, status: i.status, net: Number(i.net_total), gross: Number(i.gross_total), currency: i.currency,
       customer: i.customer, site: i.site_name, jobRefs: i.job_refs ?? [], jobTitles: i.job_titles ?? [], createdAt: i.created_at,
-      approvedBy: i.approved_by_name, canApprove: check.allowed, blockedReason: check.reason, overLimit: Number(i.net_total) > limit,
+      approvedBy: i.approved_by_name, canApprove: check.allowed, blockedReason: check.reason, overLimit: Number(i.net_total) > Number(i.entity_limit),
     };
   };
   const rows = invoices.rows as (InvoiceRow & Record<string, unknown>)[];
   const readyToBill = rows.filter((i) => i.status === "draft").map(shapeInvoice);
   const awaiting = rows
     .filter((i) => {
-      if (i.status === "pending_second_approval") return approvalCheck(i, actor, limit).allowed;
+      if (i.status === "pending_second_approval") return approvalCheck(i, actor).allowed;
       // Finance also picks up drafts the client manager is barred from approving (they scheduled the work).
       return actor.role === "finance" && (i.schedulers ?? []).includes(i.client_manager_id);
     })
     .map(shapeInvoice);
 
   return {
-    me: { id: actor.id, name: actor.name, role: actor.role },
+    me: { id: actor.id, name: actor.name, role: actor.role, entityCode: actor.entityCode, currency: actor.currency },
     limit,
-    customers: customers.rows.map((c) => ({ id: c.id, name: c.name, sector: c.sector, sites: c.sites, openJobs: c.open_jobs, outstanding: Number(c.outstanding), overdue: c.overdue })),
+    currency: actor.currency ?? "GBP",
+    customers: customers.rows.map((c) => ({ id: c.id, name: c.name, sector: c.sector, sites: c.sites, openJobs: c.open_jobs, outstanding: Number(c.outstanding), overdue: c.overdue, currency: c.currency })),
     readyToBill,
     awaitingMyApproval: awaiting,
-    overdue: overdue.rows.map((o) => ({ id: o.id, number: o.invoice_number, customer: o.customer, site: o.site_name, dueDate: o.due_date, daysOverdue: o.days_overdue, outstanding: Number(o.outstanding) })),
+    overdue: overdue.rows.map((o) => ({ id: o.id, number: o.invoice_number, customer: o.customer, site: o.site_name, dueDate: o.due_date, daysOverdue: o.days_overdue, outstanding: Number(o.outstanding), currency: o.currency })),
     activity: jobs.rows.map((j) => {
       const pr = progress(jobEvents.filter((e) => e.job_id === j.id));
       return {
@@ -157,8 +187,8 @@ export async function dashboard(db: Db, actor: Approver) {
 export async function invoiceDetail(db: Db, invoiceId: string, actor: Approver) {
   const inv = (await db.query(`${INVOICE_SELECT} WHERE i.id = $1`, [invoiceId])).rows[0];
   if (!inv) throw new ManagerError("Invoice not found", 404);
-  if (actor.role !== "finance" && inv.client_manager_id !== actor.id) throw new ManagerError("This customer is managed by another client manager", 403);
-  const limit = await limitOf(db);
+  if (!canManage(actor, inv)) throw new ManagerError("This customer is managed by another client manager", 403);
+  const limit = Number(inv.entity_limit);
   const [lines, adjustments, ledger, related] = await Promise.all([
     db.query("SELECT * FROM fm.invoice_lines WHERE invoice_id = $1 ORDER BY line_no", [invoiceId]),
     db.query(
@@ -206,19 +236,20 @@ export async function invoiceDetail(db: Db, invoiceId: string, actor: Approver) 
     return { eventIds: [l.job_event_id].filter(Boolean), movementId: null };
   };
 
-  const check = approvalCheck(inv, actor, limit);
+  const check = approvalCheck(inv, actor);
   return {
     me: { id: actor.id, name: actor.name, role: actor.role },
     limit,
     invoice: {
       id: inv.id, number: inv.invoice_number, status: inv.status, billingMode: inv.billing_mode, customer: inv.customer, site: inv.site_name, siteId: inv.site_id,
+      currency: inv.currency, entity: { code: inv.entity_code, name: inv.entity_name, vatNote: inv.vat_note },
       contract: { reference: inv.contract_ref, hourlyRate: Number(inv.hourly_rate), callout: Number(inv.callout_fee), markupPct: Number(inv.parts_markup_pct), termsDays: inv.payment_terms_days },
       net: Number(inv.net_total), vat: Number(inv.vat_total), gross: Number(inv.gross_total), vatRate: Number(inv.vat_rate),
       issueDate: inv.issue_date, dueDate: inv.due_date, createdAt: inv.created_at, sentAt: inv.sent_at,
       approvedBy: inv.approved_by_name, approvedAt: inv.approved_at, secondApprovedBy: inv.second_approved_by_name, secondApprovedAt: inv.second_approved_at,
       schedulers: inv.scheduler_names ?? [], parentId: inv.parent_invoice_id,
     },
-    approval: { ...check, overLimit: Number(inv.net_total) > limit, canEdit: inv.status === "draft" && (actor.role === "finance" || inv.client_manager_id === actor.id), canSend: inv.status === "approved", canWithdraw: inv.status === "approved" || inv.status === "pending_second_approval" },
+    approval: { ...check, overLimit: Number(inv.net_total) > limit, canEdit: inv.status === "draft" && canManage(actor, inv), canSend: inv.status === "approved", canWithdraw: inv.status === "approved" || inv.status === "pending_second_approval" },
     lines: lines.rows.map((l) => ({
       id: l.id, lineNo: l.line_no, jobId: l.job_id, type: l.line_type, description: l.description,
       quantity: Number(l.quantity), unitPrice: Number(l.unit_price), total: Number(l.line_total), evidence: evidenceFor(l),
@@ -278,7 +309,7 @@ export async function adjustLine(pool: pg.Pool, actor: Approver, invoiceId: stri
   const reason = requireReason(body.reason);
   return inTx(pool, actor, async (c) => {
     const inv = await lockInvoice(c, invoiceId);
-    if (actor.role !== "finance" && inv.client_manager_id !== actor.id) throw new ManagerError("This customer is managed by another client manager", 403);
+    if (!canManage(actor, inv)) throw new ManagerError("This customer is managed by another client manager", 403);
     if (inv.status !== "draft") throw new ManagerError("Only draft invoices can be adjusted. Withdraw the approval first.");
     const line = (await c.query("SELECT * FROM fm.invoice_lines WHERE id = $1 AND invoice_id = $2", [lineId, invoiceId])).rows[0];
     if (!line) throw new ManagerError("Line not found", 404);
@@ -319,7 +350,7 @@ async function postApproval(c: pg.PoolClient, inv: Record<string, unknown>, acto
 export async function approve(pool: pg.Pool, actor: Approver, invoiceId: string, body: { deferLineIds?: string[]; deferReason?: string }) {
   return inTx(pool, actor, async (c) => {
     let inv = await lockInvoice(c, invoiceId);
-    const limit = Number((await c.query("SELECT fm.approval_limit() AS l")).rows[0].l);
+    const limit = Number(inv.entity_limit);
     let followOn: string | null = null;
 
     const defer = Array.isArray(body.deferLineIds) ? body.deferLineIds.filter((x) => typeof x === "string") : [];
@@ -329,10 +360,10 @@ export async function approve(pool: pg.Pool, actor: Approver, invoiceId: string,
       const all = (await c.query("SELECT id FROM fm.invoice_lines WHERE invoice_id = $1", [invoiceId])).rows.map((r) => r.id as string);
       if (!defer.every((d) => all.includes(d))) throw new ManagerError("Unknown line", 422);
       if (defer.length >= all.length) throw new ManagerError("Bill at least one line now", 422);
-      const check = approvalCheck(inv, actor, limit);
+      const check = approvalCheck(inv, actor);
       if (!check.allowed) throw new ManagerError(check.reason ?? "Not allowed");
       const newId = randomUUID();
-      const number = await nextInvoiceNumber(c);
+      const number = await nextInvoiceNumber(c, inv.entity_id);
       await c.query(
         `INSERT INTO fm.invoices (id, invoice_number, customer_id, site_id, contract_id, status, net_total, vat_rate, vat_total, gross_total, created_at, created_by, parent_invoice_id, updated_device)
          SELECT $2, $3, customer_id, site_id, contract_id, 'draft', 0, vat_rate, 0, 0, now(), $4, id, $5 FROM fm.invoices WHERE id = $1`,
@@ -349,7 +380,7 @@ export async function approve(pool: pg.Pool, actor: Approver, invoiceId: string,
       inv = await lockInvoice(c, invoiceId);
     }
 
-    const check = approvalCheck(inv, actor, limit);
+    const check = approvalCheck(inv, actor);
     if (!check.allowed) throw new ManagerError(check.reason ?? "Not allowed");
     const terms = Number(inv.payment_terms_days);
     if (inv.status === "draft" && Number(inv.net_total) > limit) {
@@ -376,7 +407,7 @@ export async function approve(pool: pg.Pool, actor: Approver, invoiceId: string,
 export async function send(pool: pg.Pool, actor: Approver, invoiceId: string) {
   return inTx(pool, actor, async (c) => {
     const inv = await lockInvoice(c, invoiceId);
-    if (actor.role !== "finance" && inv.client_manager_id !== actor.id) throw new ManagerError("This customer is managed by another client manager", 403);
+    if (!canManage(actor, inv)) throw new ManagerError("This customer is managed by another client manager", 403);
     if (inv.status !== "approved") throw new ManagerError("Only approved invoices can be sent");
     await c.query("UPDATE fm.invoices SET status = 'sent', sent_at = now() WHERE id = $1", [invoiceId]);
     await log(c, { invoiceId, action: "sent", field: "status", oldValue: "approved", newValue: "sent" }, actor);
@@ -389,7 +420,7 @@ export async function withdraw(pool: pg.Pool, actor: Approver, invoiceId: string
   const reason = requireReason(body.reason);
   return inTx(pool, actor, async (c) => {
     const inv = await lockInvoice(c, invoiceId);
-    if (actor.role !== "finance" && inv.client_manager_id !== actor.id) throw new ManagerError("This customer is managed by another client manager", 403);
+    if (!canManage(actor, inv)) throw new ManagerError("This customer is managed by another client manager", 403);
     if (inv.status !== "approved" && inv.status !== "pending_second_approval") throw new ManagerError(inv.status === "sent" ? "Sent invoices need a credit note, not a withdrawal" : "Nothing to withdraw");
     const balances = (await c.query(
       `SELECT account_code, sum(debit) - sum(credit) AS bal FROM fm.ledger_entries
@@ -415,11 +446,11 @@ export async function withdraw(pool: pg.Pool, actor: Approver, invoiceId: string
 
 export async function siteRecord(db: Db, siteId: string, actor: Approver) {
   const site = (await db.query(
-    `SELECT s.id, s.name, s.site_type, s.uprn, s.latitude, s.longitude, c.organisation_name AS customer, c.client_manager_id,
+    `SELECT s.id, s.name, s.site_type, s.uprn, s.latitude, s.longitude, c.organisation_name AS customer, c.client_manager_id, c.entity_id,
             l.building_name, l.street, l.locality, l.town, l.county, l.postcode
        FROM fm.sites s JOIN fm.customers c ON c.id = s.customer_id JOIN fm.site_address_lookup l ON l.uprn = s.uprn WHERE s.id = $1`, [siteId])).rows[0];
   if (!site) throw new ManagerError("Site not found", 404);
-  if (actor.role !== "finance" && site.client_manager_id !== actor.id) throw new ManagerError("This site belongs to another client manager's customer", 403);
+  if (!canManage(actor, site)) throw new ManagerError("This site belongs to another client manager's customer", 403);
   const [documents, assets, jobs, aps] = await Promise.all([
     db.query(
       `SELECT d.id, d.reference, d.title, d.doc_type, d.version, d.sha256, d.size_bytes, d.created_at, j.reference AS job_reference, a.tag AS asset_tag

@@ -50,26 +50,27 @@ ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
   },
   {
     type: "fraud_approval_limit",
-    name: "Invoice within 5% below the single-approver limit",
+    name: "Invoice within 5% below its company's single-approver limit",
     sql: `${ALERT_INSERT}
 SELECT 'fraud_approval_limit', 'medium', 'open', 'Invoice just under the approval limit',
-       format('%s for %s approved by %s at %s, %s under the %s single-approver limit', i.invoice_number, c.organisation_name, u.display_name,
-              to_char(i.net_total, 'FM£999,990.00'), to_char(fm.approval_limit() - i.net_total, 'FM£999,990.00'), to_char(fm.approval_limit(), 'FM£999,990')),
+       format('%s for %s approved by %s at %s%s, %s%s under the %s%s single-approver limit', i.invoice_number, c.organisation_name, u.display_name,
+              sym, to_char(i.net_total, 'FM999,990.00'), sym, to_char(lim - i.net_total, 'FM999,990.00'), sym, to_char(lim, 'FM999,990')),
        jsonb_build_object(
-         'rule', 'Net total within 5% below the single-approver limit, approved by one person. Invoices are sometimes sized to avoid a second approval.',
-         'invoice_number', i.invoice_number, 'customer', c.organisation_name, 'net_total', i.net_total, 'limit', fm.approval_limit(),
-         'gap', fm.approval_limit() - i.net_total, 'band_from', round(fm.approval_limit() * 0.95, 2),
+         'rule', 'Net total within 5% below the company''s single-approver limit, approved by one person. Invoices are sometimes sized to avoid a second approval.',
+         'invoice_number', i.invoice_number, 'customer', c.organisation_name, 'net_total', i.net_total, 'currency', i.currency, 'limit', lim,
+         'gap', lim - i.net_total, 'band_from', round(lim * 0.95, 2),
          'approved_by', u.display_name, 'approved_at', i.approved_at,
          'lines', (SELECT jsonb_agg(jsonb_build_object('line', l.description, 'type', l.line_type, 'quantity', l.quantity, 'unit_price', l.unit_price, 'total', l.line_total,
                      'recorded_unit_cost', m.unit_cost, 'catalogue_unit_cost', p.unit_cost,
-                     'over_catalogue_pct', CASE WHEN p.unit_cost > 0 AND m.unit_cost IS NOT NULL THEN round(100 * (m.unit_cost - p.unit_cost) / p.unit_cost, 1) END) ORDER BY l.line_no)
+                     'over_catalogue_pct', CASE WHEN i.currency = 'GBP' AND p.unit_cost > 0 AND m.unit_cost IS NOT NULL THEN round(100 * (m.unit_cost - p.unit_cost) / p.unit_cost, 1) END) ORDER BY l.line_no)
                      FROM fm.invoice_lines l LEFT JOIN fm.stock_movements m ON m.id = l.stock_movement_id LEFT JOIN fm.parts p ON p.id = m.part_id WHERE l.invoice_id = i.id),
          'job_references', (SELECT jsonb_agg(DISTINCT j.reference) FROM fm.invoice_lines l JOIN fm.jobs j ON j.id = l.job_id WHERE l.invoice_id = i.id)),
        (SELECT l.job_id FROM fm.invoice_lines l WHERE l.invoice_id = i.id ORDER BY l.line_no LIMIT 1), i.id, NULL, NULL, i.customer_id,
        'approval_limit:' || i.id, now()
   FROM fm.invoices i JOIN fm.customers c ON c.id = i.customer_id JOIN fm.users u ON u.id = i.approved_by
+  CROSS JOIN LATERAL (SELECT fm.approval_limit_for(i.entity_id) AS lim, CASE i.currency WHEN 'EUR' THEN '€' ELSE '£' END AS sym) x
  WHERE i.status IN ('approved','sent') AND i.second_approved_by IS NULL
-   AND i.net_total >= fm.approval_limit() * 0.95 AND i.net_total <= fm.approval_limit()
+   AND i.net_total >= lim * 0.95 AND i.net_total <= lim
    AND i.updated_at > $1::timestamptz
 ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
   },

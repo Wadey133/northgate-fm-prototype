@@ -84,8 +84,11 @@ async function main() {
   const sent = await q("SELECT invoice_number FROM invoices WHERE status = 'sent' ORDER BY invoice_number DESC LIMIT 1");
   const riverside = await q("SELECT id FROM sites WHERE name = 'Riverside Medical Centre'");
   const offRoadVan = await q("SELECT id FROM vans WHERE status = 'off_road' ORDER BY registration LIMIT 1");
+  const irishInvoice = await q("SELECT invoice_number FROM invoices WHERE currency = 'EUR' AND status = 'sent' ORDER BY invoice_number DESC LIMIT 1");
+  const niamh = await q("SELECT id FROM users WHERE display_name = 'Niamh Cassidy'");
 
-  const screens: { name: string; url: string; ready?: string }[] = [
+  // storage: set in the browser before the screen loads (the company switcher and "Acting as" live there).
+  const screens: { name: string; url: string; ready?: string; storage?: Record<string, string> }[] = [
     { name: "engineer-today", url: "/engineer" },
     // The job screen has no heading or landmark once loaded, so wait for the screen itself (not its brief skeleton).
     { name: "engineer-job-prepare", url: `/engineer/jobs/${today[1]!.id}`, ready: "[data-testid=job-flow]" },
@@ -105,6 +108,12 @@ async function main() {
     { name: "fleet", url: "/fleet", ready: "[data-testid=needs-action]" },
     { name: "fleet-van", url: `/fleet/vans/${offRoadVan.id}`, ready: "[data-testid=van-page]" },
     { name: "engineer-my-van", url: "/engineer/van", ready: "[data-testid=my-van]" },
+    // Slice 8: the Irish company. Last, because they change the stored company and acting user.
+    { name: "record-invoice-ie", url: `/records/invoices/${irishInvoice.invoice_number}` },
+    { name: "evidence-pack-ie", url: `/auditor/packs/${irishInvoice.invoice_number}`, ready: "[data-testid=pack-checks]" },
+    { name: "board-group", url: "/board", ready: "[data-testid=headline]", storage: { "ngfm.entity": "group" } },
+    { name: "auditor-ie", url: "/auditor", ready: "[data-testid=trial-balance]", storage: { "ngfm.entity": "NGFM-IE" } },
+    { name: "manager-home-ie", url: "/manager", ready: "[data-testid=ready-to-bill]", storage: { "ngfm.entity": "NGFM-IE", "ngfm.actingUser": niamh.id } },
   ];
 
   const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true, args: ["--no-first-run"] });
@@ -117,7 +126,10 @@ async function main() {
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }]);
       for (const vp of VIEWPORTS) {
         await page.setViewport({ width: vp.width, height: vp.height, isMobile: vp.touch && vp.width < 600, hasTouch: vp.touch, deviceScaleFactor: 1 });
+        await page.goto(`${ORIGIN}/data`, { waitUntil: "domcontentloaded" });
+        await page.evaluate(() => { localStorage.removeItem("ngfm.entity"); localStorage.removeItem("ngfm.actingUser"); });
         for (const s of screens) {
+          if (s.storage) await page.evaluate((kv) => { for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, v); }, s.storage);
           process.stdout.write(`    ${s.name}…`);
           const tGo = Date.now();
           await page.goto(`${ORIGIN}${s.url}`, { waitUntil: "domcontentloaded" });

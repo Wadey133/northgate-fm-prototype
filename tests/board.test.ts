@@ -171,10 +171,21 @@ describe("asking a question", () => {
 describe("headline figures", () => {
   it("match the ledger and the events, and move when a job is completed", async () => {
     const app = appWith(null);
-    const h1 = (await app.inject({ method: "GET", url: "/api/board/headlines" })).json();
-    const rev = (await db.owner.query(`SELECT coalesce(sum(credit - debit), 0)::numeric(12,2)::text r FROM ledger_entries
-      WHERE account_code IN ('4000','4010') AND date_trunc('month', posted_at AT TIME ZONE 'Europe/London') = date_trunc('month', now() AT TIME ZONE 'Europe/London')`)).rows[0].r;
+    // The UK company's headline in pounds matches its own ledger.
+    const h1 = (await app.inject({ method: "GET", url: "/api/board/headlines?entity=NGFM-UK" })).json();
+    const rev = (await db.owner.query(`SELECT coalesce(sum(credit - debit), 0)::numeric(12,2)::text r FROM ledger_entries l JOIN legal_entities e ON e.id = l.entity_id
+      WHERE e.code = 'NGFM-UK' AND account_code IN ('4000','4010') AND date_trunc('month', posted_at AT TIME ZONE 'Europe/London') = date_trunc('month', now() AT TIME ZONE 'Europe/London')`)).rows[0].r;
+    expect(h1.currency).toBe("GBP");
     expect(h1.revenueThisMonth).toBeCloseTo(Number(rev), 2);
+    // The Irish company's in euro, and the group's in pounds: the UK figure plus the Irish one at each day's rate.
+    const ie = (await app.inject({ method: "GET", url: "/api/board/headlines?entity=NGFM-IE" })).json();
+    expect(ie.currency).toBe("EUR");
+    const group = (await app.inject({ method: "GET", url: "/api/board/headlines" })).json();
+    const ieGbp = (await db.owner.query(`SELECT coalesce(sum(fm.to_gbp(credit - debit, 'EUR', (posted_at AT TIME ZONE 'Europe/London')::date)), 0)::numeric(12,2)::text r
+      FROM ledger_entries l JOIN legal_entities e ON e.id = l.entity_id
+      WHERE e.code = 'NGFM-IE' AND account_code IN ('4000','4010') AND date_trunc('month', posted_at AT TIME ZONE 'Europe/London') = date_trunc('month', now() AT TIME ZONE 'Europe/London')`)).rows[0].r;
+    expect(group.currency).toBe("GBP");
+    expect(group.revenueThisMonth).toBeCloseTo(Number(rev) + Number(ieGbp), 2);
     expect(h1.jobsCompletedToday).toBe(0);
     expect(h1.firstTimeFixRate).toBeGreaterThan(0);
     const jobs = (await app.inject({ method: "GET", url: "/api/engineer/today" })).json().jobs;

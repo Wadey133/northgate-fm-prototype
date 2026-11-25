@@ -192,6 +192,21 @@ The Fleet module (slice F1 of [the fleet plan](docs/fleet-module-plan.pdf)) cove
 
 To try it: switch to **Fleet** in the header, or on the phone tap **Pair with van**, then report a defect and watch it appear under "Needs action now" on the laptop.
 
+## Companies and currencies (slice 8)
+
+The group has two companies, each with its own books in its own currency:
+
+| Company | Code | Currency | VAT on repair and maintenance | Single-approver limit | Invoice numbers |
+|---|---|---|---|---|---|
+| Northgate FM Ltd (UK, Leeds) | `NGFM-UK` | GBP | 20% | £5,000 | INV-100001 onwards |
+| Northgate FM Ireland Ltd (Dublin) | `NGFM-IE` | EUR | 13.5% (Irish reduced rate) | €5,750 | INV-500001 onwards |
+
+- **Ireland's data:** two made-up Irish customers (Glenvarra Health Partnership DAC and Corrán Logistics Ireland Ltd), four sites around Dublin with Eircodes, three engineers, and Irish staff: Niamh Cassidy (client manager), Declan Moran (finance) and Ciara Dunne (helpdesk). A year of history is built by the same job and invoice generators as the UK, with euro prices and the Irish VAT rate. One Irish invoice over €5,750 is waiting for Niamh's second approval after Declan's first.
+- **Company switcher:** the header (or the top of the page on smaller screens) switches between **UK · £ GBP**, **IE · € EUR** and **Group · £ + €**. The Board, the Auditor and the client manager screens follow it. "Acting as" follows too: choosing Ireland switches to Niamh.
+- **Group figures** are in pounds, converting each euro posting at that day's EUR to GBP rate (`fx_rates`). Each company's own books balance in its own currency; the group trial balance balances too, because each posting group is converted at one rate.
+- **Rules in the database:** an invoice is in its contract's company and currency; a ledger posting takes its company from its invoice or job, and one posting group can't mix companies; approvers must work for the invoice's company; each company's own approval limit applies.
+- **History fingerprints:** ledger rows gained the company column. Rows written before migration 012 are verified without it (`hash_version` NULL) and rows from then on with it (`hash_version` 2), so existing history stays verifiable without being rewritten.
+
 ## Brand
 
 The mark is a single-arch stone bridge on a Bridge Navy tile, after Skerne Bridge in Darlington (1825). It is drawn once, in `web/src/brand/mark.ts`, and that one drawing is used by the app header, the app icons and splash screens (`npm run icons`) and the PDF certificates. Small sizes (under 40 px) use a simplified version.
@@ -245,11 +260,12 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `007_board_views.sql` | The `board` schema of approved, commented reporting views; the `northgate_board` role (SELECT on `board.*` only); and the append-only `board_questions` log |
 | `005_engineer_journey.sql` | `job_attachments` (photos and signatures, append-only, SHA-256 checked by constraint), `library_documents` (Library procedures), and the `part_collected` event type |
 | `010_module_switches.sql` | `module_switches`: which product modules are on (no row means on), with who, when and which device changed each one. The app role can insert and update it |
+| `012_entities_currency.sql` | Slice 8: `legal_entities` (UK and Ireland: currency, VAT rate, approval limit) and `fx_rates`; `entity_id` on customers, contracts, invoices, ledger entries, users and fleet batches, and `currency` on contracts and invoices; triggers that fill and check the company; one company per ledger posting group; per-company approval rules; Eircodes, Irish company numbers, Irish van registrations and RGII; versioned ledger fingerprints (`hash_version`); board views with company, currency and pounds conversions |
 | `011_fleet_record.sql` | Fleet slice F1: `vehicle_models`, `fleet_batches` (purchase or lease, with the lease's shared mileage allowance), new `vans` columns (model, batch, VIN, first registered, status), `van_assignments` (driver history and private-use allowance), `van_due_dates` (MOT, tax, insurance, service), the append-only, hash-chained `van_events`, write-once `van_attachments` (defect photos), and the `fleet_manager` role |
 
 ### Integrity rules enforced by the database
 
-- **Append-only.** `job_events`, `ledger_entries`, `stock_movements` and `van_events` reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
+- **Append-only.** `job_events`, `ledger_entries`, `stock_movements` and `van_events` reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. Ledger rows carry `hash_version`: `fm.hash_input()` says which columns each row's fingerprint covers. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
 - **Hash chain.** On insert, the database assigns `seq` and `prev_hash`, and sets `hash` to the SHA-256 of the row's canonical JSON. Hashes are never taken from the app. A locked chain-head row serialises inserts, so chain order is the commit order. `SELECT * FROM fm.verify_chain('job_events')` recomputes the chain from the first row and reports the first altered, missing or truncated row.
 - **Double entry.** Rows in `ledger_entries` that share an `entry_group` must balance. This is checked at commit by a deferred constraint trigger.
 - **Evidence.** Every `invoice_lines` row must cite a `job_event` (time or call-out) or a `stock_movement` (parts).

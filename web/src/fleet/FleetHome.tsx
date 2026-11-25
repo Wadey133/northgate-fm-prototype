@@ -7,7 +7,7 @@ import { getJson } from "../api";
 import { useLive } from "../live";
 import { ErrorNote, PageSkeleton, Pill, Tick } from "../ui/kit";
 import { LiveDot } from "../manager/ActingAs";
-import { ago, gbp0 } from "../manager/format";
+import { ago, money0 } from "../manager/format";
 import { big, dayLabel, miles, plateClass, VAN_EVENT_LABEL, whenDue, type Batch, type DueItem, type FleetHomeData } from "./types";
 
 function Panel({ title, count, tone = "teal", aside, children, testId }: { title: string; count?: number; tone?: "teal" | "amber" | "rose"; aside?: ReactNode; children: ReactNode; testId: string }) {
@@ -92,7 +92,7 @@ function BatchRow({ b }: { b: Batch }) {
         <span className="font-mono text-sm font-semibold">{b.code}</span>
         <span className="text-xs text-mist-400">{b.vans} vans · {lease ? b.lessor : "owned"}</span>
         <span className="ml-auto">
-          {b.status === "over" ? <Pill tone="rose">Over by {gbp0(b.forecastExcessCost)}</Pill>
+          {b.status === "over" ? <Pill tone="rose">Over by {money0(b.forecastExcessCost)}</Pill>
             : b.status === "close" ? <Pill tone="amber">Close to allowance</Pill>
               : b.status === "under" ? <Pill tone="teal">Within allowance</Pill> : <Pill>No allowance</Pill>}
         </span>
@@ -186,7 +186,7 @@ export function FleetHome() {
         <Stat label="Off the road" value={d.totals.offRoad} sub="At a garage or awaiting parts" tone={d.totals.offRoad ? "rose" : undefined} />
         <Stat label="Electric" value={d.totals.electric} sub={`${Math.round((100 * d.totals.electric) / Math.max(1, d.totals.vans))}% of the fleet · ${d.totals.models} models in all`} tone="teal" />
         <Stat label="Open defects" value={d.defects.length} sub={`${safety.length} affect safety`} tone={safety.length ? "amber" : undefined} />
-        <Stat label="Lease excess forecast" value={gbp0(excess)} sub="If mileage carries on as now" tone={excess ? "rose" : undefined} />
+        <Stat label="Lease excess forecast" value={money0(excess)} sub="If mileage carries on as now" tone={excess ? "rose" : undefined} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
@@ -239,7 +239,7 @@ export function FleetHome() {
                     <Link to={`/fleet/vans/${s.high.id}`} className="inline-flex min-h-11 min-w-11 items-center" aria-label={`Van ${s.high.registration}`}><span className={plateClass()}>{s.high.registration}</span></Link>
                     and
                     <Link to={`/fleet/vans/${s.low.id}`} className="inline-flex min-h-11 min-w-11 items-center" aria-label={`Van ${s.low.registration}`}><span className={plateClass()}>{s.low.registration}</span></Link>
-                    <span className="ml-auto font-semibold text-teal-400">save about {gbp0(s.saving)}</span>
+                    <span className="ml-auto font-semibold text-teal-400">save about {money0(s.saving)}</span>
                   </div>
                   <p className="mt-1.5 text-xs text-mist-400">
                     {s.high.driver} drives {big(s.high.annualMiles)} miles a year in {s.high.batch}, which is over its allowance; {s.low.driver} drives {big(s.low.annualMiles)} in {s.low.batch}. {s.high.depot}.

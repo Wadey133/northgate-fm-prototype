@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
 import { ErrorNote, Pill, Tick } from "../ui/kit";
-import { ago, dateTime, gbp } from "../manager/format";
+import { ago, dateTime, money } from "../manager/format";
 import { useModuleOn } from "../modules";
 
 type Ev = Record<string, unknown>;
@@ -76,7 +76,7 @@ function TimeClaimEvidence({ e }: { e: Ev }) {
           ])}
           {invoiced.map((i, n) => [
             <dt key={`ik${n}`} className="text-mist-400">Billed</dt>,
-            <dd key={`iv${n}`}><Link to={`/records/invoices/${i.invoice_number}`} className="font-mono text-teal-400">{i.invoice_number}</Link> · {i.line} · {gbp(num(i.amount))}</dd>,
+            <dd key={`iv${n}`}><Link to={`/records/invoices/${i.invoice_number}`} className="font-mono text-teal-400">{i.invoice_number}</Link> · {i.line} · {money(num(i.amount))}</dd>,
           ])}
         </dl>
       </div>
@@ -86,19 +86,20 @@ function TimeClaimEvidence({ e }: { e: Ev }) {
 
 function ApprovalLimitEvidence({ e }: { e: Ev }) {
   const limit = num(e.limit), net = num(e.net_total), from = num(e.band_from);
+  const ccy = typeof e.currency === "string" ? e.currency : "GBP";
   const pct = (v: number) => `${Math.max(0, Math.min(100, ((v - limit * 0.8) / (limit * 0.25)) * 100))}%`;
   const lines = (e.lines as { line: string; type: string; total: string; recorded_unit_cost: string | null; catalogue_unit_cost: string | null; over_catalogue_pct: string | null }[] | null) ?? [];
   return (
     <div className="space-y-4 text-sm">
       <p className="text-mist-300">{String(e.rule)}</p>
       <div>
-        <div className="relative h-8 rounded-lg bg-ink-850" aria-label={`Net ${gbp(net)} against the ${gbp(limit)} limit`}>
+        <div className="relative h-8 rounded-lg bg-ink-850" aria-label={`Net ${money(net, ccy)} against the ${money(limit, ccy)} limit`}>
           <div className="absolute inset-y-0 rounded-md bg-amber-400/15" style={{ left: pct(from), width: `calc(${pct(limit)} - ${pct(from)})` }} />
           <div className="absolute inset-y-0 w-0.5 bg-rose-400" style={{ left: pct(limit) }} />
           <div className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-400 ring-2 ring-ink-850" style={{ left: pct(net) }} />
         </div>
         <div className="mt-1 flex justify-between text-[11px] text-mist-400">
-          <span>{gbp(limit * 0.8)}</span><span className="text-amber-400">Net {gbp(net)} · {gbp(num(e.gap))} under</span><span className="text-rose-400">Limit {gbp(limit)}</span>
+          <span>{money(limit * 0.8, ccy)}</span><span className="text-amber-400">Net {money(net, ccy)} · {money(num(e.gap), ccy)} under</span><span className="text-rose-400">Limit {money(limit, ccy)}</span>
         </div>
       </div>
       <ul className="divide-y divide-ink-800 rounded-xl bg-ink-850 px-3">
@@ -106,9 +107,9 @@ function ApprovalLimitEvidence({ e }: { e: Ev }) {
           <li key={i} className="flex flex-wrap items-baseline gap-x-3 py-2">
             <span className="min-w-0 flex-1">{l.line}</span>
             {l.over_catalogue_pct !== null && num(l.over_catalogue_pct) > 0 && (
-              <span className="text-xs text-amber-400">cost {gbp(num(l.recorded_unit_cost))} vs catalogue {gbp(num(l.catalogue_unit_cost))} (+{l.over_catalogue_pct}%)</span>
+              <span className="text-xs text-amber-400">cost {money(num(l.recorded_unit_cost), ccy)} vs catalogue {money(num(l.catalogue_unit_cost), ccy)} (+{l.over_catalogue_pct}%)</span>
             )}
-            <span className="font-mono">{gbp(num(l.total))}</span>
+            <span className="font-mono">{money(num(l.total), ccy)}</span>
           </li>
         ))}
       </ul>

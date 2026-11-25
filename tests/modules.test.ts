@@ -18,6 +18,8 @@ let hannah: string;
 
 beforeAll(async () => {
   db = await freshDatabase("northgate_test_modules", TODAY_FIXED);
+  // A reset keeps module switches, so an interrupted earlier run could have left one off: start from all on.
+  await db.owner.query("DELETE FROM module_switches");
   server = buildApp({ read: db.read, write: db.app, board: { pool: db.board, translator: null } });
   hannah = (await db.owner.query("SELECT id FROM users WHERE display_name = 'Hannah Lowther'")).rows[0].id;
 });
@@ -69,7 +71,7 @@ describe("product modules", () => {
     expect((await fresh.inject({ method: "GET", url: "/api/sites/anything" })).statusCode).toBe(404);
     await fresh.close();
     await flip("building", true);
-  });
+  }, 240_000); // a full rebuild of the demo data
 });
 
 // The tables that existed before the Fleet module. Frozen here so later modules can add tables without moving this.
@@ -79,25 +81,35 @@ const PRE_FLEET_TABLES = ["users", "settings", "customers", "contracts", "site_a
   "invoice_lines", "invoice_adjustments", "ledger_entries", "sensor_readings", "alerts"] as const;
 
 describe("seed split", () => {
-  it("generates exactly the data it did before modules were split out (fingerprint for 2026-11-25, without the fleet step)", () => {
-    const data = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["fleet"] });
+  it("generates exactly the data it did before modules were split out (fingerprint for 2026-11-25, without the Ireland and fleet steps)", () => {
+    const data = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["ireland", "fleet"] });
     const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
     const lines = PRE_FLEET_TABLES.map((t) => `${t.padEnd(26)} ${String(data.tables[t].length).padStart(7)}  ${sha(data.tables[t]).slice(0, 16)}`);
     lines.push(`${"facts".padEnd(26)} ${"".padStart(7)}  ${sha(data.facts).slice(0, 16)}`);
-    // Was b9f45c34… from the single-file generator. The only intended change since: the 8 demo vans' make and model
-    // were renamed to made-up makes (Fleet slice F1); every other table was checked identical, table by table.
-    expect(sha(lines.join("\n"))).toBe("983ca5501ee9ed094ece01622e17ed54583394f1ad026a3441d05de9dff74beb");
+    // Was b9f45c34… from the single-file generator. Intended changes since, each checked table by table (every other
+    // table identical): Fleet F1 renamed the 8 demo vans' makes (983ca550…); slice 8 moved the VAT rate and approval
+    // limit from settings to legal_entities, removing those two settings rows (e040ae5b…).
+    expect(sha(lines.join("\n"))).toBe("e040ae5b057ece923d3c30c5b019d93755f00137c822267d12f4ff51936aa750");
   });
 
-  it("the fleet step only adds rows: every earlier row is unchanged in the full data", () => {
-    const without = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["fleet"] });
+  it("the Ireland and fleet steps only add rows: every earlier row is unchanged in the full data", () => {
+    const without = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["ireland", "fleet"] });
     const full = generate(dayFromIso("2026-11-25"));
+    const keyOf = (r: Record<string, unknown>) => String(r.id ?? r.key ?? r.uprn ?? r.code ?? JSON.stringify(r));
     for (const t of PRE_FLEET_TABLES) {
-      const before = without.tables[t];
-      const after = full.tables[t].slice(0, before.length);
-      // Existing rows may gain the new fleet columns (vans), but keep every value they had.
-      const trimmed = after.map((row, i) => Object.fromEntries(Object.keys(before[i] ?? {}).map((k) => [k, row[k]])));
-      expect(JSON.stringify(trimmed), t).toBe(JSON.stringify(before));
+      const after = new Map(full.tables[t].map((r) => [keyOf(r), r]));
+      for (const row of without.tables[t]) {
+        const now = after.get(keyOf(row));
+        expect(now, `${t} row ${keyOf(row)} still there`).toBeDefined();
+        // Existing rows may gain the new columns (entity_id, currency, fleet columns), but keep every value they had.
+        const trimmed = Object.fromEntries(Object.keys(row).map((k) => [k, now?.[k]]));
+        if (JSON.stringify(trimmed) !== JSON.stringify(row)) expect(trimmed, `${t} row ${keyOf(row)} unchanged`).toEqual(row);
+      }
+      // History tables keep their order: the earlier rows appear in the same relative order.
+      if (["job_events", "ledger_entries", "stock_movements"].includes(t)) {
+        const before = new Set(without.tables[t].map(keyOf));
+        expect(full.tables[t].map(keyOf).filter((k) => before.has(k)), `${t} order`).toEqual(without.tables[t].map(keyOf));
+      }
     }
     expect(full.facts).toEqual(without.facts);
   });

@@ -4,14 +4,14 @@ import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
 import { PageSkeleton, Card, ErrorNote, Lock, Pill, Tick } from "../ui/kit";
 import { ActingAs, LiveDot } from "./ActingAs";
-import { clock, dateShort, dateTime, gbp, STATUS_LABEL } from "./format";
+import { clock, currencySymbol, dateShort, dateTime, money, STATUS_LABEL } from "./format";
 
 interface Ev { id: string; seq: number; jobId: string; type: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; deviceId: string; payload: Record<string, unknown>; hash: string; prevHash: string }
 interface Line { id: string; lineNo: number; jobId: string; type: string; description: string; quantity: number; unitPrice: number; total: number; evidence: { eventIds: string[]; movementId: string | null } }
 interface Detail {
   me: { id: string; name: string; role: string };
   limit: number;
-  invoice: { id: string; number: string; status: string; billingMode: string; customer: string; site: string; siteId: string; contract: { reference: string; hourlyRate: number; callout: number; markupPct: number; termsDays: number }; net: number; vat: number; gross: number; vatRate: number; issueDate: string | null; dueDate: string | null; createdAt: string; sentAt: string | null; approvedBy: string | null; approvedAt: string | null; secondApprovedBy: string | null; secondApprovedAt: string | null; schedulers: string[]; parentId: string | null };
+  invoice: { id: string; number: string; status: string; billingMode: string; customer: string; site: string; siteId: string; currency: string; entity: { code: string; name: string; vatNote: string }; contract: { reference: string; hourlyRate: number; callout: number; markupPct: number; termsDays: number }; net: number; vat: number; gross: number; vatRate: number; issueDate: string | null; dueDate: string | null; createdAt: string; sentAt: string | null; approvedBy: string | null; approvedAt: string | null; secondApprovedBy: string | null; secondApprovedAt: string | null; schedulers: string[]; parentId: string | null };
   approval: { allowed: boolean; reason: string | null; outcome: string | null; overLimit: boolean; canEdit: boolean; canSend: boolean; canWithdraw: boolean };
   lines: Line[];
   jobs: { id: string; reference: string; title: string; job_type: string; engineer: string; tag: string; asset_name: string; arrived_at: string | null; work_start_at: string | null; work_end_at: string | null; departed_at: string | null; work_hours: string | null; scheduled_by: string | null }[];
@@ -56,9 +56,9 @@ function Evidence({ d, line }: { d: Detail; line: Line }) {
     <div className="space-y-2 border-t border-ink-800 bg-ink-950/40 px-4 py-4" data-testid="evidence">
       <p className="text-xs uppercase tracking-wider text-mist-400">Evidence</p>
       {line.type === "labour" && start && end && (
-        <p className="text-sm">Worked {((new Date(end.at).getTime() - new Date(start.at).getTime()) / 60_000).toFixed(0)} min between these two events (billed in quarter hours, contract minimum 30 min) at {gbp(d.invoice.contract.hourlyRate)} an hour from contract {d.invoice.contract.reference}.</p>
+        <p className="text-sm">Worked {((new Date(end.at).getTime() - new Date(start.at).getTime()) / 60_000).toFixed(0)} min between these two events (billed in quarter hours, contract minimum 30 min) at {money(d.invoice.contract.hourlyRate, d.invoice.currency)} an hour from contract {d.invoice.contract.reference}.</p>
       )}
-      {line.type === "callout" && <p className="text-sm">Contract call-out fee {gbp(d.invoice.contract.callout)}, evidenced by the arrival event.</p>}
+      {line.type === "callout" && <p className="text-sm">Contract call-out fee {money(d.invoice.contract.callout, d.invoice.currency)}, evidenced by the arrival event.</p>}
       {mv && (
         <div className="rounded-xl bg-ink-850 p-3 text-sm">
           <div className="flex flex-wrap items-baseline gap-2">
@@ -66,7 +66,7 @@ function Evidence({ d, line }: { d: Detail; line: Line }) {
             <span className="font-mono text-xs text-mist-300">{dateTime(mv.at)}</span>
             <span className="ml-auto font-mono text-xs text-mist-400">#{mv.seq}</span>
           </div>
-          <p className="mt-1 text-xs text-mist-400">{mv.quantity} × {mv.description} from {mv.from} to site, at cost {gbp(mv.unitCost)}, plus {d.invoice.contract.markupPct}% contract markup</p>
+          <p className="mt-1 text-xs text-mist-400">{mv.quantity} × {mv.description} from {mv.from} to site, at cost {money(mv.unitCost, d.invoice.currency)}, plus {d.invoice.contract.markupPct}% contract markup</p>
           <p className="mt-1 truncate font-mono text-[11px] text-teal-400" title={mv.hash}>{mv.hash}</p>
         </div>
       )}
@@ -75,7 +75,7 @@ function Evidence({ d, line }: { d: Detail; line: Line }) {
   );
 }
 
-function AdjustForm({ invoiceId, line, onDone }: { invoiceId: string; line: Line; onDone: () => void }) {
+function AdjustForm({ invoiceId, line, currency, onDone }: { invoiceId: string; line: Line; currency: string; onDone: () => void }) {
   const [qty, setQty] = useState(String(line.quantity));
   const [price, setPrice] = useState(line.unitPrice.toFixed(2));
   const [reason, setReason] = useState("");
@@ -97,7 +97,7 @@ function AdjustForm({ invoiceId, line, onDone }: { invoiceId: string; line: Line
     <div className="space-y-3 border-t border-ink-800 bg-ink-950/40 px-4 py-4">
       <div className="grid gap-3 sm:grid-cols-[120px_140px_1fr]">
         <label className="text-xs text-mist-400">Quantity<input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" className="mt-1 min-h-11 w-full rounded-lg border border-ink-600 bg-ink-850 px-3 font-mono text-sm text-mist-100" /></label>
-        <label className="text-xs text-mist-400">Unit price (£)<input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" className="mt-1 min-h-11 w-full rounded-lg border border-ink-600 bg-ink-850 px-3 font-mono text-sm text-mist-100" /></label>
+        <label className="text-xs text-mist-400">Unit price ({currencySymbol(currency)})<input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" className="mt-1 min-h-11 w-full rounded-lg border border-ink-600 bg-ink-850 px-3 font-mono text-sm text-mist-100" /></label>
         <label className="text-xs text-mist-400">Reason (required, kept permanently)<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why does this line need to change?" className="mt-1 min-h-11 w-full rounded-lg border border-ink-600 bg-ink-850 px-3 text-sm text-mist-100" /></label>
       </div>
       <ErrorNote message={error} />
@@ -210,16 +210,16 @@ export function InvoiceView() {
                       <span className={`text-mist-400 transition ${open === l.id ? "rotate-90" : ""}`}>›</span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm md:truncate">{l.description}</span>
-                        <span className="text-xs text-mist-400">{l.type} · {l.quantity} × {gbp(l.unitPrice)}</span>
+                        <span className="text-xs text-mist-400">{l.type} · {l.quantity} × {money(l.unitPrice, d.invoice.currency)}</span>
                       </span>
                     </button>
-                    <span className="w-24 text-right font-mono text-sm">{gbp(l.total)}</span>
+                    <span className="w-24 text-right font-mono text-sm">{money(l.total, d.invoice.currency)}</span>
                     {d.approval.canEdit && (
                       <button onClick={() => { setAdjusting(adjusting === l.id ? null : l.id); setOpen(null); }} className="min-h-11 rounded-lg px-3 text-sm text-teal-400">Adjust</button>
                     )}
                   </div>
                   {open === l.id && <Evidence d={d} line={l} />}
-                  {adjusting === l.id && <AdjustForm invoiceId={inv.id} line={l} onDone={() => { setAdjusting(null); void load(); }} />}
+                  {adjusting === l.id && <AdjustForm invoiceId={inv.id} line={l} currency={inv.currency} onDone={() => { setAdjusting(null); void load(); }} />}
                 </li>
               ))}
             </ul>
@@ -310,17 +310,18 @@ export function InvoiceView() {
         <aside className="space-y-4 xl:sticky xl:top-20 xl:self-start">
           <Card>
             <dl className="space-y-1.5 text-sm">
-              <div className="flex justify-between"><dt className="text-mist-400">Net</dt><dd className="font-mono" data-testid="net">{gbp(inv.net)}</dd></div>
-              <div className="flex justify-between"><dt className="text-mist-400">VAT {(inv.vatRate * 100).toFixed(0)}%</dt><dd className="font-mono">{gbp(inv.vat)}</dd></div>
-              <div className="flex justify-between border-t border-ink-800 pt-2 text-lg font-semibold"><dt>Total</dt><dd className="font-mono">{gbp(inv.gross)}</dd></div>
+              <div className="flex justify-between"><dt className="text-mist-400">Net</dt><dd className="font-mono" data-testid="net">{money(inv.net, d.invoice.currency)}</dd></div>
+              <div className="flex justify-between"><dt className="text-mist-400">VAT {+(inv.vatRate * 100).toFixed(1)}%</dt><dd className="font-mono">{money(inv.vat, d.invoice.currency)}</dd></div>
+              <div className="flex justify-between border-t border-ink-800 pt-2 text-lg font-semibold"><dt>Total</dt><dd className="font-mono">{money(inv.gross, d.invoice.currency)}</dd></div>
             </dl>
-            {inv.issueDate && <p className="mt-3 text-xs text-mist-400">Issued {dateShort(inv.issueDate)} · due {dateShort(inv.dueDate)}{inv.sentAt ? ` · sent ${dateShort(inv.sentAt)}` : ""}</p>}
+            <p className="mt-3 text-xs text-mist-400" data-testid="issuing-company">{inv.entity.name} · {inv.currency} · {inv.entity.vatNote}</p>
+            {inv.issueDate && <p className="mt-1 text-xs text-mist-400">Issued {dateShort(inv.issueDate)} · due {dateShort(inv.dueDate)}{inv.sentAt ? ` · sent ${dateShort(inv.sentAt)}` : ""}</p>}
           </Card>
 
           <Card title="Approval">
             <ul className="mb-4 space-y-1.5 text-sm">
               <li className="flex gap-2"><span className={d.approval.overLimit ? "text-amber-400" : "text-teal-400"}>{d.approval.overLimit ? "!" : <Tick className="mt-0.5 size-3.5" />}</span>
-                {d.approval.overLimit ? `Over ${gbp(d.limit)}: needs two different approvers` : `Within the ${gbp(d.limit)} single-approver limit`}</li>
+                {d.approval.overLimit ? `Over ${money(d.limit, d.invoice.currency)}: needs two different approvers` : `Within the ${money(d.limit, d.invoice.currency)} single-approver limit`}</li>
               <li className="flex gap-2"><span className="text-mist-400"><Lock className="mt-0.5 size-3.5" /></span>Scheduled by {inv.schedulers.join(", ") || "–"}, who cannot approve it</li>
               {inv.approvedBy && <li className="flex gap-2"><span className="text-teal-400"><Tick className="mt-0.5 size-3.5" /></span>Approved by {inv.approvedBy}, {dateTime(inv.approvedAt)}</li>}
               {inv.secondApprovedBy && <li className="flex gap-2"><span className="text-teal-400"><Tick className="mt-0.5 size-3.5" /></span>Second approval by {inv.secondApprovedBy}, {dateTime(inv.secondApprovedAt)}</li>}
@@ -336,7 +337,7 @@ export function InvoiceView() {
                 </div>
                 {mode === "partial" && (
                   <div className="mt-3 space-y-2">
-                    <p className="text-xs text-mist-400">Untick the lines to hold back. They move to a new draft invoice. Billing {gbp(partialNet)} net now.</p>
+                    <p className="text-xs text-mist-400">Untick the lines to hold back. They move to a new draft invoice. Billing {money(partialNet, d.invoice.currency)} net now.</p>
                     <input value={deferReason} onChange={(e) => setDeferReason(e.target.value)} placeholder="Reason for holding lines back (required)"
                       className="min-h-11 w-full rounded-lg border border-ink-600 bg-ink-850 px-3 text-sm" />
                   </div>
@@ -377,7 +378,7 @@ export function InvoiceView() {
                     <div className="flex items-baseline gap-2">
                       <span className="font-mono text-xs text-mist-400">{l.account}</span>
                       <span className="min-w-0 flex-1 truncate">{l.accountName}</span>
-                      <span className="font-mono">{l.debit ? `Dr ${gbp(l.debit)}` : `Cr ${gbp(l.credit)}`}</span>
+                      <span className="font-mono">{l.debit ? `Dr ${money(l.debit, d.invoice.currency)}` : `Cr ${money(l.credit, d.invoice.currency)}`}</span>
                     </div>
                     <p className="mt-1 truncate text-xs text-mist-400">{l.reason} · {l.user} · #{l.seq}</p>
                     <p className="truncate font-mono text-[11px] text-teal-400" title={l.hash}>{l.hash}</p>
@@ -391,7 +392,7 @@ export function InvoiceView() {
             <Card title="Related invoices">
               {d.related.map((r) => (
                 <Link key={r.id} to={`/manager/invoices/${r.id}`} className="flex min-h-11 items-center gap-2 text-sm">
-                  <span className="font-mono">{r.number}</span><span className="text-mist-400">{r.relation} · {STATUS_LABEL[r.status]}</span><span className="ml-auto font-mono">{gbp(r.net)}</span>
+                  <span className="font-mono">{r.number}</span><span className="text-mist-400">{r.relation} · {STATUS_LABEL[r.status]}</span><span className="ml-auto font-mono">{money(r.net, d.invoice.currency)}</span>
                 </Link>
               ))}
             </Card>

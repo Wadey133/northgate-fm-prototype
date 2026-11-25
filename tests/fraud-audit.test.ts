@@ -140,7 +140,7 @@ describe("auditor", () => {
     const file = await server.inject({ method: "GET", url: "/api/audit/ledger.csv?account=2200" });
     expect(file.headers["content-type"]).toMatch(/text\/csv/);
     const lines = file.body.trim().split(/\r\n/);
-    expect(lines[0]).toMatch(/^seq,posted_at,account_code/);
+    expect(lines[0]).toMatch(/^seq,posted_at,entity_code,currency,account_code/);
     expect(lines.length - 1).toBe(l.total);
   });
 

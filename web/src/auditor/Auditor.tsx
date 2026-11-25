@@ -3,16 +3,19 @@ import { Link } from "react-router";
 import { getJson, postJson } from "../api";
 import { useLive } from "../live";
 import { EmptyState, Card, ErrorNote, Lock, Pill, Tick } from "../ui/kit";
-import { dateShort, dateTime, gbp } from "../manager/format";
+import { dateShort, dateTime, money } from "../manager/format";
+import { EntitySwitcher, entityParam, useEntity } from "../entity";
 
 interface Overview {
   asAt: string; auditor: string; earliest: string | null;
+  entity: { code: string; name: string; shortName: string } | null;
+  currency: string; converted: boolean;
   trialBalance: { code: string; name: string; type: string; debit: number; credit: number; balance: number }[];
   totals: { debit: number; credit: number };
   counts: { ledgerEntries: number; jobEvents: number };
   invoices: { status: string; count: number; gross: number }[];
 }
-interface LedgerRow { seq: number; posted_at: string; account_code: string; account_name: string; debit: number; credit: number; reason: string; posted_by: string; invoice_number: string | null; job_reference: string | null; hash: string }
+interface LedgerRow { seq: number; posted_at: string; account_code: string; account_name: string; debit: number; credit: number; entity_code: string; currency: string; reason: string; posted_by: string; invoice_number: string | null; job_reference: string | null; hash: string }
 interface Verify {
   valid: boolean; total: number; checkedAt: string; durationMs: number;
   chains: { table: string; rows: number; valid: boolean; firstBadSeq: number | null; problem: string | null; broken: { data: Record<string, unknown>; stored_hash: string; recomputed_hash: string; invoiceNumber: string | null } | null }[];
@@ -39,6 +42,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
 
 export function Auditor() {
   const [asAt, setAsAt] = useState(today());
+  const entity = useEntity();
   const [o, setO] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [verify, setVerify] = useState<Verify | null>(null);
@@ -53,11 +57,11 @@ export function Auditor() {
   const [showDemo, setShowDemo] = useState(false);
 
   const qs = useCallback((extra: Record<string, string> = {}) => {
-    const p = new URLSearchParams({ asAt, ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), ...extra });
+    const p = new URLSearchParams({ asAt, ...(entityParam(entity) ? { entity } : {}), ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), ...extra });
     return p.toString();
-  }, [asAt, filters]);
+  }, [asAt, filters, entity]);
 
-  const loadOverview = useCallback(() => getJson<Overview>(`/api/audit/overview?asAt=${asAt}`).then(setO).catch((e: Error) => setError(e.message)), [asAt]);
+  const loadOverview = useCallback(() => getJson<Overview>(`/api/audit/overview?asAt=${asAt}&entity=${entityParam(entity)}`).then(setO).catch((e: Error) => setError(e.message)), [asAt, entity]);
   const loadLedger = useCallback(() => getJson<typeof ledger>(`/api/audit/ledger?${qs({ limit: "25", offset: String(offset) })}`).then(setLedger).catch((e: Error) => setError(e.message)), [qs, offset]);
   useEffect(() => { void loadOverview(); }, [loadOverview]);
   useEffect(() => { void loadLedger(); }, [loadLedger]);
@@ -119,6 +123,7 @@ export function Auditor() {
           <h1 className="text-3xl font-semibold tracking-tight">Audit</h1>
         </div>
         <Pill><Lock className="size-3" /> Read-only: the database refuses writes from this screen</Pill>
+        <EntitySwitcher className="lg:hidden" />
         <label className="flex items-center gap-2 text-sm">
           <span className="text-mist-400">Records as at</span>
           <input type="date" value={asAt} max={today()} min={o?.earliest ?? undefined} onChange={(e) => { if (e.target.value) { setAsAt(e.target.value); setOffset(0); } }}
@@ -146,7 +151,7 @@ export function Auditor() {
               <p className="mt-1 text-mist-200">{c.problem}. The {c.rows.toLocaleString("en-GB")} records before it verify; this one was changed outside the platform.</p>
               {c.broken && (
                 <dl className="mt-3 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
-                  {"account_code" in c.broken.data && <><dt className="text-mist-400">Row now says</dt><dd>account {String(c.broken.data.account_code)} · Dr {gbp(Number(c.broken.data.debit))} · Cr {gbp(Number(c.broken.data.credit))} · {String(c.broken.data.reason)}</dd></>}
+                  {"account_code" in c.broken.data && <><dt className="text-mist-400">Row now says</dt><dd>account {String(c.broken.data.account_code)} · Dr {money(Number(c.broken.data.debit))} · Cr {money(Number(c.broken.data.credit))} · {String(c.broken.data.reason)}</dd></>}
                   {c.broken.invoiceNumber && <><dt className="text-mist-400">Evidence</dt><dd><Link to={`/records/invoices/${c.broken.invoiceNumber}`} className="font-mono text-teal-400">{c.broken.invoiceNumber}</Link></dd></>}
                   <dt className="text-mist-400">Stored hash</dt><dd className="truncate font-mono" title={c.broken.stored_hash}>{c.broken.stored_hash}</dd>
                   <dt className="text-mist-400">Contents hash to</dt><dd className="truncate font-mono text-rose-400" title={c.broken.recomputed_hash}>{c.broken.recomputed_hash}</dd>
@@ -160,7 +165,7 @@ export function Auditor() {
           </button>
         </Section>
 
-        <Section title="Trial balance" aside={o && <span className={`text-xs ${balanced ? "text-teal-400" : "text-rose-400"}`}>{balanced ? "Debits = credits" : "Out of balance"}</span>}>
+        <Section title={o?.entity ? `Trial balance · ${o.entity.name}` : "Trial balance · group in £"} aside={o && <span className={`text-xs ${balanced ? "text-teal-400" : "text-rose-400"}`}>{balanced ? "Debits = credits" : "Out of balance"}</span>}>
           {o && (
             <table className="w-full text-sm" data-testid="trial-balance">
               <tbody>
@@ -168,19 +173,19 @@ export function Auditor() {
                   <tr key={a.code} className="border-b border-ink-800 last:border-0">
                     <td className="py-1.5 font-mono text-xs text-mist-400">{a.code}</td>
                     <td className="py-1.5">{a.name}</td>
-                    <td className="py-1.5 text-right font-mono">{a.balance >= 0 ? `Dr ${gbp(a.balance)}` : `Cr ${gbp(-a.balance)}`}</td>
+                    <td className="py-1.5 text-right font-mono">{a.balance >= 0 ? `Dr ${money(a.balance, o.currency)}` : `Cr ${money(-a.balance, o.currency)}`}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-          {o && <p className="mt-2 text-xs text-mist-400">{o.counts.ledgerEntries.toLocaleString("en-GB")} ledger entries posted by {dateShort(o.asAt)}</p>}
+          {o && <p className="mt-2 text-xs text-mist-400">{o.counts.ledgerEntries.toLocaleString("en-GB")} ledger entries posted by {dateShort(o.asAt)}{o.converted ? ". Euro postings converted to pounds at each day's rate; each company's own books balance in its own currency." : ""}</p>}
         </Section>
 
         <Section title={`Invoices as at ${o ? dateShort(o.asAt) : ""}`}>
           <ul className="space-y-2 text-sm">
             {o?.invoices.map((s) => (
-              <li key={s.status} className="flex justify-between gap-3"><span>{STATUS[s.status] ?? s.status}</span><span className="font-mono">{s.count} · {gbp(s.gross)}</span></li>
+              <li key={s.status} className="flex justify-between gap-3"><span>{STATUS[s.status] ?? s.status}</span><span className="font-mono">{s.count} · {money(s.gross, o.currency)}</span></li>
             ))}
           </ul>
           <p className="mt-3 text-xs text-mist-400">Statuses rebuilt from the approval and adjustment log, as they stood on the date.</p>
@@ -197,11 +202,11 @@ export function Auditor() {
             <input type="date" value={filters.from} onChange={(e) => setF("from", e.target.value)} aria-label="From" className="min-h-11 rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm [color-scheme:dark]" />
             <input type="date" value={filters.to} onChange={(e) => setF("to", e.target.value)} aria-label="To" className="min-h-11 rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm [color-scheme:dark]" />
             <input value={filters.q} onChange={(e) => setF("q", e.target.value)} placeholder="Search reason, invoice or job" aria-label="Search" className="min-h-11 rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm" />
-            <input value={filters.min} onChange={(e) => setF("min", e.target.value)} inputMode="decimal" placeholder="Minimum £" aria-label="Minimum amount" className="min-h-11 rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm" />
+            <input value={filters.min} onChange={(e) => setF("min", e.target.value)} inputMode="decimal" placeholder="Minimum amount" aria-label="Minimum amount" className="min-h-11 rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm" />
           </div>
           {ledger && (
             <>
-              <p className="mb-2 text-xs text-mist-400">{ledger.total.toLocaleString("en-GB")} entries · Dr {gbp(ledger.debits)} · Cr {gbp(ledger.credits)}</p>
+              <p className="mb-2 text-xs text-mist-400">{ledger.total.toLocaleString("en-GB")} entries{o?.entity ? ` · Dr ${money(ledger.debits, o.currency)} · Cr ${money(ledger.credits, o.currency)}` : " · choose a company to total them (each company keeps its own currency)"}</p>
               {ledger.rows.length === 0 && <EmptyState title="No ledger entries match" body="Try a wider date range, another account, or clear the search. Entries appear here the moment an invoice is approved." icon="∅" />}
               {/* Phone: one card per entry. Tablet and laptop: the full ledger table. */}
               <ul className="space-y-2 md:hidden" data-testid="ledger-cards">
@@ -209,7 +214,7 @@ export function Auditor() {
                   <li key={r.seq} data-seq={r.seq} className={`rounded-xl border p-3 text-sm ${r.seq === badSeq ? "border-rose-400/60 bg-rose-400/15" : "border-ink-800 bg-ink-850"}`}>
                     <div className="flex items-baseline justify-between gap-3">
                       <span className="min-w-0 truncate"><span className="font-mono text-xs text-mist-400">#{r.seq}</span> {r.account_code} <span className="text-mist-400">{r.account_name}</span></span>
-                      <span className={`shrink-0 font-mono ${r.seq === badSeq ? "text-rose-400" : ""}`}>{r.debit ? `Dr ${gbp(r.debit)}` : `Cr ${gbp(r.credit ?? 0)}`}</span>
+                      <span className={`shrink-0 font-mono ${r.seq === badSeq ? "text-rose-400" : ""}`}>{r.debit ? `Dr ${money(r.debit, r.currency)}` : `Cr ${money(r.credit ?? 0, r.currency)}`}</span>
                     </div>
                     <p className="mt-1 text-mist-300">{r.reason}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-mist-400">
@@ -233,8 +238,8 @@ export function Auditor() {
                         <td className="whitespace-nowrap px-2 py-2">{dateTime(r.posted_at)}</td>
                         <td className="whitespace-nowrap px-2 py-2">{r.account_code} <span className="text-mist-400">{r.account_name}</span></td>
                         <td className="min-w-[16rem] px-2 py-2">{r.reason}</td>
-                        <td className="px-2 py-2 text-right font-mono">{r.debit ? gbp(r.debit) : ""}</td>
-                        <td className={`px-2 py-2 text-right font-mono ${r.seq === badSeq ? "text-rose-400" : ""}`}>{r.credit ? gbp(r.credit) : ""}</td>
+                        <td className="px-2 py-2 text-right font-mono">{r.debit ? money(r.debit, r.currency) : ""}</td>
+                        <td className={`px-2 py-2 text-right font-mono ${r.seq === badSeq ? "text-rose-400" : ""}`}>{r.credit ? money(r.credit, r.currency) : ""}</td>
                         <td className="whitespace-nowrap px-2 py-2 text-mist-300">{r.posted_by}</td>
                         <td className="whitespace-nowrap px-2 py-2">
                           {r.invoice_number && <Link to={`/records/invoices/${r.invoice_number}`} className="mr-2 font-mono text-teal-400">{r.invoice_number}</Link>}
@@ -268,7 +273,7 @@ export function Auditor() {
               <li key={s.number} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
                 <Link to={`/auditor/packs/${s.number}`} className="font-mono text-teal-400">{s.number}</Link>
                 <span className="min-w-0 flex-1 truncate text-sm">{s.customer} · {s.site} · {s.jobs.join(", ")}</span>
-                <span className="font-mono text-sm">{gbp(s.gross)}</span>
+                <span className="font-mono text-sm">{money(s.gross)}</span>
                 {s.result === "clean" ? <Pill tone="teal"><Tick className="size-3" /> {s.passed} checks passed</Pill> : <Pill tone="rose">{s.failed} exception{s.failed === 1 ? "" : "s"}</Pill>}
                 <Link to={`/auditor/packs/${s.number}`} className="min-h-11 content-center text-sm text-teal-400">Evidence pack ›</Link>
               </li>
@@ -281,7 +286,7 @@ export function Auditor() {
         <aside className="fixed right-4 bottom-4 z-40 w-[min(360px,calc(100vw-2rem))] rounded-2xl border border-dashed border-amber-400/60 bg-ink-950/95 p-4 shadow-2xl" data-testid="demo-controls">
           <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">Demo controls · simulated direct database change</p>
           <p className="mt-1 text-xs text-mist-400">Changes one ledger amount directly in the database, bypassing the platform. Exists only in demo mode. Shift+D hides this.</p>
-          {demo.active.map((t) => <p key={t.seq} className="mt-2 text-sm">Ledger #{t.seq}{t.invoiceNumber ? ` (${t.invoiceNumber})` : ""}: {gbp(t.before)} → <span className="text-rose-400">{gbp(t.after)}</span></p>)}
+          {demo.active.map((t) => <p key={t.seq} className="mt-2 text-sm">Ledger #{t.seq}{t.invoiceNumber ? ` (${t.invoiceNumber})` : ""}: {money(t.before)} → <span className="text-rose-400">{money(t.after)}</span></p>)}
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button onClick={() => void demoAction("tamper")} disabled={demo.active.length > 0} className="min-h-11 rounded-xl border border-rose-400/50 text-sm text-rose-400 disabled:opacity-40" data-testid="demo-tamper">Tamper with a row</button>
             <button onClick={() => void demoAction("restore")} disabled={demo.active.length === 0} className="min-h-11 rounded-xl border border-teal-400/50 text-sm text-teal-400 disabled:opacity-40" data-testid="demo-restore">Restore</button>

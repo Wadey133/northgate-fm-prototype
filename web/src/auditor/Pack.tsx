@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { getJson } from "../api";
 import { PageSkeleton, ErrorNote, Lock, Pill, Tick } from "../ui/kit";
-import { dateShort, dateTime, gbp, STATUS_LABEL } from "../manager/format";
+import { dateShort, dateTime, money, STATUS_LABEL } from "../manager/format";
 
 interface PackData {
-  invoice: { number: string; status: string; customer: string; site: string; net: number; vat: number; gross: number; issueDate: string | null; dueDate: string | null; approvedBy: string | null; approvedAt: string | null; secondApprovedBy: string | null; schedulers: string[]; contract: { reference: string; hourlyRate: number; callout: number; markupPct: number } };
+  invoice: { number: string; status: string; currency: string; customer: string; site: string; net: number; vat: number; gross: number; issueDate: string | null; dueDate: string | null; approvedBy: string | null; approvedAt: string | null; secondApprovedBy: string | null; schedulers: string[]; contract: { reference: string; hourlyRate: number; callout: number; markupPct: number } };
   lines: { id: string; lineNo: number; type: string; description: string; quantity: number; unitPrice: number; total: number; evidence: { eventIds: string[]; movementId: string | null } }[];
   jobs: { id: string; reference: string; title: string; engineer: string; tag: string; asset_name: string; arrived_at: string | null; departed_at: string | null; work_hours: string | null }[];
   events: { id: string; seq: number; type: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; deviceId: string; payload: Record<string, unknown>; hash: string }[];
@@ -47,7 +47,7 @@ export function EvidencePack() {
           {d.result === "clean" ? <Pill tone="teal"><Tick className="size-3" /> No exceptions</Pill> : <Pill tone="rose">Exceptions found</Pill>}
           <Pill><Lock className="size-3" /> Read-only</Pill>
         </div>
-        <p className="mt-1 text-sm text-mist-300 print:text-neutral-700">{i.customer} · {i.site} · {STATUS_LABEL[i.status] ?? i.status} · issued {dateShort(i.issueDate)} · {gbp(i.gross)} including VAT</p>
+        <p className="mt-1 text-sm text-mist-300 print:text-neutral-700">{i.customer} · {i.site} · {STATUS_LABEL[i.status] ?? i.status} · issued {dateShort(i.issueDate)} · {money(i.gross, i.currency)} including VAT</p>
       </header>
 
       <h2 className={h2}>Checks</h2>
@@ -65,14 +65,14 @@ export function EvidencePack() {
       <ol className="space-y-3">
         {d.lines.map((l) => (
           <li key={l.id} className="rounded-xl border border-ink-800 p-4 text-sm print:border-neutral-300">
-            <div className="flex flex-wrap gap-3"><span className="flex-1 font-medium">{l.lineNo}. {l.description}</span><span className="font-mono">{l.quantity} × {gbp(l.unitPrice)} = {gbp(l.total)}</span></div>
+            <div className="flex flex-wrap gap-3"><span className="flex-1 font-medium">{l.lineNo}. {l.description}</span><span className="font-mono">{l.quantity} × {money(l.unitPrice, i.currency)} = {money(l.total, i.currency)}</span></div>
             <ul className="mt-2 space-y-1 text-xs text-mist-300 print:text-neutral-700">
               {l.evidence.eventIds.map((id) => evById.get(id)).filter(Boolean).map((e) => (
                 <li key={e!.id}>Event #{e!.seq} {e!.type.replace("_", " ")} at {dateTime(e!.at)}{e!.lat !== null ? `, ${e!.lat.toFixed(5)}, ${e!.lng?.toFixed(5)} ±${e!.accuracy} m (${String(e!.payload.location_method ?? "")})` : ""}, device {e!.deviceId}<span className="block break-all font-mono text-[10px] text-mist-400">{e!.hash}</span></li>
               ))}
               {l.evidence.movementId && mvById.get(l.evidence.movementId) && (() => {
                 const m = mvById.get(l.evidence.movementId)!;
-                return <li>Stock movement #{m.seq}: {m.quantity} × {m.code} from {m.from} to site at {dateTime(m.at)}, cost {gbp(m.unitCost)} + {i.contract.markupPct}% markup<span className="block break-all font-mono text-[10px] text-mist-400">{m.hash}</span></li>;
+                return <li>Stock movement #{m.seq}: {m.quantity} × {m.code} from {m.from} to site at {dateTime(m.at)}, cost {money(m.unitCost, i.currency)} + {i.contract.markupPct}% markup<span className="block break-all font-mono text-[10px] text-mist-400">{m.hash}</span></li>;
               })()}
             </ul>
           </li>
@@ -111,7 +111,7 @@ export function EvidencePack() {
           {d.ledger.map((l) => (
             <tr key={l.seq} className="border-b border-ink-800 print:border-neutral-300">
               <td className="py-1.5 font-mono text-xs">#{l.seq}</td><td className="py-1.5">{l.account} {l.accountName}<span className="block text-xs text-mist-400 sm:hidden print:hidden">{l.reason} · {l.user} · {dateTime(l.at)}</span></td>
-              <td className="py-1.5 text-right font-mono">{l.debit ? `Dr ${gbp(l.debit)}` : `Cr ${gbp(l.credit)}`}</td>
+              <td className="py-1.5 text-right font-mono">{l.debit ? `Dr ${money(l.debit, i.currency)}` : `Cr ${money(l.credit, i.currency)}`}</td>
               <td className="hidden py-1.5 pl-3 text-xs text-mist-400 sm:table-cell print:table-cell">{l.reason} · {l.user} · {dateTime(l.at)}</td>
             </tr>
           ))}

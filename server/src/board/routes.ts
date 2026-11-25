@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { invoiceDetail } from "../billing/manager.js";
-import { ask, BoardError, headlines, history, type BoardDeps } from "./service.js";
+import { ask, BoardError, headlines, history, scopeNote, type BoardDeps } from "./service.js";
 
 const DEMO_BOARD_MEMBER = process.env.DEMO_BOARD_MEMBER ?? "Fiona Ashworth";
 const REF = /^[A-Z]{2,4}-[0-9]{6}$/;
@@ -28,15 +28,25 @@ export function boardRoutes(app: FastifyInstance, deps: BoardDeps) {
     return { id: r.rows[0].id as string, name: r.rows[0].display_name as string };
   };
 
-  app.get("/api/board/headlines", async () => ({ ...(await headlines(deps.board)), aiConfigured: !!deps.translator, me: await member() }));
+  // The company being viewed (header switcher): NGFM-UK, NGFM-IE, or none for the whole group in pounds.
+  const entityOf = async (raw: unknown) => {
+    if (typeof raw !== "string" || !/^NGFM-[A-Z]{2}$/.test(raw)) return null;
+    const r = await deps.read.query("SELECT code, name, currency FROM fm.legal_entities WHERE code = $1", [raw]);
+    return (r.rows[0] as { code: string; name: string; currency: string } | undefined) ?? null;
+  };
+
+  app.get<{ Querystring: { entity?: string } }>("/api/board/headlines", async (req) => {
+    const entity = await entityOf(req.query.entity);
+    return { ...(await headlines(deps.board, entity?.code ?? null)), entity, aiConfigured: !!deps.translator, me: await member() };
+  });
 
   app.get("/api/board/history", async () => ({ questions: await history(deps.read) }));
 
-  app.post<{ Body: { question?: string } }>("/api/board/ask", async (req, reply) => {
+  app.post<{ Body: { question?: string; entity?: string } }>("/api/board/ask", async (req, reply) => {
     if (rateLimited()) return reply.code(429).send({ error: "Too many questions in the last minute. Please wait a moment." });
     try {
       const me = await member();
-      return await ask(deps, String(req.body?.question ?? ""), { id: me.id, device: device(req) });
+      return await ask(deps, String(req.body?.question ?? ""), { id: me.id, device: device(req) }, scopeNote(await entityOf(req.body?.entity)));
     } catch (err) {
       if (err instanceof BoardError) return reply.code(err.status).send({ error: err.message });
       throw err;
@@ -55,7 +65,7 @@ export function boardRoutes(app: FastifyInstance, deps: BoardDeps) {
     const id = (await deps.read.query("SELECT id FROM fm.invoices WHERE invoice_number = $1", [req.params.number])).rows[0]?.id as string | undefined;
     if (!id) return reply.code(404).send({ error: "Invoice not found" });
     // Finance scope for reading only; this route never offers or performs any action.
-    const detail = await invoiceDetail(deps.read, id, { id: "00000000-0000-0000-0000-000000000000", name: "Read-only viewer", role: "finance", device: "" });
+    const detail = await invoiceDetail(deps.read, id, { id: "00000000-0000-0000-0000-000000000000", name: "Read-only viewer", role: "finance", device: "", entityId: null, entityCode: null, currency: null });
     const { approval: _approval, me: _me, ...record } = detail;
     return record;
   });
@@ -80,7 +90,7 @@ async function jobRecord(read: pg.Pool, ref: string) {
       site: j.site_name, customer: j.customer_name, address: [j.building_name, j.street, j.town, j.postcode].filter(Boolean).join(", "),
       asset: `${j.asset_tag} · ${j.asset_name}`, assetDetail: `${j.make} ${j.model} · grade ${j.condition_grade}`, engineer: j.engineer_name,
       reportedAt: j.reported_at, arrivedAt: j.arrived_at, completedAt: j.completed_at, workHours: j.work_hours === null ? null : Number(j.work_hours),
-      partsCost: Number(j.parts_cost), invoicedNet: Number(j.invoiced_net),
+      partsCost: Number(j.parts_cost), invoicedNet: Number(j.invoiced_net), currency: j.currency as string,
     },
     events: events.rows.map((e) => ({ id: e.id, seq: e.seq, type: e.event_type, at: e.occurred_at, lat: e.latitude === null ? null : Number(e.latitude), lng: e.longitude === null ? null : Number(e.longitude), accuracy: e.location_accuracy_m === null ? null : Number(e.location_accuracy_m), deviceId: e.device_id, payload: e.payload, hash: e.hash, prevHash: e.prev_hash })),
     attachments: attachments.rows, documents: documents.rows,

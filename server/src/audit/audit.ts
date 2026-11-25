@@ -4,7 +4,7 @@ import type pg from "pg";
 import { invoiceDetail } from "../billing/manager.js";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const VIEWER = { id: "00000000-0000-0000-0000-000000000000", name: "Auditor (read-only)", role: "finance" as const, device: "" };
+const VIEWER = { id: "00000000-0000-0000-0000-000000000000", name: "Auditor (read-only)", role: "finance" as const, device: "", entityId: null, entityCode: null, currency: null };
 const DEMO_AUDITOR = process.env.DEMO_AUDITOR ?? "Owen Bradshaw";
 
 /** End of the as-at day in London, as a timestamptz parameter expression. */
@@ -24,11 +24,12 @@ function csv(columns: string[], rows: Record<string, unknown>[]): string {
   return [columns.join(","), ...rows.map((r) => columns.map((c) => esc(r[c])).join(","))].join("\r\n") + "\r\n";
 }
 
-interface LedgerQuery { asAt?: string; account?: string; from?: string; to?: string; user?: string; q?: string; min?: string; limit?: string; offset?: string }
+interface LedgerQuery { asAt?: string; entity?: string; account?: string; from?: string; to?: string; user?: string; q?: string; min?: string; limit?: string; offset?: string }
 
 function ledgerWhere(q: LedgerQuery) {
   const params: unknown[] = [asAtOf(q.asAt)];
   const where = [`l.posted_at < ${CUTOFF}`];
+  if (q.entity && ENTITY_CODE.test(q.entity)) { params.push(q.entity); where.push(`l.entity_id = (SELECT id FROM fm.legal_entities WHERE code = $${params.length})`); }
   if (q.account && /^\d{4}$/.test(q.account)) { params.push(q.account); where.push(`l.account_code = $${params.length}`); }
   if (q.from && DATE.test(q.from)) { params.push(q.from); where.push(`l.posted_at >= ($${params.length}::date::timestamp AT TIME ZONE 'Europe/London')`); }
   if (q.to && DATE.test(q.to)) { params.push(q.to); where.push(`l.posted_at < (($${params.length}::date + 1)::timestamp AT TIME ZONE 'Europe/London')`); }
@@ -41,7 +42,10 @@ function ledgerWhere(q: LedgerQuery) {
   return { params, where: where.join(" AND ") };
 }
 
+const ENTITY_CODE = /^NGFM-[A-Z]{2}$/;
+
 const LEDGER_FROM = `FROM fm.ledger_entries l JOIN fm.ledger_accounts a ON a.code = l.account_code JOIN fm.users u ON u.id = l.user_id
+  JOIN fm.legal_entities le ON le.id = l.entity_id
   LEFT JOIN fm.invoices i ON i.id = l.invoice_id LEFT JOIN fm.jobs j ON j.id = l.job_id`;
 
 async function ledger(read: pg.Pool, q: LedgerQuery, all = false) {
@@ -51,7 +55,7 @@ async function ledger(read: pg.Pool, q: LedgerQuery, all = false) {
   const [rows, total] = await Promise.all([
     read.query(
       `SELECT l.seq, l.posted_at, l.account_code, a.name AS account_name, l.debit, l.credit, l.reason, u.display_name AS posted_by, l.device_id,
-              l.entry_group, i.invoice_number, j.reference AS job_reference, l.hash, l.prev_hash
+              l.entry_group, i.invoice_number, j.reference AS job_reference, l.hash, l.prev_hash, le.code AS entity_code, le.currency
          ${LEDGER_FROM} WHERE ${where} ORDER BY l.seq DESC LIMIT ${limit} OFFSET ${offset}`, params),
     read.query(`SELECT count(*)::int AS n, coalesce(sum(l.debit), 0) AS debits, coalesce(sum(l.credit), 0) AS credits ${LEDGER_FROM} WHERE ${where}`, params),
   ]);
@@ -66,7 +70,7 @@ async function rowHashChecks(read: pg.Pool, table: "job_events" | "ledger_entrie
     await c.query("BEGIN READ ONLY");
     await c.query("SET LOCAL timezone = 'UTC'");
     const r = await c.query(
-      `SELECT seq, hash = encode(sha256(convert_to((to_jsonb(t) - 'hash')::text, 'UTF8')), 'hex') AS ok FROM fm.${table} t WHERE ${column} = ANY($1::uuid[])`, [ids]);
+      `SELECT seq, hash = encode(sha256(convert_to(fm.hash_input(to_jsonb(t))::text, 'UTF8')), 'hex') AS ok FROM fm.${table} t WHERE ${column} = ANY($1::uuid[])`, [ids]);
     return { checked: r.rows.length, ok: r.rows.filter((x) => x.ok).length, bad: r.rows.filter((x) => !x.ok).map((x) => Number(x.seq)) };
   } finally {
     await c.query("ROLLBACK").catch(() => undefined);
@@ -125,31 +129,45 @@ async function pack(read: pg.Pool, invoiceId: string) {
 }
 
 export function auditRoutes(app: FastifyInstance, read: pg.Pool) {
-  app.get<{ Querystring: { asAt?: string } }>("/api/audit/overview", async (req) => {
+  // One company in its own currency, or the whole group in pounds (each posting at its day's rate, rounded only at
+  // the end, so the group's debits still equal its credits).
+  app.get<{ Querystring: { asAt?: string; entity?: string } }>("/api/audit/overview", async (req) => {
     const asAt = asAtOf(req.query.asAt);
+    const entity = req.query.entity && ENTITY_CODE.test(req.query.entity) ? req.query.entity : null;
+    const entities = (await read.query("SELECT code, name, short_name, currency FROM fm.legal_entities ORDER BY code DESC")).rows;
+    const chosen = entities.find((e) => e.code === entity) ?? null;
+    const amount = (col: string) => (chosen ? `l.${col}` : `l.${col} * fm.rate_to_gbp(le.currency, (l.posted_at AT TIME ZONE 'Europe/London')::date)`);
     const [tb, counts, statuses, auditor, earliest] = await Promise.all([
       read.query(
-        `SELECT a.code, a.name, a.account_type, coalesce(sum(l.debit), 0) AS debit, coalesce(sum(l.credit), 0) AS credit
-           FROM fm.ledger_accounts a LEFT JOIN fm.ledger_entries l ON l.account_code = a.code AND l.posted_at < ${CUTOFF}
-          GROUP BY a.code, a.name, a.account_type ORDER BY a.code`, [asAt]),
-      read.query(`SELECT (SELECT count(*)::int FROM fm.ledger_entries WHERE posted_at < ${CUTOFF}) AS ledger, (SELECT count(*)::int FROM fm.job_events WHERE occurred_at < ${CUTOFF}) AS events`, [asAt]),
+        `SELECT a.code, a.name, a.account_type, coalesce(sum(${amount("debit")}), 0) AS debit, coalesce(sum(${amount("credit")}), 0) AS credit
+           FROM fm.ledger_accounts a LEFT JOIN (fm.ledger_entries l JOIN fm.legal_entities le ON le.id = l.entity_id)
+             ON l.account_code = a.code AND l.posted_at < ${CUTOFF} AND ($2::text IS NULL OR le.code = $2)
+          GROUP BY a.code, a.name, a.account_type ORDER BY a.code`, [asAt, entity]),
+      read.query(`SELECT (SELECT count(*)::int FROM fm.ledger_entries l JOIN fm.legal_entities le ON le.id = l.entity_id WHERE l.posted_at < ${CUTOFF} AND ($2::text IS NULL OR le.code = $2)) AS ledger,
+                         (SELECT count(*)::int FROM fm.job_events WHERE occurred_at < ${CUTOFF}) AS events`, [asAt, entity]),
       // Invoice status as it stood on the date, rebuilt from the approval log.
       read.query(
         `SELECT s.status, count(*)::int AS n, coalesce(sum(s.gross_total), 0) AS gross FROM (
-           SELECT i.gross_total, coalesce((
+           SELECT CASE WHEN $2::text IS NULL THEN fm.to_gbp(i.gross_total, i.currency, i.created_at::date) ELSE i.gross_total END AS gross_total, coalesce((
              SELECT CASE x.action WHEN 'sent' THEN 'sent' WHEN 'second_approved' THEN 'approved' WHEN 'approval_withdrawn' THEN 'draft'
                                   WHEN 'approved' THEN CASE WHEN x.new_value = 'pending_second_approval' THEN 'pending_second_approval' ELSE 'approved' END END
                FROM fm.invoice_adjustments x WHERE x.invoice_id = i.id AND x.action IN ('approved','second_approved','sent','approval_withdrawn') AND x.created_at < ${CUTOFF}
               ORDER BY x.created_at DESC LIMIT 1), 'draft') AS status
-             FROM fm.invoices i WHERE i.created_at < ${CUTOFF}) s GROUP BY s.status`, [asAt]),
+             FROM fm.invoices i JOIN fm.legal_entities le ON le.id = i.entity_id WHERE i.created_at < ${CUTOFF} AND ($2::text IS NULL OR le.code = $2)) s GROUP BY s.status`, [asAt, entity]),
       read.query("SELECT display_name FROM fm.users WHERE display_name = $1 AND role = 'auditor'", [DEMO_AUDITOR]),
       read.query("SELECT min(posted_at)::date AS d FROM fm.ledger_entries"),
     ]);
-    const accounts = tb.rows.map((r) => ({ code: r.code, name: r.name, type: r.account_type, debit: Number(r.debit), credit: Number(r.credit), balance: Number(r.debit) - Number(r.credit) }));
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const accounts = tb.rows.map((r) => ({ code: r.code, name: r.name, type: r.account_type, debit: r2(Number(r.debit)), credit: r2(Number(r.credit)), balance: r2(Number(r.debit) - Number(r.credit)) }));
+    const sumOf = (col: "debit" | "credit") => r2(tb.rows.reduce((s, r) => s + Number(r[col]), 0));
     return {
       asAt, auditor: auditor.rows[0]?.display_name ?? "Auditor", earliest: earliest.rows[0]?.d ?? null,
+      entity: chosen ? { code: chosen.code, name: chosen.name, shortName: chosen.short_name } : null,
+      entities: entities.map((e) => ({ code: e.code, name: e.name, shortName: e.short_name, currency: e.currency })),
+      currency: chosen?.currency ?? "GBP",
+      converted: !chosen && entities.length > 1,
       trialBalance: accounts,
-      totals: { debit: accounts.reduce((s, a) => s + a.debit, 0), credit: accounts.reduce((s, a) => s + a.credit, 0) },
+      totals: { debit: sumOf("debit"), credit: sumOf("credit") },
       counts: { ledgerEntries: counts.rows[0].ledger, jobEvents: counts.rows[0].events },
       invoices: statuses.rows.map((s) => ({ status: s.status, count: s.n, gross: Number(s.gross) })),
     };
@@ -162,7 +180,7 @@ export function auditRoutes(app: FastifyInstance, read: pg.Pool) {
 
   app.get<{ Querystring: LedgerQuery }>("/api/audit/ledger.csv", async (req, reply) => {
     const r = await ledger(read, req.query, true);
-    const cols = ["seq", "posted_at", "account_code", "account_name", "debit", "credit", "reason", "posted_by", "device_id", "entry_group", "invoice_number", "job_reference", "hash", "prev_hash"];
+    const cols = ["seq", "posted_at", "entity_code", "currency", "account_code", "account_name", "debit", "credit", "reason", "posted_by", "device_id", "entry_group", "invoice_number", "job_reference", "hash", "prev_hash"];
     return reply.header("content-type", "text/csv; charset=utf-8")
       .header("content-disposition", `attachment; filename="northgate-ledger-as-at-${asAtOf(req.query.asAt)}.csv"`)
       .send(csv(cols, r.rows));
@@ -181,7 +199,7 @@ export function auditRoutes(app: FastifyInstance, read: pg.Pool) {
           await c.query("SET LOCAL timezone = 'UTC'");
           const row = (await c.query(
             `SELECT to_jsonb(t) - 'hash' - 'prev_hash' AS data, t.hash AS stored_hash,
-                    encode(sha256(convert_to((to_jsonb(t) - 'hash')::text, 'UTF8')), 'hex') AS recomputed_hash
+                    encode(sha256(convert_to(fm.hash_input(to_jsonb(t))::text, 'UTF8')), 'hex') AS recomputed_hash
                FROM fm.${table} t WHERE t.seq = $1`, [v.first_bad_seq])).rows[0];
           const link = table === "ledger_entries" && row?.data?.invoice_id
             ? (await c.query("SELECT invoice_number FROM fm.invoices WHERE id = $1", [row.data.invoice_id])).rows[0]?.invoice_number : null;

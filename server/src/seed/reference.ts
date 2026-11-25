@@ -373,8 +373,6 @@ export const CHECKLIST_TEMPLATES: { code: string; name: string; phase: "pre_jour
 ];
 
 export const SETTINGS: { key: string; value: unknown; description: string }[] = [
-  { key: "invoice_approval_limit_gbp", value: 5000, description: "Invoices with a net total above this need a second approver (finance)." },
-  { key: "vat_rate", value: 0.2, description: "Standard UK VAT rate applied to invoices." },
   { key: "engineer_cost_rate_gbp_per_hour", value: 38, description: "Assumed internal cost of an engineer hour (wages, van, overheads), used for the cost of repeat visits." },
   { key: "arrival_geofence_m", value: 150, description: "An arrival must be recorded within this distance of a site access point." },
   { key: "company", value: { name: "Northgate FM", note: "Fictional company used for the investor prototype" }, description: "Operating company." },

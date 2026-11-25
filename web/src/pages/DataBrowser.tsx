@@ -11,7 +11,7 @@ interface Summary {
 }
 
 const PAGE_SIZE = 50;
-const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 });
+const gbpFormat = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 });
 const ISO_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH = /^[0-9a-f]{64}$/;
@@ -132,8 +132,8 @@ export function DataBrowser() {
             <div className="grid grid-cols-2 gap-4">
               {[
                 ["Invoices", summary.finance.invoices.toLocaleString("en-GB")],
-                ["Billed (net, 12 months)", gbp.format(Number(summary.finance.billed_net))],
-                ["Trade debtors", gbp.format(Number(summary.finance.debtors))],
+                ["Billed (net, group in £)", gbpFormat.format(Number(summary.finance.billed_net))],
+                ["Trade debtors (group in £)", gbpFormat.format(Number(summary.finance.debtors))],
                 ["Overdue invoices", String(summary.finance.overdue)],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-card border border-ink-700/60 bg-ink-900 p-4">

@@ -52,15 +52,20 @@ describe("seed data", () => {
       (SELECT count(DISTINCT van_id)::int FROM van_stock) vans_with_stock,
       (SELECT count(*)::int FROM jobs WHERE status = 'completed') completed,
       (SELECT min(reported_at)::date - $1::date FROM jobs) earliest_offset`, [TODAY]);
-    // 8 demo engineers plus the Fleet module's drivers across the UK; only the demo engineers' vans carry tracked stock.
-    expect(r).toMatchObject({ customers: 6, sites: 15, assets: 120, engineers: 485, vans: 500, no_van: 0, vans_with_stock: 8 });
+    // UK: 6 customers, 15 sites, 8 demo engineers. Ireland: 2 customers, 4 sites, 3 engineers. The Fleet module's
+    // drivers make 500 vans in all (15 spare, so 485 engineers); only the demo engineers' vans carry tracked stock.
+    expect(r).toMatchObject({ customers: 8, sites: 19, engineers: 485, vans: 500, no_van: 0, vans_with_stock: 11 });
     expect(r.completed).toBeGreaterThan(300);
     expect(r.earliest_offset).toBeLessThanOrEqual(-330);
   });
 
-  it("places every site in Yorkshire or the North East", async () => {
-    const r = await one<{ outside: number }>(owner, "SELECT count(*)::int outside FROM sites WHERE latitude NOT BETWEEN 53.3 AND 55.1 OR longitude NOT BETWEEN -2.2 AND -0.1");
-    expect(r.outside).toBe(0);
+  it("places every UK site in Yorkshire or the North East, and every Irish site around Dublin", async () => {
+    const r = await one<{ uk: number; ie: number; irish: number }>(owner, `SELECT
+      count(*) FILTER (WHERE l.country_code = 'GB' AND (s.latitude NOT BETWEEN 53.3 AND 55.1 OR s.longitude NOT BETWEEN -2.2 AND -0.1))::int uk,
+      count(*) FILTER (WHERE l.country_code = 'IE' AND (s.latitude NOT BETWEEN 53.1 AND 53.6 OR s.longitude NOT BETWEEN -6.8 AND -6.0))::int ie,
+      count(*) FILTER (WHERE l.country_code = 'IE')::int irish
+      FROM sites s JOIN site_address_lookup l ON l.uprn = s.uprn`);
+    expect(r).toEqual({ uk: 0, ie: 0, irish: 4 });
   });
 
   it("gives Sam Patel five jobs today, starting with the boiler fault at Riverside Medical Centre", async () => {
@@ -207,8 +212,8 @@ describe("other constraints", () => {
     try {
       const user = (await c.query("SELECT id FROM users LIMIT 1")).rows[0].id;
       await c.query("BEGIN");
-      await c.query(`INSERT INTO ledger_entries (entry_group, account_code, debit, reason, posted_at, user_id, device_id, idempotency_key)
-        VALUES (gen_random_uuid(), '1200', 100, 'test', now(), $1, 'test-device', 'test:' || gen_random_uuid())`, [user]);
+      await c.query(`INSERT INTO ledger_entries (entry_group, account_code, debit, reason, posted_at, user_id, device_id, idempotency_key, entity_id)
+        VALUES (gen_random_uuid(), '1200', 100, 'test', now(), $1, 'test-device', 'test:' || gen_random_uuid(), (SELECT id FROM legal_entities WHERE code = 'NGFM-UK'))`, [user]);
       await expect(c.query("COMMIT")).rejects.toThrow(/does not balance/);
     } finally {
       await c.query("ROLLBACK").catch(() => undefined);
@@ -223,7 +228,7 @@ describe("other constraints", () => {
   });
 
   it("blocks duplicate company numbers", async () => {
-    await expect(app.query("INSERT INTO customers (organisation_name, company_number, sector, client_manager_id, billing_email) SELECT 'Another name', company_number, sector, client_manager_id, billing_email FROM customers LIMIT 1"))
+    await expect(app.query("INSERT INTO customers (organisation_name, company_number, sector, client_manager_id, billing_email, entity_id) SELECT 'Another name', company_number, sector, client_manager_id, billing_email, entity_id FROM customers LIMIT 1"))
       .rejects.toThrow(/duplicate key/);
   });
 });

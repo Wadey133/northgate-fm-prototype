@@ -15,7 +15,7 @@ const GROUPS: [string, string[]][] = [
   ["People and stock", ["users", "engineers", "engineer_certifications", "van_stock", "parts", "stock_movements", "van_stock_reconciliation"]],
   ["Fleet", ["vans", "vehicle_models", "fleet_batches", "van_assignments", "van_due_dates", "van_events", "van_attachments"]],
   ["Jobs", ["jobs", "job_parts_required", "job_events", "job_time_on_site", "checklist_templates", "checklist_responses"]],
-  ["Finance", ["invoices", "invoice_lines", "invoice_balances", "ledger_accounts", "ledger_entries", "settings"]],
+  ["Finance", ["legal_entities", "fx_rates", "invoices", "invoice_lines", "invoice_balances", "ledger_accounts", "ledger_entries", "settings"]],
 ];
 
 interface Relation {
@@ -123,8 +123,8 @@ export function buildApp(pools: AppDeps): FastifyInstance {
     );
     const finance = await db.query(
       `SELECT (SELECT count(*)::int FROM fm.invoices) AS invoices,
-              (SELECT coalesce(sum(net_total), 0) FROM fm.invoices WHERE status <> 'draft') AS billed_net,
-              (SELECT coalesce(sum(outstanding), 0) FROM fm.invoice_balances) AS debtors,
+              (SELECT coalesce(sum(fm.to_gbp(net_total, currency, coalesce(issue_date, created_at::date))), 0) FROM fm.invoices WHERE status <> 'draft') AS billed_net,
+              (SELECT coalesce(sum(fm.to_gbp(b.outstanding, i.currency, current_date)), 0) FROM fm.invoice_balances b JOIN fm.invoices i ON i.id = b.invoice_id) AS debtors,
               (SELECT count(*)::int FROM fm.invoice_balances WHERE is_overdue) AS overdue`,
     );
     return { samToday: today.rows, finance: finance.rows[0] };

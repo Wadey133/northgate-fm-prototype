@@ -4,13 +4,15 @@ import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
 import { EmptyState, ErrorNote, Lock, Pill } from "../ui/kit";
 import { LiveDot } from "../manager/ActingAs";
-import { ago } from "../manager/format";
+import { ago, money0 } from "../manager/format";
+import { EntitySwitcher, entityParam, useEntity } from "../entity";
 import { BarChart, chartData, LineChart, type ValueFormat } from "./Chart";
 import { FraudAlerts } from "../alerts/FraudAlerts";
 
 interface Headlines {
   revenueThisMonth: number; revenueLastMonth: number; jobsCompletedToday: number; jobsScheduledToday: number;
   firstTimeFixRate: number | null; reactiveVisitsThisMonth: number; aiConfigured: boolean; me: { name: string };
+  currency: string; entity: { code: string; name: string; currency: string } | null;
 }
 interface Answer {
   id: string; question: string; outcome: "answered" | "no_data" | "unanswerable" | "rejected" | "error"; answer: string;
@@ -27,7 +29,6 @@ const SUGGESTIONS = [
   "Which assets are most likely to fail in the next 90 days?",
 ];
 
-const gbp0 = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 }).format(n);
 
 function Tile({ label, value, caption, pulse }: { label: string; value: string; caption: string; pulse: boolean }) {
   return (
@@ -145,9 +146,10 @@ export function Board() {
   const [past, setPast] = useState<Past[]>([]);
   const prev = useRef<string>("");
 
+  const entity = useEntity();
   const loadHeadlines = useCallback(async () => {
     try {
-      const next = await getJson<Headlines>("/api/board/headlines");
+      const next = await getJson<Headlines>(`/api/board/headlines?entity=${entityParam(entity)}`);
       const key = `${next.revenueThisMonth}|${next.jobsCompletedToday}|${next.firstTimeFixRate}`;
       if (prev.current && prev.current !== key) {
         setPulse(true);
@@ -158,7 +160,7 @@ export function Board() {
     } catch (err) {
       setError((err as Error).message);
     }
-  }, []);
+  }, [entity]);
   const loadPast = useCallback(() => getJson<{ questions: Past[] }>("/api/board/history").then((r) => setPast(r.questions)).catch(() => undefined), []);
   useEffect(() => { void loadHeadlines(); void loadPast(); }, [loadHeadlines, loadPast]);
   const connected = useLive(() => void loadHeadlines());
@@ -172,7 +174,7 @@ export function Board() {
     setError(null);
     setAnswer(null);
     try {
-      setAnswer(await postJson<Answer>("/api/board/ask", { question: text }));
+      setAnswer(await postJson<Answer>("/api/board/ask", { question: text, entity: entityParam(entity) }));
       void loadPast();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong");
@@ -186,15 +188,16 @@ export function Board() {
     <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6">
       <div className="mb-6 flex flex-wrap items-end gap-4">
         <div className="mr-auto">
-          <p className="text-sm text-mist-400">Board{h ? ` · ${h.me.name}` : ""}</p>
+          <p className="text-sm text-mist-400">Board{h ? ` · ${h.me.name}` : ""} · {h?.entity ? h.entity.name : "Whole group, figures in £"}</p>
           <h1 className="text-3xl font-semibold tracking-tight">Ask the business</h1>
         </div>
+        <EntitySwitcher className="lg:hidden" />
         <LiveDot connected={connected} />
       </div>
 
       <div className="mb-8 grid gap-4 md:grid-cols-3">
-        <Tile label="Revenue this month" value={h ? gbp0(h.revenueThisMonth) : "–"} pulse={pulse}
-          caption={h ? `Net of VAT, from the ledger · last month ${gbp0(h.revenueLastMonth)}` : ""} />
+        <Tile label={h?.entity ? "Revenue this month" : "Group revenue this month"} value={h ? money0(h.revenueThisMonth, h.currency) : "–"} pulse={pulse}
+          caption={h ? `Net of VAT, from the ledger${h.entity ? "" : ", both companies in £ at each day's rate"} · last month ${money0(h.revenueLastMonth, h.currency)}` : ""} />
         <Tile label="Jobs completed today" value={h ? String(h.jobsCompletedToday) : "–"} pulse={pulse}
           caption={h ? `of ${h.jobsScheduledToday} scheduled · from engineers' departure events` : ""} />
         <Tile label="First-time fix rate" value={ftf === null || ftf === undefined ? "–" : `${ftf.toFixed(1)}%`} pulse={pulse}

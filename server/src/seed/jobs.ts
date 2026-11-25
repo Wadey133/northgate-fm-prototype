@@ -7,7 +7,100 @@ import {
   addMinutes, coord, dayFromIso, dayOfYear, distanceKm, isWorkingDay, isoFromDay, jitter, londonInstant, money, must, round2, weekday,
   type Day, type LatLng,
 } from "./util.js";
-import type { Asset, Engineer, PartNeed, PlannedJob, Row, SeedContext } from "./model.js";
+import type { Asset, Engineer, PartNeed, PlannedJob, Row, SeedContext, Site } from "./model.js";
+
+/**
+ * What the field-service generator needs. The UK step builds one from the shared SeedContext; the Ireland step builds
+ * its own, with its own random stream, sites, engineers, users, prices and ledger, so it never shifts UK data.
+ */
+export type FieldKit = Pick<SeedContext, "rng" | "t" | "today" | "start" | "now" | "U" | "D" | "idem" | "P" | "C" | "templateId" | "post" | "recordPurchase" | "allEvents" | "allMovements"> & {
+  sites: Site[];
+  engineers: Engineer[];
+  jobs: PlannedJob[];
+  /** User key of the helpdesk scheduler, who books jobs and restocks vans. */
+  schedulerKey: string;
+};
+
+export const kitFromContext = (ctx: SeedContext): FieldKit => ({ ...ctx, sites: ctx.sites, engineers: ctx.engineers, jobs: ctx.jobs, schedulerKey: "joanne" });
+
+const nextWorkingDay = (d: Day) => { let x = d; while (!isWorkingDay(x)) x++; return x; };
+const prio = { P1: 0, P2: 1, P3: 2, P4: 3 };
+
+/** A job planner bound to one kit: every new job takes an id from the kit's stream and joins its job list. */
+export function jobPlanner(k: FieldKit) {
+  const resolveParts = (chances: PartChance[]): PartNeed[] => {
+    const out: PartNeed[] = [];
+    for (const [code, chance, minQ, maxQ] of chances) if (k.rng.chance(chance)) out.push({ code, qty: k.rng.int(minQ ?? 1, maxQ ?? minQ ?? 1) });
+    return out;
+  };
+  const newJob = (j: Omit<PlannedJob, "id" | "events" | "movements">): PlannedJob => {
+    const job: PlannedJob = { ...j, id: k.rng.uuid(), events: [], movements: [] };
+    k.jobs.push(job);
+    return job;
+  };
+  return { resolveParts, newJob };
+}
+
+/** A year of planned maintenance (from each asset's schedule) and reactive faults (seasonal, worse on older kit). */
+export function planRoutineJobs(k: FieldKit, skip: { planned?: (asset: Asset, day: Day) => boolean; reactive?: (site: Site, asset: Asset, day: Day) => boolean } = {}) {
+  const { rng, today, start } = k;
+  const { resolveParts, newJob } = jobPlanner(k);
+  for (const site of k.sites) {
+    for (const asset of site.assets) {
+      const plan = PLANNED[asset.type];
+      const period = Math.round(365 / plan.perYear);
+      const phase = rng.int(0, period - 1);
+      let kk = 0;
+      for (let d = start + phase; d <= today + 14; d += period, kk++) {
+        if (skip.planned?.(asset, d)) continue;
+        const day = nextWorkingDay(d);
+        newJob({ site, asset, jobType: "planned", priority: asset.type === "water_heater" ? "P3" : "P4", title: plan.title(kk), description: `Planned maintenance from the PPM schedule (${plan.perYear}x per year).`, reportedAt: londonInstant(day - 28, 9 * 60), targetDay: day, skill: SKILL_FOR[asset.type], parts: resolveParts(plan.parts(kk)), workMinutes: rng.int(...plan.minutes(kk)), cancelled: day < today && rng.chance(0.02) });
+      }
+    }
+  }
+  for (let d = start; d < today; d++) {
+    const winter = (1 + Math.cos((2 * Math.PI * (dayOfYear(d) - 15)) / 365)) / 2;
+    for (const site of k.sites) {
+      for (const asset of site.assets) {
+        if (skip.reactive?.(site, asset, d)) continue;
+        let p = REACTIVE_BASE[asset.type] * GRADE_FACTOR[asset.grade];
+        if (asset.type === "boiler" || asset.type === "heat_exchanger") p *= 0.3 + 1.5 * winter;
+        if (asset.type === "chiller") p *= 0.3 + 1.6 * (1 - winter);
+        if (!rng.chance(p)) continue;
+        const fault = rng.pick(FAULTS[asset.type]);
+        const vulnerable = ["Care home", "GP surgery", "Health centre", "Primary care centre"].includes(site.def.siteType);
+        const priority = asset.type === "boiler" && winter > 0.5 ? (vulnerable ? "P1" : "P2") : asset.type === "water_heater" && fault.title.includes("hot") ? "P2" : rng.pick(["P2", "P3", "P3", "P4"] as const);
+        const reportedAt = londonInstant(d, rng.int(6 * 60, 17 * 60));
+        const target = priority === "P1" || priority === "P2" ? d : d + rng.int(1, priority === "P3" ? 2 : 5);
+        newJob({ site, asset, jobType: "reactive", priority, title: fault.title, description: fault.description, reportedAt, targetDay: nextWorkingDay(target), skill: SKILL_FOR[asset.type], parts: resolveParts(fault.parts), workMinutes: rng.int(...fault.minutes) });
+      }
+    }
+  }
+}
+
+/** Engineers' booked load per day, shared between hand-made bookings and the assignment pass. */
+export function dayBook() {
+  const load = new Map<string, number>();
+  const capacity = (e: Engineer, d: Day) => load.get(`${e.id}|${d}`) ?? 0;
+  const book = (e: Engineer, d: Day, n = 1) => load.set(`${e.id}|${d}`, capacity(e, d) + n);
+  return { capacity, book };
+}
+
+/** Give every unassigned job the nearest engineer with the skill (sometimes the second nearest) on a day with room. */
+export function assignJobs(k: FieldKit, days: ReturnType<typeof dayBook>) {
+  for (const job of [...k.jobs].sort((a, b) => a.targetDay - b.targetDay || prio[a.priority] - prio[b.priority])) {
+    if (job.day !== undefined) continue;
+    const candidates = k.engineers.filter((e) => e.def.skills.includes(job.skill) || (job.skill === "water_hygiene" && e.def.skills.includes("gas")))
+      .sort((a, b) => distanceKm(a.def.home, job.site.point) - distanceKm(b.def.home, job.site.point));
+    const chosen = candidates.length > 1 && k.rng.chance(0.2) ? must(candidates[1], "candidate") : must(candidates[0], `engineer with ${job.skill}`);
+    let d = job.targetDay;
+    const cap = job.priority === "P1" || job.priority === "P2" ? 5 : 4;
+    while (!isWorkingDay(d) || days.capacity(chosen, d) >= cap) d++;
+    job.engineer = chosen;
+    job.day = d;
+    days.book(chosen, d);
+  }
+}
 
 const SKILL_FOR: Record<AssetType, Skill> = {
   boiler: "gas", water_heater: "water_hygiene", chiller: "refrigeration", pump: "hvac", ahu: "hvac",
@@ -75,61 +168,18 @@ const GRADE_FACTOR = { A: 0.6, B: 0.9, C: 1.3, D: 1.8 } as const;
 const SLA_HOURS = { P1: 4, P2: 24, P3: 72, P4: 168 } as const;
 
 export function seedJobs(ctx: SeedContext) {
-  const { rng, t, today, start, now, U, D, idem, sites, siteByKey, assetAt, P, C, engineers, eng, templateId, post, recordPurchase } = ctx;
-  const preTaskTemplate = (type: AssetType) => CHECKLIST_TEMPLATES.find((c) => c.phase === "pre_task" && c.assetType === type) ?? must(CHECKLIST_TEMPLATES.find((c) => c.code === "PT-GEN"), "PT-GEN");
-
-  // ------------------------------------------------------------ job planning
-  const jobs = ctx.jobs;
-  const resolveParts = (chances: PartChance[]): PartNeed[] => {
-    const out: PartNeed[] = [];
-    for (const [code, chance, minQ, maxQ] of chances) if (rng.chance(chance)) out.push({ code, qty: rng.int(minQ ?? 1, maxQ ?? minQ ?? 1) });
-    return out;
-  };
-  const nextWorkingDay = (d: Day) => { let x = d; while (!isWorkingDay(x)) x++; return x; };
-  const newJob = (j: Omit<PlannedJob, "id" | "events" | "movements">): PlannedJob => {
-    const job: PlannedJob = { ...j, id: rng.uuid(), events: [], movements: [] };
-    jobs.push(job);
-    return job;
-  };
+  const { today, U, D, siteByKey, assetAt, eng } = ctx;
+  const k = kitFromContext(ctx);
+  const { newJob } = jobPlanner(k);
 
   // Assets with a hand-made job today: keep their recent history clear so sensor stories make sense.
   const samTodayAssets = new Set([assetAt("rmc", "B-01").id, assetAt("hhc", "WH-01").id, assetAt("cdw", "P-02").id, assetAt("cbs", "AHU-01").id, assetAt("rmc", "PU-01").id]);
 
-  // Planned maintenance
-  for (const site of sites) {
-    for (const asset of site.assets) {
-      const plan = PLANNED[asset.type];
-      const period = Math.round(365 / plan.perYear);
-      const phase = rng.int(0, period - 1);
-      let k = 0;
-      for (let d = start + phase; d <= today + 14; d += period, k++) {
-        if (samTodayAssets.has(asset.id) && d > today - 110) continue;
-        const day = nextWorkingDay(d);
-        newJob({ site, asset, jobType: "planned", priority: asset.type === "water_heater" ? "P3" : "P4", title: plan.title(k), description: `Planned maintenance from the PPM schedule (${plan.perYear}x per year).`, reportedAt: londonInstant(day - 28, 9 * 60), targetDay: day, skill: SKILL_FOR[asset.type], parts: resolveParts(plan.parts(k)), workMinutes: rng.int(...plan.minutes(k)), cancelled: day < today && rng.chance(0.02) });
-      }
-    }
-  }
-
-  // Reactive faults, seasonal and worse on older kit
-  for (let d = start; d < today; d++) {
-    const winter = (1 + Math.cos((2 * Math.PI * (dayOfYear(d) - 15)) / 365)) / 2;
-    for (const site of sites) {
-      for (const asset of site.assets) {
-        if (samTodayAssets.has(asset.id) && d > today - 60) continue;
-        if (site.def.key === "lhh" && asset.tag === "WH-01") continue; // its fault is hand-made below
-        let p = REACTIVE_BASE[asset.type] * GRADE_FACTOR[asset.grade];
-        if (asset.type === "boiler" || asset.type === "heat_exchanger") p *= 0.3 + 1.5 * winter;
-        if (asset.type === "chiller") p *= 0.3 + 1.6 * (1 - winter);
-        if (!rng.chance(p)) continue;
-        const fault = rng.pick(FAULTS[asset.type]);
-        const vulnerable = ["Care home", "GP surgery", "Health centre"].includes(site.def.siteType);
-        const priority = asset.type === "boiler" && winter > 0.5 ? (vulnerable ? "P1" : "P2") : asset.type === "water_heater" && fault.title.includes("hot") ? "P2" : rng.pick(["P2", "P3", "P3", "P4"] as const);
-        const reportedAt = londonInstant(d, rng.int(6 * 60, 17 * 60));
-        const target = priority === "P1" || priority === "P2" ? d : d + rng.int(1, priority === "P3" ? 2 : 5);
-        newJob({ site, asset, jobType: "reactive", priority, title: fault.title, description: fault.description, reportedAt, targetDay: nextWorkingDay(target), skill: SKILL_FOR[asset.type], parts: resolveParts(fault.parts), workMinutes: rng.int(...fault.minutes) });
-      }
-    }
-  }
+  // A year of planned maintenance and reactive faults, keeping today's story assets clear.
+  planRoutineJobs(k, {
+    planned: (asset, d) => samTodayAssets.has(asset.id) && d > today - 110,
+    reactive: (site, asset, d) => (samTodayAssets.has(asset.id) && d > today - 60) || (site.def.key === "lhh" && asset.tag === "WH-01"), // lhh's fault is hand-made below
+  });
 
   // Hand-made: Larkspur House hot water excursion in July (sensor story + resolved alert)
   const lhhDay = nextWorkingDay(dayFromIso(`${isoFromDay(today - 140).slice(0, 4)}-07-15`));
@@ -163,37 +213,59 @@ export function seedJobs(ctx: SeedContext) {
   const samJobs = samSpecs.map((s, i) => newJob({ scheduledBy: i === 2 ? "hannah" : undefined, site: siteByKey(s.site), asset: assetAt(s.site, s.tag), jobType: s.jobType, priority: s.priority, title: s.title, description: s.description, reportedAt: londonInstant(s.reported[0], s.reported[1]), targetDay: today, skill: SKILL_FOR[assetAt(s.site, s.tag).type], parts: s.parts, workMinutes: s.minutes, engineer: sam, special: "sam_today", fixedStart: s.start, day: today }));
 
   // ------------------------------------------------------------ assign engineers and days
-  const load = new Map<string, number>();
-  const capacity = (e: Engineer, d: Day) => load.get(`${e.id}|${d}`) ?? 0;
-  const book = (e: Engineer, d: Day, n = 1) => load.set(`${e.id}|${d}`, capacity(e, d) + n);
-  book(eng("dan"), fakeDay);
-  book(eng("tom"), limitDay, 99);
-  book(sam, today, 99);
-  book(eng("liam"), bigDay, 99);
-  book(eng("tom"), pendDay, 99);
+  const days = dayBook();
+  days.book(eng("dan"), fakeDay);
+  days.book(eng("tom"), limitDay, 99);
+  days.book(sam, today, 99);
+  days.book(eng("liam"), bigDay, 99);
+  days.book(eng("tom"), pendDay, 99);
   pendJob.day = pendDay;
   bigJob.day = bigDay;
   fakeJob.day = fakeDay;
   limitJob.day = limitDay;
-  const prio = { P1: 0, P2: 1, P3: 2, P4: 3 };
-  for (const job of [...jobs].sort((a, b) => a.targetDay - b.targetDay || prio[a.priority] - prio[b.priority])) {
-    if (job.day !== undefined) continue;
-    const candidates = engineers.filter((e) => e.def.skills.includes(job.skill) || (job.skill === "water_hygiene" && e.def.skills.includes("gas")))
-      .sort((a, b) => distanceKm(a.def.home, job.site.point) - distanceKm(b.def.home, job.site.point));
-    const chosen = candidates.length > 1 && rng.chance(0.2) ? must(candidates[1], "candidate") : must(candidates[0], `engineer with ${job.skill}`);
-    let d = job.targetDay;
-    const cap = job.priority === "P1" || job.priority === "P2" ? 5 : 4;
-    while (!isWorkingDay(d) || capacity(chosen, d) >= cap) d++;
-    job.engineer = chosen;
-    job.day = d;
-    book(chosen, d);
-  }
+  assignJobs(k, days);
 
   // ------------------------------------------------------------ simulate each engineer's days
+  const { move } = simulateDays(k);
+
+  // Make sure Sam's van has what today's jobs need, except the seal kit he never carries.
+  {
+    const at = londonInstant(today, 6 * 60 + 40);
+    let cost = 0;
+    const need = new Map<string, number>();
+    for (const j of samJobs) for (const p of j.parts) need.set(p.code, (need.get(p.code) ?? 0) + p.qty);
+    for (const [code, qty] of need) {
+      if (!sam.profile.has(code)) continue;
+      const have = sam.stock.get(code) ?? 0;
+      if (have < qty) {
+        move({ code, fromType: "supplier", toType: "van", toVan: sam.vanId, qty: qty - have, reason: "Top-up for today's jobs", at, user: U("joanne"), device: D("joanne") });
+        sam.stock.set(code, qty);
+        cost += (qty - have) * ctx.C(code);
+      }
+    }
+    if (cost > 0) ctx.recordPurchase(at, round2(cost), `Top-up, van ${sam.def.van.registration}`);
+  }
+
+  writeJobRows(k, 240001);
+  writeVanStock(k);
+  ctx.story = { samJobs, lhhJob, fakeJob };
+}
+
+const preTaskTemplate = (type: AssetType) => CHECKLIST_TEMPLATES.find((c) => c.phase === "pre_task" && c.assetType === type) ?? must(CHECKLIST_TEMPLATES.find((c) => c.code === "PT-GEN"), "PT-GEN");
+
+/**
+ * Simulates every engineer's working days, event by event: opening van stock, Monday restocks, the pre-journey check,
+ * trade-counter collections, travel, arrival, checklists, work, parts, photos, sign-off and leaving. Returns the
+ * stock-movement helper for callers that add story movements afterwards.
+ */
+export function simulateDays(k: FieldKit) {
+  const { rng, t, today, start, U, D, idem, P, C, templateId, post, recordPurchase, engineers } = k;
+  const jobs = k.jobs;
   const responses = t.checklist_responses;
-  const allEvents = ctx.allEvents;
-  const allMovements = ctx.allMovements;
-  const joanne = U("joanne");
+  const allEvents = k.allEvents;
+  const allMovements = k.allMovements;
+  const joanne = U(k.schedulerKey);
+  const joanneDevice = D(k.schedulerKey);
 
   const move = (m: { code: string; fromType: string; fromVan?: string; toType: string; toVan?: string; qty: number; unitCost?: number; jobId?: string; reason: string; at: Date; user: string; device: string }): Row => {
     const row: Row = { id: rng.uuid(), part_id: P(m.code), from_type: m.fromType, from_van_id: m.fromVan ?? null, to_type: m.toType, to_van_id: m.toVan ?? null, quantity: m.qty, unit_cost: money(m.unitCost ?? C(m.code)), job_id: m.jobId ?? null, reason: m.reason, occurred_at: m.at, user_id: m.user, device_id: m.device, idempotency_key: idem(m.device) };
@@ -226,7 +298,7 @@ export function seedJobs(ctx: SeedContext) {
     let cost = 0;
     for (const [code, [, max]] of e.profile) {
       if (max === 0) continue;
-      move({ code, fromType: "supplier", toType: "van", toVan: e.vanId, qty: max, reason: "Opening van stock", at: opening, user: joanne, device: D("joanne") });
+      move({ code, fromType: "supplier", toType: "van", toVan: e.vanId, qty: max, reason: "Opening van stock", at: opening, user: joanne, device: joanneDevice });
       e.stock.set(code, max);
       cost += max * C(code);
     }
@@ -248,7 +320,7 @@ export function seedJobs(ctx: SeedContext) {
         for (const [code, [min, max]] of e.profile) {
           const have = e.stock.get(code) ?? 0;
           if (have <= min && max > have) {
-            move({ code, fromType: "supplier", toType: "van", toVan: e.vanId, qty: max - have, reason: "Weekly van restock", at, user: joanne, device: D("joanne") });
+            move({ code, fromType: "supplier", toType: "van", toVan: e.vanId, qty: max - have, reason: "Weekly van restock", at, user: joanne, device: joanneDevice });
             e.stock.set(code, max);
             cost += (max - have) * C(code);
           }
@@ -321,27 +393,14 @@ export function seedJobs(ctx: SeedContext) {
     }
   }
 
-  // Make sure Sam's van has what today's jobs need, except the seal kit he never carries.
-  {
-    const at = londonInstant(today, 6 * 60 + 40);
-    let cost = 0;
-    const need = new Map<string, number>();
-    for (const j of samJobs) for (const p of j.parts) need.set(p.code, (need.get(p.code) ?? 0) + p.qty);
-    for (const [code, qty] of need) {
-      if (!sam.profile.has(code)) continue;
-      const have = sam.stock.get(code) ?? 0;
-      if (have < qty) {
-        move({ code, fromType: "supplier", toType: "van", toVan: sam.vanId, qty: qty - have, reason: "Top-up for today's jobs", at, user: joanne, device: D("joanne") });
-        sam.stock.set(code, qty);
-        cost += (qty - have) * C(code);
-      }
-    }
-    if (cost > 0) recordPurchase(at, round2(cost), `Top-up, van ${sam.def.van.registration}`);
-  }
+  return { move };
+}
 
-  // ------------------------------------------------------------ jobs rows
-  const scheduler = joanne;
-  const sortedJobs = [...jobs].sort((a, b) => a.reportedAt.getTime() - b.reportedAt.getTime());
+/** The jobs rows (references from refStart, in order reported) and parts still needed for future jobs. */
+export function writeJobRows(k: FieldKit, refStart: number) {
+  const { t, today, U, P } = k;
+  const scheduler = U(k.schedulerKey);
+  const sortedJobs = [...k.jobs].sort((a, b) => a.reportedAt.getTime() - b.reportedAt.getTime());
   sortedJobs.forEach((j, i) => {
     const day = must(j.day, "day");
     const completed = day < today && !j.cancelled;
@@ -350,7 +409,7 @@ export function seedJobs(ctx: SeedContext) {
       ? new Date(Math.floor((j.workStart.getTime() - 20 * 60_000) / (15 * 60_000)) * 15 * 60_000)
       : londonInstant(day, startMin);
     const schedEnd = addMinutes(schedStart, Math.ceil((j.workMinutes + 30) / 15) * 15);
-    const ref = `NG-${String(240001 + i).padStart(6, "0")}`;
+    const ref = `NG-${String(refStart + i).padStart(6, "0")}`;
     j.reference = ref;
     t.jobs.push({
       id: j.id, reference: ref, site_id: j.site.id, asset_id: j.asset.id, job_type: j.jobType, priority: j.priority,
@@ -361,13 +420,14 @@ export function seedJobs(ctx: SeedContext) {
     });
     if (day >= today) for (const p of j.parts) t.job_parts_required.push({ job_id: j.id, part_id: P(p.code), quantity: p.qty });
   });
+}
 
-  // ------------------------------------------------------------ van stock (derived from movements)
-  for (const e of engineers) {
+/** Van stock rows, derived from the simulated movements. */
+export function writeVanStock(k: FieldKit) {
+  for (const e of k.engineers) {
     for (const [code, [min, max]] of e.profile) {
-      t.van_stock.push({ van_id: e.vanId, part_id: P(code), quantity: e.stock.get(code) ?? 0, min_qty: min, max_qty: Math.max(max, 1), updated_at: now });
+      k.t.van_stock.push({ van_id: e.vanId, part_id: k.P(code), quantity: e.stock.get(code) ?? 0, min_qty: min, max_qty: Math.max(max, 1), updated_at: k.now });
     }
   }
-
-  ctx.story = { samJobs, lhhJob, fakeJob };
 }
+

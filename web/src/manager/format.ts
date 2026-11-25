@@ -1,5 +1,8 @@
-export const gbp = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(n);
-export const gbp0 = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 }).format(n);
+/** An amount in its currency (GBP for Northgate FM Ltd, EUR for Northgate FM Ireland), to the penny or cent. */
+export const money = (n: number, currency = "GBP") => new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(n);
+/** The same, rounded to whole pounds or euro. */
+export const money0 = (n: number, currency = "GBP") => new Intl.NumberFormat("en-GB", { style: "currency", currency, maximumFractionDigits: 0 }).format(n);
+export const currencySymbol = (currency = "GBP") => (currency === "EUR" ? "€" : "£");
 export const dateShort = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" }) : "–";
 export const dateTime = (iso: string | null | undefined) =>

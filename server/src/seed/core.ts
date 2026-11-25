@@ -3,10 +3,88 @@
 
 import {
   ASSET_TEMPLATES, CHECKLIST_TEMPLATES, CONNECTIONS, CUSTOMERS, ENGINEERS, LEDGER_ACCOUNTS, LIBRARY, LIFECYCLE, MAKES, PARTS,
-  SETTINGS, SITES, USERS, VAN_STOCK_PROFILE, type Skill,
+  SETTINGS, SITES, USERS, VAN_STOCK_PROFILE, type EngineerDef, type SiteDef, type Skill,
 } from "./reference.js";
 import { coord, dayFromIso, isoFromDay, londonInstant, money, must, offset, round2, Rng, type Day } from "./util.js";
 import { TABLE_ORDER, type Asset, type Engineer, type Row, type SeedContext, type Site, type Tables } from "./model.js";
+
+/**
+ * One site from the address lookup: the lookup row, the site, its access points, its plant (from the template) and
+ * how the plant is connected. Shared by the UK core step and the Ireland step. The random draws happen in a fixed
+ * order, so the same stream always gives the same site.
+ */
+export function addSite(o: { rng: Rng; t: Tables; setupAt: Date; createdBy: string; customerId: string; serials: Set<string>; country?: "IE"; sensors?: boolean }, s: SiteDef): Site {
+  const { rng, t, setupAt, createdBy } = o;
+  const a = s.address;
+  t.site_address_lookup.push({ uprn: a.uprn, building_name: a.building ?? null, street: a.street, locality: a.locality ?? null, town: a.town, county: a.county, postcode: a.postcode, latitude: coord(a.lat), longitude: coord(a.lng), ...(o.country ? { country_code: o.country } : {}) });
+  const id = rng.uuid();
+  t.sites.push({ id, uprn: a.uprn, customer_id: o.customerId, name: s.name, site_type: s.siteType, latitude: coord(a.lat), longitude: coord(a.lng), created_at: setupAt, created_by: createdBy, updated_at: setupAt });
+  const point = { lat: a.lat, lng: a.lng };
+  let primaryAp: Site["primaryAp"] | undefined;
+  for (const [i, ap] of s.accessPoints.entries()) {
+    const apId = rng.uuid();
+    const p = offset(point, ap.north, ap.east);
+    if (i === 0) primaryAp = { id: apId, point: p };
+    t.access_points.push({ id: apId, site_id: id, label: ap.label, latitude: coord(p.lat), longitude: coord(p.lng), three_word_label: ap.words, instructions: ap.instructions, photo_url: `/placeholders/access-points/${s.code.toLowerCase()}-${i + 1}.jpg`, is_primary: i === 0, created_at: setupAt, created_by: createdBy, updated_at: setupAt });
+  }
+  const site: Site = { def: s, id, point, primaryAp: must(primaryAp, `access point for ${s.key}`), customerKey: s.customer, assets: [] };
+  for (const slot of ASSET_TEMPLATES[s.template]) {
+    const mm = rng.pick(MAKES[slot.type]);
+    let year = rng.int(2008, 2023);
+    if (s.key === "rmc" && slot.tag === "B-01") year = 2011;
+    if (s.key === "cdw" && slot.tag === "P-02") year = 2013;
+    const age = 2026 - year;
+    const grade = (age < 5 ? rng.pick(["A", "B"]) : age <= 10 ? rng.pick(["B", "B", "C"]) : rng.pick(["C", "C", "D"])) as Asset["grade"];
+    let serial = "";
+    do serial = `${mm.serialPrefix}${year}${String(rng.int(100000, 999999))}`; while (o.serials.has(serial));
+    o.serials.add(serial);
+    const sensors = o.sensors === false ? [] : slot.sensors;
+    const asset: Asset = { id: rng.uuid(), siteKey: s.key, tag: slot.tag, type: slot.type, grade, sensors, installYear: year };
+    site.assets.push(asset);
+    const installDay = dayFromIso(`${year}-${String(rng.int(1, 12)).padStart(2, "0")}-${String(rng.int(1, 28)).padStart(2, "0")}`);
+    t.assets.push({ id: asset.id, site_id: id, tag: slot.tag, asset_type: slot.type, name: slot.name, location: slot.location, make: mm.make, model: rng.pick(mm.models), serial_number: serial, install_date: isoFromDay(installDay), condition_grade: grade, qr_code: `NGFM:${s.code}:${slot.tag}`, has_sensors: sensors.length > 0, created_at: setupAt, created_by: createdBy, updated_at: setupAt,
+      system: LIFECYCLE[slot.type].system, asset_class: "plant", expected_life_years: LIFECYCLE[slot.type].life, replacement_cost: money(LIFECYCLE[slot.type].cost) });
+  }
+  for (const [from, to, medium] of CONNECTIONS[s.template]) {
+    const fa = must(site.assets.find((x) => x.tag === from), from);
+    const ta = must(site.assets.find((x) => x.tag === to), to);
+    t.asset_connections.push({ id: rng.uuid(), site_id: id, from_asset_id: fa.id, to_asset_id: ta.id, medium, created_at: setupAt });
+  }
+  return site;
+}
+
+const CERT_FOR: Record<Skill, string> = { gas: "gas_safe", refrigeration: "f_gas_cat1", electrical: "18th_edition", water_hygiene: "legionella_control", hvac: "confined_spaces" };
+
+/**
+ * One engineer: their van, engineer record, certifications and van stock profile. Shared by the UK core step and the
+ * Ireland step (where the gas registration is RGII rather than Gas Safe). expiryOverride lets a story pin a date.
+ */
+export function addEngineer(o: { rng: Rng; t: Tables; today: Day; setupAt: Date; userId: string; gasCert?: "gas_safe" | "rgii"; expiryOverride?: (certType: string, drawn: Day) => Day }, e: EngineerDef): Engineer {
+  const { rng, t, today, setupAt } = o;
+  const vanId = rng.uuid();
+  t.vans.push({ id: vanId, registration: e.van.registration, make_model: e.van.makeModel, depot: e.van.depot, created_at: setupAt, updated_at: setupAt });
+  const id = rng.uuid();
+  t.engineers.push({ id, user_id: o.userId, employee_number: e.employeeNumber, skills: e.skills, home_area: e.homeArea, home_latitude: coord(e.home.lat), home_longitude: coord(e.home.lng), van_id: vanId, phone_device_id: e.phone, created_at: setupAt, updated_at: setupAt });
+  const gasCert = o.gasCert ?? "gas_safe";
+  const certTypes = [...new Set([...e.skills.map((s) => (s === "gas" ? gasCert : CERT_FOR[s])), "asbestos_awareness", "cscs"])];
+  for (const ct of certTypes) {
+    let expires = today + rng.int(75, 900);
+    if (o.expiryOverride) expires = o.expiryOverride(ct, expires);
+    const validYears = ct === "gas_safe" || ct === "rgii" ? 1 : ct === "cscs" ? 5 : 3;
+    const issued = expires - validYears * 365;
+    const ref = ct === "gas_safe" || ct === "rgii" ? String(rng.int(500000, 599999)) : `${ct.toUpperCase().replace(/_/g, "")}-${rng.int(10000, 99999)}`;
+    t.engineer_certifications.push({ id: rng.uuid(), engineer_id: id, cert_type: ct, reference: ref, issued_on: isoFromDay(issued), expires_on: isoFromDay(expires), created_at: setupAt });
+  }
+  const profile = new Map<string, [number, number]>();
+  for (const [code, range] of Object.entries(VAN_STOCK_PROFILE)) {
+    const cat = code.slice(3, 6);
+    if (cat === "BLR" && !e.skills.includes("gas")) continue;
+    if (cat === "CHL" && !e.skills.includes("refrigeration")) continue;
+    if (e.key === "sam" && code === "NG-PMP-0201") continue; // Sam's van never carries seal kits (shows "collect from trade counter")
+    profile.set(code, range);
+  }
+  return { def: e, id, userId: o.userId, vanId, stock: new Map(), profile };
+}
 
 export function seedCore(today: Day, seed: number): SeedContext {
   const rng = new Rng(seed);
@@ -54,43 +132,7 @@ export function seedCore(today: Day, seed: number): SeedContext {
   // ------------------------------------------------------------ sites, access points, assets
   const sites: Site[] = [];
   const serials = new Set<string>();
-  for (const s of SITES) {
-    const a = s.address;
-    t.site_address_lookup.push({ uprn: a.uprn, building_name: a.building ?? null, street: a.street, locality: a.locality ?? null, town: a.town, county: a.county, postcode: a.postcode, latitude: coord(a.lat), longitude: coord(a.lng) });
-    const id = rng.uuid();
-    t.sites.push({ id, uprn: a.uprn, customer_id: must(customerId.get(s.customer), s.customer), name: s.name, site_type: s.siteType, latitude: coord(a.lat), longitude: coord(a.lng), created_at: setupAt, created_by: U("joanne"), updated_at: setupAt });
-    const point = { lat: a.lat, lng: a.lng };
-    let primaryAp: Site["primaryAp"] | undefined;
-    for (const [i, ap] of s.accessPoints.entries()) {
-      const apId = rng.uuid();
-      const p = offset(point, ap.north, ap.east);
-      if (i === 0) primaryAp = { id: apId, point: p };
-      t.access_points.push({ id: apId, site_id: id, label: ap.label, latitude: coord(p.lat), longitude: coord(p.lng), three_word_label: ap.words, instructions: ap.instructions, photo_url: `/placeholders/access-points/${s.code.toLowerCase()}-${i + 1}.jpg`, is_primary: i === 0, created_at: setupAt, created_by: U("joanne"), updated_at: setupAt });
-    }
-    const site: Site = { def: s, id, point, primaryAp: must(primaryAp, `access point for ${s.key}`), customerKey: s.customer, assets: [] };
-    for (const slot of ASSET_TEMPLATES[s.template]) {
-      const mm = rng.pick(MAKES[slot.type]);
-      let year = rng.int(2008, 2023);
-      if (s.key === "rmc" && slot.tag === "B-01") year = 2011;
-      if (s.key === "cdw" && slot.tag === "P-02") year = 2013;
-      const age = 2026 - year;
-      const grade = (age < 5 ? rng.pick(["A", "B"]) : age <= 10 ? rng.pick(["B", "B", "C"]) : rng.pick(["C", "C", "D"])) as Asset["grade"];
-      let serial = "";
-      do serial = `${mm.serialPrefix}${year}${String(rng.int(100000, 999999))}`; while (serials.has(serial));
-      serials.add(serial);
-      const asset: Asset = { id: rng.uuid(), siteKey: s.key, tag: slot.tag, type: slot.type, grade, sensors: slot.sensors, installYear: year };
-      site.assets.push(asset);
-      const installDay = dayFromIso(`${year}-${String(rng.int(1, 12)).padStart(2, "0")}-${String(rng.int(1, 28)).padStart(2, "0")}`);
-      t.assets.push({ id: asset.id, site_id: id, tag: slot.tag, asset_type: slot.type, name: slot.name, location: slot.location, make: mm.make, model: rng.pick(mm.models), serial_number: serial, install_date: isoFromDay(installDay), condition_grade: grade, qr_code: `NGFM:${s.code}:${slot.tag}`, has_sensors: slot.sensors.length > 0, created_at: setupAt, created_by: U("joanne"), updated_at: setupAt,
-        system: LIFECYCLE[slot.type].system, asset_class: "plant", expected_life_years: LIFECYCLE[slot.type].life, replacement_cost: money(LIFECYCLE[slot.type].cost) });
-    }
-    for (const [from, to, medium] of CONNECTIONS[s.template]) {
-      const fa = must(site.assets.find((x) => x.tag === from), from);
-      const ta = must(site.assets.find((x) => x.tag === to), to);
-      t.asset_connections.push({ id: rng.uuid(), site_id: id, from_asset_id: fa.id, to_asset_id: ta.id, medium, created_at: setupAt });
-    }
-    sites.push(site);
-  }
+  for (const sd of SITES) sites.push(addSite({ rng, t, setupAt, createdBy: U("joanne"), customerId: must(customerId.get(sd.customer), sd.customer), serials }, sd));
   const siteByKey = (key: string) => must(sites.find((s) => s.def.key === key), `site ${key}`);
   const assetAt = (siteKey: string, tag: string) => must(siteByKey(siteKey).assets.find((a) => a.tag === tag), `${siteKey} ${tag}`);
 
@@ -107,33 +149,12 @@ export function seedCore(today: Day, seed: number): SeedContext {
   const C = (code: string) => must(partCost.get(code), `cost ${code}`);
 
   const engineers: Engineer[] = [];
-  const CERT_FOR: Record<Skill, string> = { gas: "gas_safe", refrigeration: "f_gas_cat1", electrical: "18th_edition", water_hygiene: "legionella_control", hvac: "confined_spaces" };
   for (const e of ENGINEERS) {
-    const vanId = rng.uuid();
-    t.vans.push({ id: vanId, registration: e.van.registration, make_model: e.van.makeModel, depot: e.van.depot, created_at: setupAt, updated_at: setupAt });
-    const id = rng.uuid();
-    t.engineers.push({ id, user_id: U(e.key), employee_number: e.employeeNumber, skills: e.skills, home_area: e.homeArea, home_latitude: coord(e.home.lat), home_longitude: coord(e.home.lng), van_id: vanId, phone_device_id: e.phone, created_at: setupAt, updated_at: setupAt });
-    const certTypes = [...new Set([...e.skills.map((s) => CERT_FOR[s]), "asbestos_awareness", "cscs"])];
-    for (const ct of certTypes) {
-      let expires = today + rng.int(75, 900);
-      if (e.key === "tom" && ct === "gas_safe") {
-        expires = today + 18;
-        facts.expiringCertification = `${e.name}: Gas Safe registration expires ${isoFromDay(expires)}`;
-      }
-      const validYears = ct === "gas_safe" ? 1 : ct === "cscs" ? 5 : 3;
-      const issued = expires - validYears * 365;
-      const ref = ct === "gas_safe" ? String(rng.int(500000, 599999)) : `${ct.toUpperCase().replace(/_/g, "")}-${rng.int(10000, 99999)}`;
-      t.engineer_certifications.push({ id: rng.uuid(), engineer_id: id, cert_type: ct, reference: ref, issued_on: isoFromDay(issued), expires_on: isoFromDay(expires), created_at: setupAt });
-    }
-    const profile = new Map<string, [number, number]>();
-    for (const [code, range] of Object.entries(VAN_STOCK_PROFILE)) {
-      const cat = code.slice(3, 6);
-      if (cat === "BLR" && !e.skills.includes("gas")) continue;
-      if (cat === "CHL" && !e.skills.includes("refrigeration")) continue;
-      if (e.key === "sam" && code === "NG-PMP-0201") continue; // Sam's van never carries seal kits (shows "collect from trade counter")
-      profile.set(code, range);
-    }
-    engineers.push({ def: e, id, userId: U(e.key), vanId, stock: new Map(), profile });
+    engineers.push(addEngineer({ rng, t, today, setupAt, userId: U(e.key), expiryOverride: (ct, drawn) => {
+      if (e.key !== "tom" || ct !== "gas_safe") return drawn;
+      facts.expiringCertification = `${e.name}: Gas Safe registration expires ${isoFromDay(today + 18)}`;
+      return today + 18;
+    } }, e));
   }
   const eng = (key: string) => must(engineers.find((e) => e.def.key === key), `engineer ${key}`);
 

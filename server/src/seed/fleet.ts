@@ -8,6 +8,7 @@
 
 import { coord, dayFromIso, isoFromDay, isWorkingDay, jitter, londonInstant, must, Rng, type Day } from "./util.js";
 import type { Row, SeedContext } from "./model.js";
+import { ENTITY } from "./ireland.js";
 
 export const FLEET_MANAGER = { key: "bethany", name: "Bethany Croft", device: "laptop-bc-01" } as const;
 
@@ -32,7 +33,7 @@ export const VEHICLE_MODELS: ModelDef[] = [
 ];
 
 interface BatchDef {
-  code: string; funding: "purchase" | "lease"; lessor?: string; start: string; term?: number; allowance?: number; rate?: number;
+  code: string; funding: "purchase" | "lease"; entity?: "IE"; lessor?: string; start: string; term?: number; allowance?: number; rate?: number;
   mix: [string, number][]; meanMiles: number;
 }
 
@@ -47,15 +48,18 @@ export const BATCHES: BatchDef[] = [
   { code: "NGB-24B", funding: "lease", lessor: "Brackenmoor Leasing Ltd", start: "2024-09-01", term: 36, allowance: 15000, rate: 0.10, mix: [["pe320", 30], ["we2", 15]], meanMiles: 13200 },
   { code: "NGB-25A", funding: "lease", lessor: "Ivelholt Vehicle Finance Ltd", start: "2025-03-01", term: 48, allowance: 18000, rate: 0.08, mix: [["p320", 40], ["v75", 20]], meanMiles: 18600 },
   { code: "NGB-25B", funding: "lease", lessor: "Brackenmoor Leasing Ltd", start: "2025-09-01", term: 36, allowance: 15000, rate: 0.10, mix: [["nhe", 15], ["we2", 20], ["v75", 10]], meanMiles: 12400 },
-  { code: "NGB-26A", funding: "purchase", start: "2026-03-01", mix: [["p320", 30], ["bm1", 10]], meanMiles: 16000 },
+  { code: "NGB-26A", funding: "purchase", start: "2026-03-01", mix: [["p320", 28], ["bm1", 9]], meanMiles: 16000 },
+  // Northgate FM Ireland's vans, bought by the Irish company.
+  { code: "NGB-24I", funding: "purchase", entity: "IE", start: "2024-01-15", mix: [["p320", 2], ["wl2", 1]], meanMiles: 15000 },
   { code: "NGB-26B", funding: "lease", lessor: "Ivelholt Vehicle Finance Ltd", start: "2026-09-01", term: 48, allowance: 15000, rate: 0.09, mix: [["pe320", 25], ["v75", 15]], meanMiles: 13800 },
 ];
 
-/** The 8 demo engineers' vans: registration -> [batch, model]. Each registration carries its batch's age mark. */
+/** The demo engineers' vans (8 UK, 3 Irish): registration -> [batch, model]. Each registration carries its batch's age mark. */
 const EXISTING: Record<string, [string, string]> = {
   "YJ71 NGW": ["NGB-21A", "wl2"], "NK71 NGT": ["NGB-21A", "p320"], "YK22 NGY": ["NGB-22A", "p320"],
   "YK72 NGB": ["NGB-22B", "p320"], "NK72 NGN": ["NGB-22B", "p320"], "YK23 NGH": ["NGB-23A", "wl2"],
   "NK23 NGD": ["NGB-23A", "wl2"], "YK73 NGF": ["NGB-23B", "p320"],
+  "241-D-48213": ["NGB-24I", "p320"], "241-D-10594": ["NGB-24I", "wl2"], "241-KE-2207": ["NGB-24I", "p320"],
 };
 
 /** Depots: real towns for realism. weight = share of the new vans; area = first letter(s) for registrations. */
@@ -151,7 +155,7 @@ export function seedFleet(ctx: SeedContext) {
   );
   const fmId = rng.uuid();
   const fmSince = londonInstant(dayFromIso("2021-06-01"), 9 * 60);
-  t.users.push({ id: fmId, display_name: FLEET_MANAGER.name, email: "bethany.croft@northgatefm.example", role: "fleet_manager", created_at: fmSince });
+  t.users.push({ id: fmId, display_name: FLEET_MANAGER.name, email: "bethany.croft@northgatefm.example", role: "fleet_manager", created_at: fmSince, entity_id: ENTITY.UK });
 
   // ------------------------------------------------------------ models and batches
   const modelId = new Map<string, string>();
@@ -165,7 +169,7 @@ export function seedFleet(ctx: SeedContext) {
   for (const b of BATCHES) {
     const id = rng.uuid();
     batchId.set(b.code, id);
-    t.fleet_batches.push({ id, code: b.code, funding: b.funding, lessor: b.lessor ?? null, starts_on: b.start, term_months: b.term ?? null, allowance_miles_per_van_year: b.allowance ?? null, excess_rate_gbp: b.rate?.toFixed(3) ?? null, created_at: londonInstant(dayFromIso(b.start) - 14, 10 * 60), created_by: fmId });
+    t.fleet_batches.push({ id, code: b.code, funding: b.funding, lessor: b.lessor ?? null, starts_on: b.start, term_months: b.term ?? null, allowance_miles_per_van_year: b.allowance ?? null, excess_rate_gbp: b.rate?.toFixed(3) ?? null, entity_id: b.entity === "IE" ? ENTITY.IE : ENTITY.UK, created_at: londonInstant(dayFromIso(b.start) - 14, 10 * 60), created_by: fmId });
   }
 
   // ------------------------------------------------------------ vans (the 8 existing ones keep their ids and plates)
@@ -248,9 +252,11 @@ export function seedFleet(ctx: SeedContext) {
   const usedNames = new Set(t.users.map((u) => String(u.display_name)));
   let employeeNo = 1001;
   const engineerOf = new Map<FleetVan, { id: string; userId: string; device: string; existingKey?: string }>();
-  for (const e of ctx.engineers) {
-    const v = must(vans.find((x) => x.row.id === e.vanId), `van of ${e.def.key}`);
-    engineerOf.set(v, { id: e.id, userId: e.userId, device: e.def.phone, existingKey: e.def.key });
+  // The demo engineers already have vans (UK from core, Irish from the Ireland step).
+  for (const v of vans.filter((x) => x.existing)) {
+    const row = must(t.engineers.find((e) => e.van_id === v.row.id), `driver of ${String(v.row.registration)}`);
+    const demo = ctx.engineers.find((e) => e.id === row.id);
+    engineerOf.set(v, { id: String(row.id), userId: String(row.user_id), device: String(row.phone_device_id), existingKey: demo?.def.key ?? "ireland" });
   }
   for (const v of newVans) {
     if (spares.has(v)) continue;
@@ -269,7 +275,7 @@ export function seedFleet(ctx: SeedContext) {
     const device = `phone-${initials}-${rng.hex(4)}`;
     const skills = SKILLS.filter(() => rng.chance(0.5));
     if (skills.length === 0) skills.push(rng.pick(SKILLS));
-    t.users.push({ id: userId, display_name: name, email, role: "engineer", created_at: londonInstant(joined, 9 * 60) });
+    t.users.push({ id: userId, display_name: name, email, role: "engineer", created_at: londonInstant(joined, 9 * 60), entity_id: ENTITY.UK });
     t.engineers.push({ id, user_id: userId, employee_number: `NG${employeeNo++}`, skills, home_area: depot.name, home_latitude: coord(home.lat), home_longitude: coord(home.lng), van_id: v.row.id, phone_device_id: device, created_at: londonInstant(joined, 9 * 60), updated_at: londonInstant(joined, 9 * 60) });
     engineerOf.set(v, { id, userId, device });
   }

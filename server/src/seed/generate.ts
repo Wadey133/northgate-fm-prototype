@@ -13,6 +13,7 @@ import { seedJobs } from "./jobs.js";
 import { seedInvoicing } from "./invoicing.js";
 import { seedBuilding } from "./building.js";
 import { seedFleet } from "./fleet.js";
+import { seedIreland } from "./ireland.js";
 import { isoFromDay, type Day } from "./util.js";
 import type { SeedContext, SeedResult } from "./model.js";
 
@@ -24,6 +25,7 @@ export const SEED_STEPS: { module: string; run: (ctx: SeedContext) => void }[] =
   { module: "manager", run: seedInvoicing }, // invoicing, approvals and payments
   { module: "core", run: finaliseHistory }, // history tables in time (hash-chain) order
   { module: "building", run: seedBuilding }, // sensor history, sensor alerts, building components and certificates
+  { module: "ireland", run: seedIreland }, // slice 8: the Irish company, its customers, staff, a year of history in euro, and FX rates
   { module: "fleet", run: seedFleet }, // vehicle models, batches, 500 vans, their drivers, due dates and van history
 ];
 

@@ -14,7 +14,7 @@ export interface Health {
   method: { systemWeights: Record<string, number>; inputWeights: Record<string, number> };
 }
 
-const gbp = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 }).format(n);
+const money = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 }).format(n);
 const INPUT_LABEL = { condition: "Condition grades", planned: "Planned maintenance on time", repeats: "Repeat reactive visits", compliance: "Certificates in date", anomalies: "Sensor anomalies" } as const;
 const band = (s: number) => (s >= 75 ? { label: "Good", tone: "teal" as const } : s >= 55 ? { label: "Fair", tone: "amber" as const } : { label: "Poor", tone: "rose" as const });
 const SERIES = [
@@ -73,14 +73,14 @@ function Forecast({ h }: { h: Health }) {
       <div className="relative grid grid-cols-5 items-end gap-3" style={{ height: H + 40 }}>
         {h.forecast.map((f) => (
           <div key={f.year} className="flex h-full flex-col items-center justify-end">
-            <span className="mb-1 font-mono text-[11px] text-mist-300">{gbp(f.total)}</span>
+            <span className="mb-1 font-mono text-[11px] text-mist-300">{money(f.total)}</span>
             <div className="flex w-full max-w-[56px] flex-col-reverse gap-[2px]">
               {SERIES.map((s) => {
                 const v = f[s.key];
                 if (!v) return null;
                 return (
                   <div key={s.key} onMouseEnter={() => setHover({ year: f.year, key: s.key })} onMouseLeave={() => setHover(null)}
-                    className="w-full first:rounded-b-none last:rounded-t" title={`${f.year} ${s.label}: ${gbp(v)}`}
+                    className="w-full first:rounded-b-none last:rounded-t" title={`${f.year} ${s.label}: ${money(v)}`}
                     style={{ height: Math.max(2, (v / max) * H), background: s.colour, opacity: hover && (hover.year !== f.year || hover.key !== s.key) ? 0.55 : 1 }} />
                 );
               })}
@@ -91,14 +91,14 @@ function Forecast({ h }: { h: Health }) {
         {hover && (() => {
           const f = h.forecast.find((x) => x.year === hover.year)!;
           const s = SERIES.find((x) => x.key === hover.key)!;
-          return <div className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 rounded-lg border border-ink-700 bg-ink-950/95 px-3 py-1.5 text-xs">{f.year} · {s.label}: <span className="font-mono">{gbp(f[s.key])}</span></div>;
+          return <div className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 rounded-lg border border-ink-700 bg-ink-950/95 px-3 py-1.5 text-xs">{f.year} · {s.label}: <span className="font-mono">{money(f[s.key])}</span></div>;
         })()}
       </div>
       <details className="mt-3 text-xs">
         <summary className="min-h-11 cursor-pointer content-center text-mist-400">Forecast as a table</summary>
         <table className="w-full text-right">
           <thead><tr className="text-mist-400"><th className="text-left font-normal">Year</th>{SERIES.map((s) => <th key={s.key} className="font-normal">{s.label}</th>)}<th className="font-normal">Total</th></tr></thead>
-          <tbody>{h.forecast.map((f) => <tr key={f.year} className="border-t border-ink-800"><td className="py-1 text-left">{f.year}</td>{SERIES.map((s) => <td key={s.key} className="font-mono">{gbp(f[s.key])}</td>)}<td className="font-mono">{gbp(f.total)}</td></tr>)}</tbody>
+          <tbody>{h.forecast.map((f) => <tr key={f.year} className="border-t border-ink-800"><td className="py-1 text-left">{f.year}</td>{SERIES.map((s) => <td key={s.key} className="font-mono">{money(f[s.key])}</td>)}<td className="font-mono">{money(f.total)}</td></tr>)}</tbody>
         </table>
       </details>
     </figure>
@@ -142,13 +142,13 @@ export function HealthPanel({ h }: { h: Health }) {
         <Forecast h={h} />
       </Card></div>
       <div className="xl:col-span-3">
-        <Card title="Prioritised actions" aside={<span className="text-xs text-mist-400">Estimated {gbp(h.actionsTotal)} for the actions not yet booked</span>}>
+        <Card title="Prioritised actions" aside={<span className="text-xs text-mist-400">Estimated {money(h.actionsTotal)} for the actions not yet booked</span>}>
           <ul className="divide-y divide-ink-800" data-testid="actions">
             {h.actions.map((a, i) => (
               <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                 <Pill tone={a.priority === 1 ? "rose" : a.priority === 2 ? "amber" : "neutral"}>{a.priority === 1 ? "Now" : a.priority === 2 ? "Soon" : "Plan"}</Pill>
                 <span className="min-w-0 flex-1"><span className="block text-sm">{a.title}</span><span className="text-xs text-mist-400">{a.detail}</span></span>
-                {a.booked ? <span className="text-xs text-teal-400">Booked: {a.booked}</span> : <span className="font-mono text-sm">{gbp(a.cost)}</span>}
+                {a.booked ? <span className="text-xs text-teal-400">Booked: {a.booked}</span> : <span className="font-mono text-sm">{money(a.cost)}</span>}
               </li>
             ))}
           </ul>

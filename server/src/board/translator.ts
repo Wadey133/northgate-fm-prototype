@@ -31,17 +31,17 @@ export interface Usage {
 }
 
 export interface Translator {
-  plan(input: { question: string; today: string; dictionary: string; previousAttempt?: { sql: string; error: string } }): Promise<{ plan: Plan | null; refused: boolean; usage: Usage }>;
+  plan(input: { question: string; today: string; dictionary: string; scope?: string; previousAttempt?: { sql: string; error: string } }): Promise<{ plan: Plan | null; refused: boolean; usage: Usage }>;
   answer(input: { question: string; today: string; sql: string; assumptions: string; rows: Record<string, unknown>[]; totalRows: number }): Promise<{ answer: string | null; usage: Usage }>;
   readonly model: string;
 }
 
-const PLAN_INSTRUCTIONS = `You answer questions from the board of Northgate FM, a UK facilities management company, by writing one PostgreSQL query.
+const PLAN_INSTRUCTIONS = `You answer questions from the board of Northgate FM, a facilities management group, by writing one PostgreSQL query. The group has two companies: entity_code NGFM-UK (Northgate FM Ltd, UK, pounds GBP) and NGFM-IE (Northgate FM Ireland Ltd, Dublin, euro EUR).
 
 Rules:
 - Write exactly one SELECT statement (WITH ... SELECT is fine). Never write anything that changes data.
 - Use only the views listed below, in the schema "board" (the search path is already set, so you may omit the prefix). No other tables, schemas or system catalogues.
-- Money is GBP. Dates and times are Europe/London. "This month", "this quarter" and "this year" mean the current calendar period up to today.
+- Money columns are in each row's company currency (see the currency column). Never add GBP and EUR amounts together: for figures across both companies use the _gbp columns (pounds at each day's rate), otherwise filter to one company. Say which currency each money column is in. Dates and times are Europe/London. "This month", "this quarter" and "this year" mean the current calendar period up to today.
 - When rows are about specific jobs or invoices, include job_reference or invoice_number so the board can open the records.
 - Return at most 50 rows, ordered so the most important come first. Round money to 2 decimals and percentages to 1 decimal.
 - Use clear column names in snake_case.
@@ -63,7 +63,7 @@ export class ClaudeTranslator implements Translator {
     this.client = client ?? new Anthropic();
   }
 
-  async plan({ question, today, dictionary, previousAttempt }: Parameters<Translator["plan"]>[0]) {
+  async plan({ question, today, dictionary, scope, previousAttempt }: Parameters<Translator["plan"]>[0]) {
     const retry = previousAttempt
       ? `\n\nYour previous query failed and was not run.\nQuery: ${previousAttempt.sql}\nError: ${previousAttempt.error}\nWrite a corrected query.`
       : "";
@@ -75,7 +75,7 @@ export class ClaudeTranslator implements Translator {
       output_config: { effort: "medium", format: betaZodOutputFormat(PlanSchema) },
       // The instructions and data dictionary are stable, so they are cached; the question comes after.
       system: [{ type: "text", text: PLAN_INSTRUCTIONS + dictionary, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: `Today is ${today}.\n\nBoard question: ${question}${retry}` }],
+      messages: [{ role: "user", content: `Today is ${today}.${scope ? `\n${scope}` : ""}\n\nBoard question: ${question}${retry}` }],
     });
     if (response.stop_reason === "refusal") return { plan: null, refused: true, usage: usageOf(response.usage) };
     return { plan: response.parsed_output ?? null, refused: false, usage: usageOf(response.usage) };
@@ -89,7 +89,7 @@ export class ClaudeTranslator implements Translator {
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "low", format: betaZodOutputFormat(AnswerSchema) },
-      system: "You write one-sentence answers for a company board. Use only the figures in the query results provided. If there are no rows, say plainly that no records match. Do not speculate beyond the data. British English, GBP with a £ sign.",
+      system: "You write one-sentence answers for a company board. Use only the figures in the query results provided. If there are no rows, say plainly that no records match. Do not speculate beyond the data. British English. Pounds with a £ sign, euro with a € sign: use the currency the results are in.",
       messages: [{
         role: "user",
         content: `Today is ${today}.\nQuestion: ${question}\nInterpretation: ${assumptions || "as asked"}\nSQL: ${sql}\nRows returned: ${totalRows}${totalRows > shown.length ? ` (first ${shown.length} shown)` : ""}\nResults (JSON):\n${JSON.stringify(shown)}`,
