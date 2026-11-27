@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import { ApiError, getJson, postEvent } from "../api";
 import { Card, ErrorNote, PageSkeleton, PrimaryAction } from "../ui/kit";
 import { getFix, getLocationMode, imageToDataUrl } from "./device";
-import { pairWithVan, timeOf } from "./VanCard";
+import { pairWithVan, repairLine, timeOf } from "./VanCard";
 import { dayLabel, miles, plateClass, policyText, VAN_EVENT_LABEL, whenDue, type MyRecordData, type MyVanData } from "../fleet/types";
 
 export function MyVan() {
@@ -51,7 +51,7 @@ export function MyVan() {
     try {
       const fix = v.privacy.insideNow ? await getFix(getLocationMode(), v.home) : null;
       await postEvent("/api/fleet/my-van/defects", { category, description: text, photo, location: fix ? { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, method: fix.method } : null });
-      setDone(`Reported: ${v.categories.find((c) => c.key === category)?.label ?? category}. The fleet team can see it now.`);
+      setDone(`Reported: ${v.categories.find((c) => c.key === category)?.label ?? category}. The fleet team can see it now and is booking the repair.`);
       setCategory("");
       setText("");
       setPhoto(null);
@@ -77,6 +77,12 @@ export function MyVan() {
         </div>
       </header>
 
+      {v.status.value === "off_road" && <p className="mb-4 rounded-xl bg-rose-400/10 px-4 py-3 text-sm text-rose-400">Don't drive this van: {v.status.reason}.</p>}
+      {v.workOrders.length > 0 && (
+        <ul className="mb-4 space-y-2" data-testid="my-van-repairs">
+          {v.workOrders.map((w) => <li key={w.id} className={`rounded-xl px-4 py-3 text-sm ${w.status === "booked" ? "bg-teal-400/10 text-teal-400" : "bg-ink-850 text-mist-300"}`}>{repairLine(w)}</li>)}
+        </ul>
+      )}
       {done && <p role="status" className="mb-4 rounded-xl bg-teal-400/10 px-4 py-3 text-sm text-teal-400" data-testid="defect-done">{done}</p>}
       {error && <div className="mb-4"><ErrorNote message={error} /></div>}
 

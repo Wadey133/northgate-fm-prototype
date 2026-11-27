@@ -4,7 +4,7 @@ Adapted from the AI Studio Prototype Prompt Pack (Nov 20, 2026, Neil McGoohan).
 
 ## How to use this pack
 
-Put `CLAUDE.md` in the project folder once, then run the prompts in order. Test each one in the browser before moving on. Prompts 1 to 7 build the two-device investor demo: an engineer completes a job on a phone and the laptop updates live. Prompts 8 to 11 were added as the build went on (modules, brand, fleet, the Irish company), and Prompts 12 to 14 are the agreed next steps. Each new piece of work adds its prompt here when it is built, so the pack always describes how to rebuild the current prototype and what comes next.
+Put `CLAUDE.md` in the project folder once, then run the prompts in order. Test each one in the browser before moving on. Prompts 1 to 7 build the two-device investor demo: an engineer completes a job on a phone and the laptop updates live. Prompts 8 to 12 were added as the build went on (modules, brand, fleet, the Irish company, fleet servicing), and Prompts 13 and 14 are the agreed next steps. Each new piece of work adds its prompt here when it is built, so the pack always describes how to rebuild the current prototype and what comes next.
 
 `CLAUDE.md` replaces AI Studio's System Instructions box. Claude Code reads it automatically at the start of every session in that folder, so you never paste it again. If a standard changes, edit the file.
 
@@ -46,7 +46,7 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 9 | Brand: logo, app icons, colours | Both |
 | 10 | Fleet F1: fleet record, compliance, van pairing, defects | Both |
 | 11 | Two companies and euros (module map slice 8: finance and ledger) | Laptop |
-| 12 | Fleet F2: van telemetry and servicing (next) | Both |
+| 12 | Fleet F2: van telemetry and servicing | Both |
 | 13 | Data IO: importing files (next) | Laptop |
 | 14 | Fleet F3: misuse and inspections (next) | Both |
 
@@ -316,15 +316,9 @@ Demo data: Irish staff (client manager, finance, helpdesk), two made-up Irish cu
 Screens: a company switcher in the header (UK £ / Ireland € / Group £ + €), with the Ireland tag beside the logo when Ireland is chosen. The Board, Auditor and client manager screens follow it; "Acting as" follows too. Money always shows in its own currency; group figures are in pounds, converting each posting at its day's rate, and pounds and euros are never added together. The Board's question answering must respect the chosen company.
 ```
 
----
-
-## Next prompts
-
-Agreed order: Prompt 12 (fleet F2), then 13 (Data IO, which fuel cards need), then 14 (fleet F3). Before each one, ask Claude for a short plan and approve it.
-
 ## Prompt 12: Fleet F2, telemetry and servicing
 
-Turns van data into booked, costed repairs that fit around engineers' jobs. See F2 in docs/fleet-module-plan.pdf.
+Turns van data into booked, costed repairs that fit around engineers' jobs. See F2 in docs/fleet-module-plan.pdf. Built 27 November 2026.
 
 ```text
 Build fleet slice F2 from docs/fleet-module-plan.pdf.
@@ -336,8 +330,16 @@ Build fleet slice F2 from docs/fleet-module-plan.pdf.
 - Costs posted to the ledger per van, in the van's company and currency (UK in pounds, Irish vans in euro), so the Board can ask about cost per mile by batch, make and model, and electric against diesel.
 - Demo moment, with a demo-mode control: "low tyre pressure on Sam's van". The fleet manager's screen shows it live with a suggested booking (a mobile fitter at Calder Bank Surgery during Sam's 14:00 job); on approval, Sam's phone shows "A tyre fitter will meet you on site".
 
+Decisions made when it was built: safety-critical faults take the van off the road automatically (the fleet manager is told); every booking waits for the fleet manager's approval; repair costs are booked net with the VAT reclaimable (accounts 5200 repairs, 1400 VAT input, 2100 suppliers); a walk-round defect becomes a work order too; the seeded year of repairs is posted monthly per company, like suppliers' statements.
+
 Give me a short plan first, with the tables you will add.
 ```
+
+---
+
+## Next prompts
+
+Agreed order: Prompt 13 (Data IO, which fuel cards need), then 14 (fleet F3). Before each one, ask Claude for a short plan and approve it.
 
 ## Prompt 13: Data IO, importing files
 

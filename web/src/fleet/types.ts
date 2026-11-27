@@ -13,6 +13,7 @@ export interface VanEventSummary { id: string; seq: number; type: string; at: st
 
 export interface FleetHomeData {
   me: { id: string; name: string };
+  workOrders: WorkOrder[];
   settings: { trackingHours: { start: string; end: string }; privateMilesPerYear: number; dueSoonDays: number };
   totals: { vans: number; inUse: number; spare: number; offRoad: number; electric: number; models: number; batches: number };
   offRoad: (VanRef & { reason: string; since: string | null })[];
@@ -37,9 +38,13 @@ export interface VanDetailData {
   openDefects: { eventId: string; at: string; category: string; categoryLabel: string; severity: string; description: string }[];
   assignments: { driver: string; startsOn: string; endsOn: string | null; usePolicy: string; privateMilesPerYear: number | null }[];
   events: VanEvent[];
+  readings: Reading[];
+  workOrders: WorkOrder[];
 }
 
 export interface MyVanData {
+  status: { value: string; reason: string | null };
+  workOrders: WorkOrder[];
   van: { id: string; registration: string; model: string; powertrain: string; rangeMiles: number | null; depot: string; odometer: number | null };
   home: { lat: number; lng: number };
   paired: { id: string; seq: number; at: string; odometer: number | null; hasLocation: boolean } | null;
@@ -60,7 +65,28 @@ export const VAN_EVENT_LABEL: Record<string, string> = {
   assigned: "Assigned to a driver", unassigned: "Unassigned", paired: "Phone paired with the van tablet", odometer: "Mileage reading",
   walkround_ok: "Walk-round check: no defects", defect_reported: "Defect reported", defect_cleared: "Defect fixed",
   service_completed: "Service completed", mot_passed: "MOT passed", status_changed: "Status changed", correction: "Correction",
+  fault_detected: "Fault reported by the van's tablet", fault_cleared: "Fault cleared", work_order_raised: "Work order raised",
+  work_order_booked: "Repair booked", work_completed: "Repair completed", jobs_reassigned: "Jobs moved to other engineers",
 };
+
+export interface BookingOption {
+  option: "on_site" | "home_overnight" | "at_van" | "garage"; label: string; supplierId: string; supplierName: string; slotStart: string; slotEnd: string;
+  placeLabel: string; jobReference: string | null; estCost: number; lostHours: number; lostCost: number; total: number; feasible: boolean; suggested: boolean; why: string;
+}
+export interface WorkOrder {
+  id: string; reference: string; status: "proposed" | "booked" | "done" | "cancelled"; urgency: "safety" | "urgent" | "routine"; title: string;
+  items: { code: string; label: string; detail?: string }[]; options: BookingOption[]; dueBy: string; chosenOption: string | null;
+  slotStart: string | null; slotEnd: string | null; placeLabel: string | null; estCost: number | null; lostHours: number | null; actualCost: number | null; currency: string;
+  createdAt: string; vanId: string; registration: string; depot: string | null; vanStatus: string | null; supplier: string | null; jobReference: string | null; driver: string | null;
+  completedAt: string | null;
+}
+export interface Reading { metric: string; value: number; at: string; spec: number | null; label: string | null }
+
+export const URGENCY: Record<string, { label: string; tone: "rose" | "amber" | "neutral" }> = {
+  safety: { label: "Safety: off the road", tone: "rose" }, urgent: { label: "Within 48 hours", tone: "amber" }, routine: { label: "Routine", tone: "neutral" },
+};
+/** "Fri 27 Nov, 14:30" in London time. */
+export const slotText = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }) : "–");
 
 export const POLICY_LABEL: Record<string, string> = {
   business_commute: "Business and commuting only",

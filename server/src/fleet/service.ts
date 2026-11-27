@@ -8,6 +8,8 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { decodeImage, JourneyError, type Actor } from "../engineer/service.js";
+import { DEFECT_RULE } from "./rules.js";
+import { openWorkOrders, raiseWorkOrder, shapeWorkOrder, vanServicing } from "./servicing.js";
 
 export const DEFECT_CATEGORIES: Record<string, { label: string; severity: "safety" | "minor" }> = {
   lights: { label: "Lights", severity: "safety" },
@@ -193,6 +195,7 @@ export async function fleetHome(db: pg.Pool, me: FleetManager) {
     defects: defects.rows.map(defectItem),
     batches: forecasts,
     swaps: swaps.slice(0, 6),
+    workOrders: await openWorkOrders(db),
     recent: recent.rows.map((r) => ({ id: r.id as string, seq: Number(r.seq), type: r.event_type as string, at: (r.occurred_at as Date).toISOString(), vanId: r.van_id as string, registration: r.registration as string, who: r.who as string, payload: r.payload })),
   };
 }
@@ -238,6 +241,7 @@ export async function vanDetail(db: pg.Pool, vanId: string) {
     }),
     openDefects: defects.rows.map((d) => ({ eventId: d.id, at: (d.occurred_at as Date).toISOString(), ...d.payload, categoryLabel: DEFECT_CATEGORIES[d.payload.category]?.label ?? d.payload.category })),
     assignments: history.rows.map((a) => ({ driver: a.driver, startsOn: a.starts_on as string, endsOn: (a.ends_on as string | null) ?? null, usePolicy: a.use_policy, privateMilesPerYear: num(a.private_miles_per_year) })),
+    ...(await vanServicing(db, vanId)),
     events: events.rows.map((e) => ({ id: e.id, seq: Number(e.seq), type: e.event_type, at: (e.occurred_at as Date).toISOString(), odometer: num(e.odometer_miles), hasLocation: e.has_location, device: e.device_id, who: e.who, engineer: e.engineer, payload: e.payload, hash: e.hash, prevHash: e.prev_hash, photoId: e.photo_id })),
   };
 }
@@ -343,8 +347,10 @@ export async function reportDefect(db: pg.Pool, actor: Actor, deviceId: string, 
          VALUES ($1, $2, $3, 'defect_photo', $4, $5, $6, $7, $8, $9)`,
         [randomUUID(), actor.vanId, e.id, photo.mime, photo.bytes.length, photo.sha256, photo.bytes, actor.userId, deviceId]);
     }
+    // F2: the defect is sorted by urgency and becomes a proposed work order for the fleet manager.
+    const workOrder = await raiseWorkOrder(c, { vanId: actor.vanId, ruleCode: DEFECT_RULE[input.category] ?? "minor_repair", detail: description, sourceEventId: String(e.id) });
     await c.query("COMMIT");
-    return { event: publicEvent(e), replayed: false };
+    return { event: publicEvent(e), replayed: false, workOrder: workOrder?.reference ?? null, movedJobs: workOrder?.moved ?? [] };
   } catch (err) {
     await c.query("ROLLBACK").catch(() => undefined);
     throw err;
@@ -383,15 +389,21 @@ export async function myVan(db: pg.Pool, actor: Actor) {
   const v = (await db.query(`SELECT b.* FROM (${VAN_BASE}) b WHERE b.id = $1`, [actor.vanId])).rows[0];
   if (!v) throw new JourneyError("No van assigned", 404);
   const s = await settingsOf(db);
-  const [paired, due, defects] = await Promise.all([
+  const [paired, due, defects, bookings] = await Promise.all([
     db.query(`SELECT * FROM fm.van_events WHERE van_id = $1 AND engineer_id = $2 AND event_type = 'paired'
                  AND (occurred_at AT TIME ZONE 'Europe/London')::date = (now() AT TIME ZONE 'Europe/London')::date ORDER BY occurred_at LIMIT 1`, [actor.vanId, actor.engineerId]),
     db.query("SELECT kind, due_on::text AS due_on, due_miles FROM fm.van_due_dates WHERE van_id = $1 ORDER BY due_on", [actor.vanId]),
     db.query(`${OPEN_DEFECTS} AND d.van_id = $1 ORDER BY d.occurred_at DESC`, [actor.vanId]),
+    db.query(
+      `SELECT w.*, v.registration, v.depot, v.status AS van_status, s.name AS supplier, j.reference AS job_reference, NULL AS driver
+         FROM fm.fleet_work_orders w JOIN fm.vans v ON v.id = w.van_id LEFT JOIN fm.fleet_suppliers s ON s.id = w.supplier_id LEFT JOIN fm.jobs j ON j.id = w.job_id
+        WHERE w.van_id = $1 AND w.status IN ('proposed','booked') ORDER BY coalesce(w.slot_start, w.due_by)`, [actor.vanId]),
   ]);
   const today = new Date();
   const odo = num(v.odometer_miles);
   return {
+    status: { value: v.status as string, reason: (v.status_reason as string | null) ?? null },
+    workOrders: bookings.rows.map(shapeWorkOrder),
     van: { id: v.id, registration: v.registration, model: `${v.make} ${v.model}`, powertrain: v.powertrain, rangeMiles: num(v.range_miles), depot: v.depot, odometer: odo },
     home: actor.home, // the engineer's own base: the fallback for a simulated location fix
     paired: paired.rows[0] ? publicEvent(paired.rows[0]) : null,

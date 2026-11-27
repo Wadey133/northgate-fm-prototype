@@ -7,6 +7,7 @@ import { useLive } from "../live";
 import { Card, ErrorNote, Lock, PageSkeleton, Pill } from "../ui/kit";
 import { ago, dateTime } from "../manager/format";
 import { dayLabel, miles, plateClass, policyText, VAN_EVENT_LABEL, whenDue, type VanDetailData } from "./types";
+import { WorkOrderCard } from "./WorkOrders";
 
 function Row({ k, v }: { k: string; v: ReactNode }) {
   return (
@@ -50,7 +51,7 @@ export function VanPage() {
     }
   }, [id]);
   useEffect(() => { void load(); window.scrollTo({ top: 0 }); }, [load]);
-  useLive((changes) => { if (changes.length === 0 || changes.some((c) => c.table === "van_events" || c.table === "vans")) void load(); });
+  useLive((changes) => { if (changes.length === 0 || changes.some((c) => c.table === "van_events" || c.table === "vans" || c.table === "fleet_work_orders")) void load(); });
 
   const clear = async (eventId: string) => {
     const note = window.prompt("What was done to fix it?", "Repaired");
@@ -134,6 +135,26 @@ export function VanPage() {
         </div>
 
         <div className="space-y-4">
+          <Card title="From the van's tablet" aside={d.readings[0] ? <span className="text-xs text-mist-400">{ago(d.readings.reduce((a, r) => (r.at > a ? r.at : a), d.readings[0].at))}</span> : undefined}>
+            <ul className="grid grid-cols-2 gap-2 text-sm" data-testid="van-readings">
+              {d.readings.filter((r) => r.metric !== "odometer_miles").map((r) => {
+                const low = r.spec !== null && r.value < r.spec * 0.85;
+                return (
+                  <li key={r.metric} className={`rounded-xl px-3 py-2 ${low ? "bg-amber-400/10" : "bg-ink-850"}`}>
+                    <p className="text-xs text-mist-400">{r.label ? `Tyre, ${r.label}` : r.metric === "battery_pct" ? "Battery" : "Fuel"}</p>
+                    <p className={`font-mono ${low ? "text-amber-400" : ""}`}>{r.spec !== null ? `${Math.round(r.value)} psi` : `${Math.round(r.value)}%`}<span className="text-xs text-mist-400">{r.spec !== null ? ` of ${r.spec}` : ""}</span></p>
+                  </li>
+                );
+              })}
+            </ul>
+            {d.readings.length === 0 && <p className="text-sm text-mist-400">No readings yet.</p>}
+          </Card>
+          <Card title="Repairs and servicing">
+            {d.workOrders.length === 0 && <p className="text-sm text-mist-400">No work orders yet.</p>}
+            <ul className="-mx-5 divide-y divide-ink-800" data-testid="van-work-orders">
+              {d.workOrders.slice(0, 8).map((w) => <WorkOrderCard key={w.id} w={w} onChange={() => void load()} showVan={false} />)}
+            </ul>
+          </Card>
           <Card title="Mileage">
             <p className="text-3xl font-semibold tracking-tight">{miles(v.odometer)}</p>
             <p className="mt-1 text-sm text-mist-400">{v.odometerAt ? `From the van's dashboard tablet, ${ago(v.odometerAt)}` : "No reading yet"}{v.annualMiles ? ` · about ${miles(v.annualMiles)} a year` : ""}</p>

@@ -5,7 +5,15 @@ import { Link } from "react-router";
 import { ApiError, getJson, postEvent } from "../api";
 import { useModuleOn } from "../modules";
 import { getFix, getLocationMode } from "./device";
-import type { MyVanData } from "../fleet/types";
+import { slotText, type MyVanData, type WorkOrder } from "../fleet/types";
+
+/** What the engineer needs to know about a repair on their van, in one line. */
+export function repairLine(w: WorkOrder): string {
+  const who = w.items[0]?.code.startsWith("tyre") ? "A tyre fitter" : w.chosenOption === "garage" ? "The garage" : "A mechanic";
+  if (w.status === "booked" && w.chosenOption === "garage") return `Booked in at ${w.placeLabel} on ${slotText(w.slotStart)}: ${w.items[0]?.label ?? w.title}`;
+  if (w.status === "booked") return `${who} will meet you ${w.chosenOption === "on_site" ? `at ${w.placeLabel}` : w.chosenOption === "home_overnight" ? "at home" : "at the van"}, ${slotText(w.slotStart)}: ${w.items[0]?.label ?? w.title}`;
+  return `${w.items[0]?.label ?? w.title}: the fleet team is booking a repair`;
+}
 
 export async function pairWithVan(v: MyVanData): Promise<void> {
   // Location only matters inside the tracking hours; the server drops it outside them anyway.
@@ -22,7 +30,12 @@ export function VanCard() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!on) return;
-    getJson<MyVanData>("/api/fleet/my-van").then(setV).catch(() => setV(null));
+    const load = () => getJson<MyVanData>("/api/fleet/my-van").then(setV).catch(() => setV(null));
+    void load();
+    // No live connection on the phone: pick up a new booking when the screen comes back into view.
+    const onShow = () => { if (document.visibilityState === "visible") void load(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
   }, [on]);
   if (!on || !v) return null;
 
@@ -58,6 +71,12 @@ export function VanCard() {
           </button>
         )}
       </div>
+      {v.status.value === "off_road" && (
+        <p className="mt-2 rounded-xl bg-rose-400/10 px-3 py-2 text-sm text-rose-400" data-testid="van-off-road">Don't drive this van: {v.status.reason}. Your jobs have been moved; the fleet team will be in touch.</p>
+      )}
+      {v.workOrders.filter((w) => w.status === "booked").map((w) => (
+        <p key={w.id} className="mt-2 rounded-xl bg-teal-400/10 px-3 py-2 text-sm text-teal-400" data-testid="van-booking">{repairLine(w)}</p>
+      ))}
       {(soon.length > 0 || v.openDefects.length > 0) && (
         <p className="mt-2 text-xs text-amber-400">
           {[...soon.map((d) => `${d.label} due ${d.daysLeft <= 0 ? "now" : `in ${d.daysLeft} days`}`), ...(v.openDefects.length ? [`${v.openDefects.length} open defect${v.openDefects.length > 1 ? "s" : ""}`] : [])].join(" · ")}

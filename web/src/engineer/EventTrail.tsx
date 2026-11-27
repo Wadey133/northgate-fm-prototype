@@ -6,7 +6,7 @@ import { time, type JobEvent } from "./types";
 interface Chain { table_name: string; rows_checked: number; valid: boolean; first_bad_seq: number | null; problem: string | null }
 
 const LABEL: Record<string, string> = {
-  checklist_done: "Checklist done", part_collected: "Part collected", travel_start: "Travel started", arrived: "Arrived",
+  checklist_done: "Checklist done", part_collected: "Part collected", reassigned: "Moved to another engineer", travel_start: "Travel started", arrived: "Arrived",
   work_start: "Work started", reading_recorded: "Reading recorded", part_used: "Part used", photo_added: "Photo added",
   note_added: "Note added", work_end: "Work finished", signed_off: "Signed off", departed: "Departed", correction: "Correction",
 };

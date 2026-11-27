@@ -71,6 +71,16 @@ export async function seed(pool: pg.Pool, opts: { today?: string; log?: (m: stri
       const rows = data.tables[table];
       const t0 = Date.now();
       if (table === "sensor_readings") continue; // written in parallel after commit, below
+      if (table === "van_readings") {
+        // 40k+ tablet readings: unnested arrays, like the sensor readings, far faster than VALUES lists.
+        for (let i = 0; i < rows.length; i += 50_000) {
+          const chunk = rows.slice(i, i + 50_000);
+          await c.query(`INSERT INTO fm.van_readings (van_id, metric, recorded_at, value) SELECT * FROM unnest($1::uuid[], $2::text[], $3::timestamptz[], $4::numeric[])`,
+            [chunk.map((r) => r.van_id), chunk.map((r) => r.metric), chunk.map((r) => r.recorded_at), chunk.map((r) => r.value)]);
+        }
+        log(`  ${table.padEnd(24)} ${String(rows.length).padStart(7)} rows  ${Date.now() - t0} ms`);
+        continue;
+      }
       await insertRows(c, table, rows);
       log(`  ${table.padEnd(24)} ${String(rows.length).padStart(7)} rows  ${Date.now() - t0} ms`);
     }

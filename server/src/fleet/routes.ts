@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { demoEngineer, JourneyError } from "../engineer/service.js";
+import { bookWorkOrder, completeWorkOrder } from "./servicing.js";
 import { clearDefect, fleetHome, fleetManager, myRecord, myVan, pairVan, reportDefect, searchVans, vanDetail, vanPhoto, type Fix } from "./service.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -56,6 +57,29 @@ export function fleetRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
       const me = await fleetManager(write, DEMO_FLEET_MANAGER);
       const r = await clearDefect(write, me, deviceIdOf(req), req.params.id, req.params.eventId, { idempotencyKey: String(req.body?.idempotencyKey ?? ""), note: String(req.body?.note ?? "") });
       return reply.code(r.replayed ? 200 : 201).send(r);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  // F2: the fleet manager books a proposed work order (the suggested option unless another is chosen), and records it done.
+  app.post<{ Params: { id: string }; Body: Body }>("/api/fleet/work-orders/:id/book", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Work order not found" });
+    try {
+      const me = await fleetManager(write, DEMO_FLEET_MANAGER);
+      const option = typeof req.body?.option === "string" ? req.body.option : undefined;
+      return await bookWorkOrder(write, { id: me.id, device: deviceIdOf(req) }, req.params.id, option);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string }; Body: Body }>("/api/fleet/work-orders/:id/complete", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Work order not found" });
+    try {
+      const me = await fleetManager(write, DEMO_FLEET_MANAGER);
+      const cost = req.body?.cost === undefined || req.body?.cost === "" ? undefined : Number(req.body.cost);
+      return await completeWorkOrder(write, { id: me.id, device: deviceIdOf(req) }, req.params.id, cost);
     } catch (err) {
       return handle(reply, err);
     }

@@ -1,6 +1,7 @@
 import { appPool, boardPool, ownerPool, readOnlyPool } from "./db.js";
 import { FraudDetector } from "./fraud/detector.js";
 import { SensorSimulator } from "./building/simulator.js";
+import { TelemetrySimulator } from "./fleet/telemetry.js";
 import { demoModeEnabled } from "./demo/tamper.js";
 import { ClaudeTranslator } from "./board/translator.js";
 import { buildApp } from "./app.js";
@@ -18,12 +19,14 @@ const demoOwner = demoModeEnabled() ? ownerPool() : undefined;
 if (demoOwner) console.warn("DEMO_MODE is on: the simulated database tamper control is available on the Auditor screen (Shift+D)");
 // SIMULATION ONLY: stands in for a BMS feed (see server/src/building/simulator.ts).
 const simulator = new SensorSimulator(write);
+// SIMULATION ONLY: stands in for the vans' dashboard tablets (see server/src/fleet/telemetry.ts).
+const telemetry = new TelemetrySimulator(write);
 // Demo mode: the fraud checks look only at new activity, so the seeded anomalies wait for "Trigger fraud alert".
 const detector = new FraudDetector(write, (m) => console.log(m), { onlyNewActivity: demoModeEnabled() });
 const app = buildApp({ read, write, live, board: { pool: board, translator }, demoOwner, simulator, detector });
 const port = Number(process.env.API_PORT ?? process.env.PORT ?? 3001);
 
-live.start().then(() => detector.start(live)).then(() => simulator.start(live)).then(() => app.listen({ port, host: "0.0.0.0" })).catch((err: unknown) => {
+live.start().then(() => detector.start(live)).then(() => simulator.start(live)).then(() => telemetry.start()).then(() => app.listen({ port, host: "0.0.0.0" })).catch((err: unknown) => {
   app.log.error(err);
   process.exit(1);
 });
@@ -32,6 +35,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     detector.stop();
     simulator.stop();
+    telemetry.stop();
     void app.close().then(() => Promise.all([read.end(), write.end(), board.end(), live.stop(), demoOwner?.end()])).then(() => process.exit(0));
   });
 }

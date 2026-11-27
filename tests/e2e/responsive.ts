@@ -86,10 +86,13 @@ async function main() {
   const offRoadVan = await q("SELECT id FROM vans WHERE status = 'off_road' ORDER BY registration LIMIT 1");
   const irishInvoice = await q("SELECT invoice_number FROM invoices WHERE currency = 'EUR' AND status = 'sent' ORDER BY invoice_number DESC LIMIT 1");
   const niamh = await q("SELECT id FROM users WHERE display_name = 'Niamh Cassidy'");
+  // Fleet F2: a low tyre on Sam's van, so the screens show a repair to approve with its options.
+  const tyre = await server.inject({ method: "POST", url: "/api/demo/van-tyre" });
+  if (tyre.statusCode !== 200) throw new Error(`Van fault trigger failed: ${tyre.body}`);
 
   // storage: set in the browser before the screen loads (the company switcher and "Acting as" live there).
   const screens: { name: string; url: string; ready?: string; storage?: Record<string, string> }[] = [
-    { name: "engineer-today", url: "/engineer" },
+    { name: "engineer-today", url: "/engineer", ready: "[data-testid=van-card]" },
     // The job screen has no heading or landmark once loaded, so wait for the screen itself (not its brief skeleton).
     { name: "engineer-job-prepare", url: `/engineer/jobs/${today[1]!.id}`, ready: "[data-testid=job-flow]" },
     { name: "engineer-job-complete", url: `/engineer/jobs/${today[0]!.id}`, ready: "[data-testid=job-flow]" },

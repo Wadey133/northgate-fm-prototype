@@ -9,6 +9,8 @@
 import { coord, dayFromIso, isoFromDay, isWorkingDay, jitter, londonInstant, must, Rng, type Day } from "./util.js";
 import type { Row, SeedContext } from "./model.js";
 import { ENTITY } from "./ireland.js";
+import { finaliseHistory } from "./core.js";
+import { seedFleetServicing, type ServicingVan } from "./fleet-servicing.js";
 
 export const FLEET_MANAGER = { key: "bethany", name: "Bethany Croft", device: "laptop-bc-01" } as const;
 
@@ -399,6 +401,20 @@ export function seedFleet(ctx: SeedContext) {
       });
     }
   }
+
+  // F2: rules, suppliers, tablet readings, a year of repairs with their costs, and bookings already made.
+  const sv = new Map<ServicingVan, FleetVan>();
+  const servicingVans = vans.map((v) => {
+    const s: ServicingVan = { row: v.row, powertrain: v.model.powertrain, svcMonths: v.model.svcMonths, batchEntity: v.batch.entity === "IE" ? "IE" : "UK", firstReg: v.firstReg, depot: v.depot };
+    sv.set(s, v);
+    return s;
+  });
+  seedFleetServicing({
+    ctx, rng, vans: servicingVans, events, fmId, fmDevice, depots: DEPOTS,
+    odo: (s, day) => odo(must(sv.get(s), "van"), day),
+    ev: (s, type, at, extra) => ev(must(sv.get(s), "van"), type, at, extra),
+  });
+  finaliseHistory(ctx); // the repair costs joined the ledger: back into time (hash-chain) order
 
   // History goes in time order: that is the hash-chain order the database assigns.
   t.van_events = events.filter((e) => (e.occurred_at as Date).getTime() < now.getTime())

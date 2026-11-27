@@ -4,6 +4,7 @@
 //    Its events carry device "demo-fast-forward" and a simulated location, so they can't pass for phone activity.
 //  * Trigger fault: puts Riverside's Boiler 1 back into its low-pressure lockout and raises the sensor alert.
 //  * Trigger fraud alert: runs the fraud checks over the whole history, so the seeded anomalies appear on cue.
+//  * Van fault: Sam's van's tablet reports a low front-left tyre; the fleet rules raise a work order with booking options.
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type pg from "pg";
@@ -15,6 +16,7 @@ import type { FraudDetector } from "../fraud/detector.js";
 import type { SensorSimulator } from "../building/simulator.js";
 import type { LiveHub } from "../live.js";
 import { demoPhoto, demoSignature } from "./images.js";
+import { checkVan } from "../fleet/servicing.js";
 
 const DEVICE = "demo-fast-forward";
 const DEMO_ENGINEER = process.env.DEMO_ENGINEER ?? "Sam Patel";
@@ -128,6 +130,14 @@ export function demoControlRoutes(app: FastifyInstance, deps: DemoDeps) {
     }
     await deps.simulator?.tick([b01.site_id]);
     return { ok: true, linkedJob: !!job, message: job ? "Boiler 1 is in fault, linked to the open job" : "Boiler 1 is in fault with no open job: the schematic offers Raise job" };
+  });
+
+  app.post("/api/demo/van-tyre", async (_req, reply) => {
+    const actor = await demoEngineer(deps.read, DEMO_ENGINEER);
+    await deps.write.query("INSERT INTO fm.van_readings (van_id, metric, value, recorded_at) VALUES ($1, 'tyre_fl_psi', 41, now()) ON CONFLICT DO NOTHING", [actor.vanId]);
+    const raised = await checkVan(deps.write, actor.vanId);
+    if (!raised) return reply.code(409).send({ error: `Van ${actor.vanRegistration} already has this fault open (reset the demo to start again)` });
+    return { workOrder: raised.reference, message: `${raised.reference}: low tyre on ${actor.vanRegistration}. Booking options are on the Fleet screen.` };
   });
 
   app.post("/api/demo/trigger-fraud", async () => {

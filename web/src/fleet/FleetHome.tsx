@@ -9,6 +9,7 @@ import { ErrorNote, PageSkeleton, Pill, Tick } from "../ui/kit";
 import { LiveDot } from "../manager/ActingAs";
 import { ago, money0 } from "../manager/format";
 import { big, dayLabel, miles, plateClass, VAN_EVENT_LABEL, whenDue, type Batch, type DueItem, type FleetHomeData } from "./types";
+import { WorkOrderCard } from "./WorkOrders";
 
 function Panel({ title, count, tone = "teal", aside, children, testId }: { title: string; count?: number; tone?: "teal" | "amber" | "rose"; aside?: ReactNode; children: ReactNode; testId: string }) {
   const tones = { teal: "text-teal-400", amber: "text-amber-400", rose: "text-rose-400" };
@@ -114,6 +115,30 @@ function BatchRow({ b }: { b: Batch }) {
   );
 }
 
+/** F2: repairs to approve (with the options compared) and repairs booked, live. */
+function FaultsAndBookings({ d, reload }: { d: FleetHomeData; reload: () => void }) {
+  const proposed = d.workOrders.filter((w) => w.status === "proposed");
+  const booked = d.workOrders.filter((w) => w.status === "booked");
+  const [all, setAll] = useState(false);
+  return (
+    <div className="mt-4 grid gap-4 xl:grid-cols-2">
+      <Panel title="Repairs to approve" count={proposed.length} tone={proposed.some((w) => w.urgency === "safety") ? "rose" : proposed.length ? "amber" : "teal"} testId="to-approve"
+        aside={<span className="text-xs text-mist-400">cheapest way that meets the deadline, engineer's time included</span>}>
+        <ul className="divide-y divide-ink-800">
+          {proposed.length === 0 && <li className="px-5 py-6 text-sm text-mist-400">Nothing to approve. Faults from the vans' tablets and walk-round checks appear here with booking options.</li>}
+          {proposed.map((w) => <WorkOrderCard key={w.id} w={w} onChange={reload} />)}
+        </ul>
+      </Panel>
+      <Panel title="Booked" count={booked.length} testId="booked">
+        <ul className="divide-y divide-ink-800">
+          {(all ? booked : booked.slice(0, 6)).map((w) => <WorkOrderCard key={w.id} w={w} onChange={reload} />)}
+        </ul>
+        {booked.length > 6 && <button onClick={() => setAll(!all)} className="min-h-12 border-t border-ink-800 text-sm text-teal-400">{all ? "Show fewer" : `Show all ${booked.length}`}</button>}
+      </Panel>
+    </div>
+  );
+}
+
 export function FleetHome() {
   const [d, setD] = useState<FleetHomeData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -131,7 +156,7 @@ export function FleetHome() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   const connected = useLive((changes) => {
-    if (changes.length === 0 || changes.some((c) => c.table === "van_events" || c.table === "vans")) void load();
+    if (changes.length === 0 || changes.some((c) => c.table === "van_events" || c.table === "vans" || c.table === "fleet_work_orders")) void load();
   });
 
   useEffect(() => {
@@ -250,6 +275,8 @@ export function FleetHome() {
           </Panel>
         </div>
       </div>
+
+      <FaultsAndBookings d={d} reload={() => void load()} />
 
       <section className="mt-4 rounded-card border border-ink-700/60 bg-ink-900" data-testid="van-feed">
         <header className="flex items-baseline justify-between border-b border-ink-800 px-5 py-4">

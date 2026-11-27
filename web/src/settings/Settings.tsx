@@ -77,7 +77,7 @@ function ResetOverlay() {
           <>
             <span className="mx-auto mb-4 block size-10 animate-spin rounded-full border-[3px] border-ink-700 border-t-teal-400" />
             <p className="text-lg font-semibold">Resetting the demo…</p>
-            <p className="mt-1 text-sm text-mist-400">Rebuilding the data and Sam Patel's day. This screen reloads in about 20 seconds.</p>
+            <p className="mt-1 text-sm text-mist-400">Rebuilding the data and Sam Patel's day. This screen reloads in about a minute and a half.</p>
           </>
         ) : (
           <>
@@ -96,6 +96,7 @@ const ACTIONS: DemoAction[] = [
   { key: "ff", label: "Fast forward", detail: "Complete the next step of Sam's current job", path: "fast-forward" },
   { key: "fault", label: "Trigger fault", detail: "Riverside Boiler 1 low-pressure lockout", path: "trigger-fault" },
   { key: "fraud", label: "Trigger fraud alert", detail: "Run fraud checks over the seeded history", path: "trigger-fraud" },
+  { key: "van", label: "Van fault", detail: "Low tyre pressure on Sam's van", path: "van-tyre" },
 ];
 
 export function SettingsButton() {

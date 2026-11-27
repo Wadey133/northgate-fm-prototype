@@ -18,7 +18,7 @@ export function ago(iso: string, now = Date.now()): string {
   return `${Math.round(h / 24)} d ago`;
 }
 export const EVENT_LABEL: Record<string, string> = {
-  checklist_done: "completed a checklist", part_collected: "collected a part", travel_start: "is on the way", arrived: "arrived",
+  checklist_done: "completed a checklist", part_collected: "collected a part", reassigned: "had a job moved to them", travel_start: "is on the way", arrived: "arrived",
   work_start: "started work", reading_recorded: "recorded a reading", part_used: "used a part", photo_added: "added a photo",
   note_added: "added a note", work_end: "finished work", signed_off: "got sign-off", departed: "left site", correction: "recorded a correction",
 };
