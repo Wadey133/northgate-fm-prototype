@@ -51,7 +51,7 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 14 | Fleet F3a: misuse checks | Both |
 | 15 | Fleet F3b: inspections and driving style | Both |
 | 16 | People and access: roles and capabilities (finance, data, users and master data, part 1) | Laptop |
-| 17 to 21 | Master data registry; segmented ledger; Data IO version 3; balances and segment rules; fleet F3c AI damage detection (next) | Both |
+| 17 to 22 | Master data registry; segmented ledger; Data IO version 3; balances and segment rules; fleet F3c AI damage detection; wireframe van view (next) | Both |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -441,6 +441,13 @@ Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each
   - **Before and after:** new damage since the last handover or inspection is flagged automatically, with the two photos side by side.
   - **Recovery:** each confirmed new damage gets who and when (the driver between the two checks) and a recovery record (internal recharge, insurance claim or third party), with an evidence pack like the auditor's, through the existing review process.
   - **Gate provider connection point:** inspection-lane results arrive through one documented interface (a signed webhook or Data IO), so the simulated lane becomes "results from your gate provider", ready for a real one.
+
+- **Prompt 22: Fleet van view, the wireframe display** (the sponsor's request; can come before Prompts 17 to 21). Inspired by the style of a car maker's service-mode screen: inspiration only, not their vehicle or their screens (real companies stay out of the demo).
+  - **A 3D wireframe of our own van** (the made-up Pennick Tradesman shape), glowing teal lines on the dark slate theme, using three.js: drag to turn it, slow rotation when idle, parts that light up.
+  - **Callout lines from each part to its live details:** each tyre (pressure now, tread from the last inspection), battery or fuel (level, range for electric vans), dashboard (mileage, service, MOT and tax due), body panels (damage from walk-round defects, handovers and inspections, pinned where it is), load area (parts counted, tagged tools on board), rear doors (door and alarm events, the camera), cab (driver, paired phone, private-mile position). Amber or rose when something needs attention; click a part to open its detail.
+  - **Live,** through the existing feed: the **Van fault** demo control turns the front-left tyre amber on screen in real time, with the booked repair beside it.
+  - **Where:** the Fleet van page (laptop, full); the engineer's My van (phone, lighter). A flat SVG drawing when WebGL is unavailable or reduced motion is set. No overflow, readable callouts and 44 px touch targets at 390 px.
+  - Uses only data that already exists (F1 to F3); no schema change.
 
 The seven modules from the original module map not yet built (contracts and SLAs, procurement, gross pay and time, HR record, resource scheduling, sales and bids, customer portal) are on hold.
 
