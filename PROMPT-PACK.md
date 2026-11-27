@@ -51,7 +51,7 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 14 | Fleet F3a: misuse checks | Both |
 | 15 | Fleet F3b: inspections and driving style | Both |
 | 16 | People and access: roles and capabilities (finance, data, users and master data, part 1) | Laptop |
-| 17 to 20 | Master data registry; segmented ledger; Data IO version 3; balances and segment rules (next) | Laptop |
+| 17 to 21 | Master data registry; segmented ledger; Data IO version 3; balances and segment rules; fleet F3c AI damage detection (next) | Both |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -435,6 +435,12 @@ Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each
 - **Prompt 18: segmented ledger** (Part 1). Eight segments seg1 (Company) to seg8 (Intercompany) on ledger entries and invoice lines, one values table per segment with parents and posting flags, posting rules per natural account (required, optional, not used; customer or supplier), automatic E, S, C, V, P and J codes, employee numbers; the chart of accounts adopted and history re-coded; a versioned hash fingerprint (no reset); the trial balance by natural account per company with drill-down.
 - **Prompt 19: Data IO version 3** (Part 2, Option 3). A separate manual load by batch number or load reference by the Master data or Transaction loader; new subjects (segment values, master data, journals, sales and purchase invoices); reversal batches; logged exports; purchase invoices numbered NGP-; archive or purge after a load. The ODBC worker stays planned.
 - **Prompt 20: balances and segment rules** (Part 1). account_balances kept by trigger and checked against the ledger in Verify integrity; sunburst charts by segment; left and right rules between neighbouring segments, loaded through Data IO.
+
+- **Prompt 21: Fleet F3c, AI damage detection and recovery** (after Prompts 17 to 20, unless brought forward for the investor story). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:
+  - **AI damage detection on phone photos:** Claude's vision (the official SDK, the existing `ANTHROPIC_API_KEY`) looks at the six handover photos or a walk-round photo and marks likely damage by panel, with its confidence. The engineer confirms or corrects before anything is saved: a person always decides, and the AI never writes to the database. Without a key, the screen says so and works by hand.
+  - **Before and after:** new damage since the last handover or inspection is flagged automatically, with the two photos side by side.
+  - **Recovery:** each confirmed new damage gets who and when (the driver between the two checks) and a recovery record (internal recharge, insurance claim or third party), with an evidence pack like the auditor's, through the existing review process.
+  - **Gate provider connection point:** inspection-lane results arrive through one documented interface (a signed webhook or Data IO), so the simulated lane becomes "results from your gate provider", ready for a real one.
 
 The seven modules from the original module map not yet built (contracts and SLAs, procurement, gross pay and time, HR record, resource scheduling, sales and bids, customer portal) are on hold.
 
