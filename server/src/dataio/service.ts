@@ -5,23 +5,25 @@ import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
 import { importType, IMPORT_TYPES, parseCsv, PROVIDERS, toCsv, FUEL_IE_LAYOUT, FUEL_UK_LAYOUT, type ImportType, type StagedRow } from "./types.js";
 
-export interface ImportActor { id: string; name: string; role: string; entityId: string | null; device: string }
+export interface ImportActor { id: string; name: string; role: string; entityId: string | null; device: string; canStage: boolean; canApprove: boolean }
 
-const ROLES = ["scheduler", "finance", "fleet_manager"];
+// From the access matrix: who stages a transaction file (Data IO operator, AP, AR and GL clerks) and who approves it
+// (Finance supervisor or director). The loader roles and the separate load step come with Data IO version 3.
+const CAPS = "fm.can(u.id, 'batch.stage_transaction') IS NOT NULL AS can_stage, fm.can(u.id, 'batch.approve_transaction') IS NOT NULL AS can_approve";
 
-/** People who may upload and approve imports (the demo picker): helpdesk, finance and the fleet manager. */
+/** People who may stage or approve imports (the demo picker). */
 export async function importPeople(db: pg.Pool) {
   const r = await db.query(
-    `SELECT u.id, u.display_name, u.role, e.code AS entity_code FROM fm.users u LEFT JOIN fm.legal_entities e ON e.id = u.entity_id
-      WHERE u.role = ANY($1::text[]) AND u.is_active ORDER BY e.code DESC, u.role, u.display_name`, [ROLES]);
-  return r.rows.map((u) => ({ id: u.id as string, name: u.display_name as string, role: u.role as string, entityCode: (u.entity_code as string | null) ?? null }));
+    `SELECT * FROM (SELECT u.id, u.display_name, u.role, e.code AS entity_code, ${CAPS} FROM fm.users u LEFT JOIN fm.legal_entities e ON e.id = u.entity_id WHERE u.is_active) x
+      WHERE can_stage OR can_approve ORDER BY entity_code DESC NULLS LAST, can_approve, display_name`);
+  return r.rows.map((u) => ({ id: u.id as string, name: u.display_name as string, role: u.role as string, entityCode: (u.entity_code as string | null) ?? null, canStage: u.can_stage as boolean, canApprove: u.can_approve as boolean }));
 }
 
 export async function importActor(db: pg.Pool | pg.PoolClient, userId: unknown, device: string): Promise<ImportActor> {
   if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/.test(userId)) throw new JourneyError("Choose who is acting", 400);
-  const r = (await db.query("SELECT id, display_name, role, entity_id FROM fm.users WHERE id = $1 AND role = ANY($2::text[])", [userId, ROLES])).rows[0];
-  if (!r) throw new JourneyError("Only the helpdesk, finance or the fleet manager can import files", 403);
-  return { id: r.id, name: r.display_name, role: r.role, entityId: r.entity_id, device };
+  const r = (await db.query(`SELECT u.id, u.display_name, u.role, u.entity_id, ${CAPS} FROM fm.users u WHERE u.id = $1`, [userId])).rows[0];
+  if (!r || (!r.can_stage && !r.can_approve)) throw new JourneyError("Only people who stage or approve transaction batches can use imports", 403);
+  return { id: r.id, name: r.display_name, role: r.role, entityId: r.entity_id, device, canStage: r.can_stage, canApprove: r.can_approve };
 }
 
 async function logEvent(c: pg.PoolClient, batchId: string, type: string, actor: ImportActor, payload: Record<string, unknown>) {
@@ -40,6 +42,7 @@ function checkCompany(actor: ImportActor, entityId: string | null) {
 
 /** Upload: keep the file, map and check every row, and stage it for a second person to approve. */
 export async function stageImport(pool: pg.Pool, actor: ImportActor, input: { type: string; fileName: string; content: string }) {
+  if (!actor.canStage) throw new JourneyError("Staging a file needs the Data IO operator role (or an AP, AR or GL clerk)", 403);
   const t = importType(input.type);
   if (!t) throw new JourneyError("Choose what kind of file this is", 400);
   const fileName = String(input.fileName ?? "").trim().slice(0, 200) || "upload.csv";
@@ -95,6 +98,7 @@ export async function approveImport(pool: pg.Pool, actor: ImportActor, batchId: 
     if (!b) throw new JourneyError("Import not found", 404);
     if (b.status !== "staged") throw new JourneyError(`${b.reference} has already been ${b.status}`, 409);
     if (b.uploaded_by === actor.id) throw new JourneyError("You uploaded this file, so someone else must approve it", 409);
+    if (!actor.canApprove) throw new JourneyError("Approving a batch needs a Finance supervisor or director", 403);
     checkCompany(actor, b.entity_id);
     const rows = (await c.query("SELECT row_no, mapped FROM fm.import_rows WHERE batch_id = $1 AND outcome <> 'error' ORDER BY row_no", [batchId])).rows;
     let net = 0, vat = 0, gross = 0;
@@ -151,6 +155,7 @@ export async function rejectImport(pool: pg.Pool, actor: ImportActor, batchId: s
     if (!b) throw new JourneyError("Import not found", 404);
     if (b.status !== "staged") throw new JourneyError(`${b.reference} has already been ${b.status}`, 409);
     if (b.uploaded_by === actor.id) throw new JourneyError("You uploaded this file, so someone else must decide on it", 409);
+    if (!actor.canApprove) throw new JourneyError("Rejecting a batch needs a Finance supervisor or director", 403);
     checkCompany(actor, b.entity_id);
     await c.query("UPDATE fm.import_batches SET status = 'rejected', decided_by = $2, decided_at = now(), decided_device = $3, decision_note = $4 WHERE id = $1", [batchId, actor.id, actor.device, reason.slice(0, 500)]);
     await logEvent(c, batchId, "rejected", actor, { reason: reason.slice(0, 500) });

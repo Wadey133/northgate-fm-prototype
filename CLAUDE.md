@@ -19,7 +19,7 @@ The demo runs on two devices: an engineer completes a job on a phone, and the cl
 ## Data rules
 
 - Use proper relational tables with primary keys, foreign keys, constraints and transactions.
-- Ledger and event tables (`job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`) are **append-only**:
+- Ledger and event tables (`job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events`) are **append-only**:
   - The application code never runs `UPDATE` or `DELETE` on them. A correction is a new row with a reason.
   - Enforce this in the database as well: add a trigger that rejects UPDATE/DELETE, and revoke those privileges from the app's database role.
 - Every ledger and event row stores a SHA-256 hash of its contents plus the previous row's hash, forming a chain that can be verified. If a migration adds a column to one of these tables, version the fingerprint (as `ledger_entries.hash_version` and `fm.hash_input()` do) so existing rows still verify without being rewritten.
@@ -42,6 +42,8 @@ The demo runs on two devices: an engineer completes a job on a phone, and the cl
 
 Engineer (phone), Client Manager (laptop), Board Member (laptop), Auditor (laptop, read-only), Fleet Manager (laptop). The header has a role switcher for demos, and a company switcher (UK / Ireland / Group) on the Client Manager, Board and Auditor screens.
 
+Who may do what comes from the roles and capabilities matrix held as data (`roles`, `capabilities`, `role_capabilities`, `person_roles`; `server/src/access/matrix.ts`). New checks use capabilities (`fm.can(user, 'subject.verb')`), not `users.role`. Access changes need two Superusers and are logged in `access_events`.
+
 The product is built as modules (`server/src/modules.ts`), each switchable on and off from the settings panel. A new product area is a new module.
 
 ## How to work in this repo
@@ -58,7 +60,7 @@ The product is built as modules (`server/src/modules.ts`), each switchable on an
 ## Checks after every change
 
 1. The database is still PostgreSQL. Search the code for `firestore`, `firebase` and `sqlite`: there must be no matches.
-2. Search the code for `UPDATE` or `DELETE` against `job_events`, `ledger_entries`, `stock_movements`, `van_events` or `import_events`: nothing outside the deliberate demo-tamper tool (`server/src/demo/tamper.ts`, active only when `DEMO_MODE=true`) and tests that prove the triggers reject such changes. The database trigger must still reject such changes.
+2. Search the code for `UPDATE` or `DELETE` against `job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events` or `access_events`: nothing outside the deliberate demo-tamper tool (`server/src/demo/tamper.ts`, active only when `DEMO_MODE=true`) and tests that prove the triggers reject such changes. The database trigger must still reject such changes.
 3. Type-check and build both frontend and backend without errors. Run the tests.
 4. Open new screens in the browser at 390px and 1440px wide: no overflow, no tiny touch targets.
 5. Re-run the engineer journey for Sam Patel end to end, and confirm earlier features still work.

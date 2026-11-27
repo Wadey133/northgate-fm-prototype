@@ -164,7 +164,7 @@ describe("an Irish statement", () => {
 
 describe("exchange rates", () => {
   it("loads new days, refusing the day already held and an impossible date", async () => {
-    const up = await upload("fx_rates", await sample("fx_rates"), "Gareth Milburn", "rates.csv");
+    const up = await upload("fx_rates", await sample("fx_rates"), "Joanne Kettlewell", "rates.csv"); // a Data IO operator stages
     expect(up.statusCode).toBe(201);
     expect(up.json()).toMatchObject({ rows: 7, ok: 5, errors: 2 });
     const before = (await q("SELECT count(*)::int n FROM fx_rates"))[0].n;

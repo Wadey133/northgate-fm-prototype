@@ -7,7 +7,8 @@ import { resolveActor } from "../billing/manager.js";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DEMO_BOARD_MEMBER = process.env.DEMO_BOARD_MEMBER ?? "Fiona Ashworth";
 const DEMO_FLEET_MANAGER = process.env.DEMO_FLEET_MANAGER ?? "Bethany Croft";
-const REVIEWER_ROLES = ["auditor", "finance", "client_manager", "board", "fleet_manager"];
+/** Reviewers come from the access matrix: anyone holding alert.review (Fraud reviewer, client managers, the fleet manager). */
+const IS_REVIEWER = "fm.can(u.id, 'alert.review') IS NOT NULL";
 
 interface Viewer { id: string; name: string; role: string; device: string; customerScope: string | null; fleet: boolean }
 
@@ -83,7 +84,7 @@ export function alertRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
   });
 
   app.get("/api/alerts/reviewers", async () => {
-    const r = await read.query("SELECT id, display_name, role FROM fm.users WHERE role = ANY($1::text[]) ORDER BY CASE role WHEN 'auditor' THEN 0 WHEN 'finance' THEN 1 WHEN 'fleet_manager' THEN 2 WHEN 'board' THEN 3 ELSE 4 END, display_name", [REVIEWER_ROLES]);
+    const r = await read.query(`SELECT u.id, u.display_name, u.role FROM fm.users u WHERE ${IS_REVIEWER} AND u.is_active ORDER BY CASE u.role WHEN 'fraud_reviewer' THEN 0 WHEN 'fleet_manager' THEN 1 ELSE 2 END, u.display_name`);
     return { reviewers: r.rows.map((u) => ({ id: u.id, name: u.display_name, role: u.role })) };
   });
 
@@ -103,7 +104,7 @@ export function alertRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
       if (a.status === "resolved" || a.status === "dismissed") throw new AlertError("This alert is already closed");
       if (kind === "assigned") {
         const reviewer = typeof body.reviewerId === "string" && UUID.test(body.reviewerId)
-          ? (await c.query("SELECT id, display_name FROM fm.users WHERE id = $1 AND role = ANY($2::text[])", [body.reviewerId, REVIEWER_ROLES])).rows[0]
+          ? (await c.query(`SELECT u.id, u.display_name FROM fm.users u WHERE u.id = $1 AND ${IS_REVIEWER}`, [body.reviewerId])).rows[0]
           : null;
         if (!reviewer) throw new AlertError("Choose a reviewer", 422);
         await c.query("UPDATE fm.alerts SET status = 'acknowledged', assigned_to = $2, assigned_at = now() WHERE id = $1", [a.id, reviewer.id]);

@@ -122,6 +122,7 @@ async function main() {
     { name: "auditor", url: "/auditor", ready: "[data-testid=trial-balance]" },
     { name: "evidence-pack", url: `/auditor/packs/${invoice.invoice_number}`, ready: "[data-testid=pack-checks]" },
     { name: "data-browser", url: "/data" },
+    { name: "access", url: "/data/access", ready: "[data-testid=access-matrix]" },
     { name: "brand", url: "/brand" },
     { name: "fleet", url: "/fleet", ready: "[data-testid=misuse-alerts]" },
     { name: "fleet-van", url: `/fleet/vans/${offRoadVan.id}`, ready: "[data-testid=van-page]" },

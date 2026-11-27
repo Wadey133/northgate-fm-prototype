@@ -7,7 +7,7 @@ import { useLive } from "../live";
 import { Card, ErrorNote, Lock, PageSkeleton, Pill } from "../ui/kit";
 import { ago, dateTime } from "../manager/format";
 
-interface Person { id: string; name: string; role: string; entityCode: string | null }
+interface Person { id: string; name: string; role: string; entityCode: string | null; canStage?: boolean; canApprove?: boolean }
 interface ImportType { code: string; label: string; description: string; headers: string[]; entityCode: string | null }
 interface Batch {
   id: string; reference: string; type: string; typeLabel: string; entityCode: string | null; fileName: string; fileSha256: string; status: "staged" | "loaded" | "rejected";
@@ -18,7 +18,7 @@ interface Row { rowNo: number; raw: Record<string, string>; outcome: "ok" | "war
 interface Detail { import: Batch; headers: string[]; rows: Row[]; totalRows: number; log: { seq: number; type: string; at: string; who: string; device: string; payload: Record<string, unknown>; hash: string }[] }
 
 const KEY = "ngfm.importUser";
-const ROLE: Record<string, string> = { scheduler: "Helpdesk", finance: "Finance", fleet_manager: "Fleet manager" };
+const ROLE: Record<string, string> = { scheduler: "Helpdesk", finance: "Finance director", fleet_manager: "Fleet manager", ap_clerk: "AP clerk", ar_clerk: "AR clerk", gl_clerk: "GL clerk", finance_supervisor: "Finance supervisor", dataio_operator: "Data IO operator" };
 const COMPANY: Record<string, string> = { "NGFM-UK": "UK", "NGFM-IE": "Ireland" };
 const STATUS: Record<string, { label: string; tone: "teal" | "amber" | "rose" | "neutral" }> = {
   staged: { label: "Waiting for approval", tone: "amber" }, loaded: { label: "Loaded", tone: "teal" }, rejected: { label: "Rejected", tone: "rose" },
@@ -39,10 +39,10 @@ function useImportUser(people: Person[]) {
 
 function ActingPicker({ people, value, onChange }: { people: Person[]; value: string | null; onChange: (v: string) => void }) {
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm">
       <span className="text-mist-400">Acting as</span>
       <select value={value ?? ""} onChange={(e) => onChange(e.target.value)} data-testid="import-acting-as"
-        className="min-h-11 max-w-[min(22rem,calc(100vw-2rem))] rounded-full border border-ink-700 bg-ink-900 px-3 text-sm">
+        className="min-h-11 w-full max-w-[22rem] min-w-0 rounded-full border border-ink-700 bg-ink-900 px-3 text-sm sm:w-auto">
         {people.map((p) => <option key={p.id} value={p.id}>{p.name} ({ROLE[p.role] ?? p.role}{p.entityCode ? `, ${COMPANY[p.entityCode] ?? p.entityCode}` : ""})</option>)}
       </select>
     </label>
@@ -175,6 +175,8 @@ export function ImportDetail() {
   const b = d.import;
   const st = STATUS[b.status] ?? STATUS.staged!;
   const mine = actor === b.uploadedById;
+  const me = people.find((p) => p.id === actor);
+  const cannot = !mine && me !== undefined && me.canApprove === false;
   const decide = async (kind: "approve" | "reject") => {
     let note = "";
     if (kind === "reject") {
@@ -217,12 +219,13 @@ export function ImportDetail() {
           {b.status === "staged" ? (
             <>
               <p className="text-sm text-mist-300">Approving loads the {(b.ok + b.warnings).toLocaleString("en-GB")} rows without errors{b.warnings ? " (warnings are kept with them)" : ""}. Rows with errors are not loaded and stay on record with their reasons.</p>
+              {cannot && <p className="mt-2 text-sm text-amber-400" data-testid="cannot-approve">{me?.name} stages files but can't approve them: a Finance supervisor or director decides. Choose them under "Acting as".</p>}
               {mine && <p className="mt-2 text-sm text-amber-400" data-testid="own-import">You uploaded this file, so someone else must approve or reject it. Choose another person under "Acting as".</p>}
               <div className="mt-3 flex flex-wrap gap-2">
-                <button onClick={() => void decide("approve")} disabled={mine || busy !== null} className="min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="approve-import">
+                <button onClick={() => void decide("approve")} disabled={mine || cannot || busy !== null} className="min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="approve-import">
                   {busy === "approve" ? "Loading…" : "Approve and load"}
                 </button>
-                <button onClick={() => void decide("reject")} disabled={mine || busy !== null} className="min-h-11 rounded-full border border-ink-600 px-5 text-sm disabled:opacity-40" data-testid="reject-import">Reject</button>
+                <button onClick={() => void decide("reject")} disabled={mine || cannot || busy !== null} className="min-h-11 rounded-full border border-ink-600 px-5 text-sm disabled:opacity-40" data-testid="reject-import">Reject</button>
               </div>
             </>
           ) : (

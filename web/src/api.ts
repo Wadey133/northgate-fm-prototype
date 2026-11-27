@@ -80,8 +80,8 @@ export async function postEvent<T>(url: string, body: Record<string, unknown>): 
 }
 
 /** Plain JSON POST (manager actions). Not retried: approvals are guarded by row locks and status checks instead. */
-export async function postJson<T>(url: string, body: Record<string, unknown> = {}): Promise<T> {
-  const res = await fetch(url, { method: "POST", headers: headers(true), body: JSON.stringify(body) });
+export async function postJson<T>(url: string, body: Record<string, unknown> = {}, extra: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(url, { method: "POST", headers: { ...headers(true), ...extra }, body: JSON.stringify(body) });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new ApiError(String(json.error ?? res.statusText), res.status, json);
   return json as T;

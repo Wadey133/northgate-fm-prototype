@@ -73,6 +73,7 @@ describe("fraud detection", () => {
       await c.query("BEGIN");
       // Rule 3: force an invoice to be approved by the person who scheduled its job.
       await c.query("ALTER TABLE invoices DISABLE TRIGGER enforce_rules");
+      await c.query("ALTER TABLE invoices DISABLE TRIGGER enforce_approver_capability"); // the scheduler holds no approval capability either
       const inv = (await c.query(`SELECT i.id, j.scheduled_by FROM invoices i JOIN invoice_lines l ON l.invoice_id = i.id JOIN jobs j ON j.id = l.job_id WHERE i.status = 'sent' AND i.second_approved_by IS NULL LIMIT 1`)).rows[0];
       await c.query("UPDATE invoices SET approved_by = $2 WHERE id = $1", [inv.id, inv.scheduled_by]);
       expect((await c.query(RULES.find((r) => r.type === "fraud_self_approval")!.sql, ["-infinity"])).rowCount).toBe(1);
@@ -104,14 +105,14 @@ describe("alert workflow", () => {
     const board = (await server.inject({ method: "GET", url: "/api/alerts?scope=board" })).json();
     const a = board.alerts.find((x: { type: string }) => x.type === "fraud_approval_limit");
     const reviewers = (await server.inject({ method: "GET", url: "/api/alerts/reviewers" })).json().reviewers;
-    const owen = reviewers.find((r: { name: string }) => r.name === "Owen Bradshaw");
+    const reviewer = reviewers.find((r: { name: string }) => r.name === "Nadia Qureshi"); // the Fraud reviewer (alert.review)
     expect((await server.inject({ method: "POST", url: `/api/alerts/${a.id}/assign`, payload: { scope: "board" } })).statusCode).toBe(422);
-    expect((await server.inject({ method: "POST", url: `/api/alerts/${a.id}/assign`, payload: { scope: "board", reviewerId: owen.id, note: "Please check the compressor price" } })).statusCode).toBe(200);
+    expect((await server.inject({ method: "POST", url: `/api/alerts/${a.id}/assign`, payload: { scope: "board", reviewerId: reviewer.id, note: "Please check the compressor price" } })).statusCode).toBe(200);
     expect((await server.inject({ method: "POST", url: `/api/alerts/${a.id}/explain`, payload: { scope: "board", note: "short" } })).statusCode).toBe(422);
-    expect((await server.inject({ method: "POST", url: `/api/alerts/${a.id}/assign`, headers: as("Priya Raman"), payload: { reviewerId: owen.id } })).statusCode).toBe(403);
+    expect((await server.inject({ method: "POST", url: `/api/alerts/${a.id}/assign`, headers: as("Priya Raman"), payload: { reviewerId: reviewer.id } })).statusCode).toBe(403);
     expect((await server.inject({ method: "POST", url: `/api/alerts/${a.id}/explain`, payload: { scope: "board", note: "Supplier price rise confirmed on the trade counter invoice" } })).statusCode).toBe(200);
     const row = (await db.owner.query("SELECT status, resolution, assigned_to FROM alerts WHERE id = $1", [a.id])).rows[0];
-    expect(row).toMatchObject({ status: "resolved", resolution: "explained", assigned_to: owen.id });
+    expect(row).toMatchObject({ status: "resolved", resolution: "explained", assigned_to: reviewer.id });
     const actions = (await db.owner.query("SELECT action FROM alert_actions WHERE alert_id = $1 ORDER BY created_at", [a.id])).rows.map((x) => x.action);
     expect(actions).toEqual(["assigned", "explained"]);
     await expect(db.owner.query("UPDATE alert_actions SET note = 'x'")).rejects.toThrow(/append-only/);

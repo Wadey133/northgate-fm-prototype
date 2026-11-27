@@ -23,6 +23,15 @@ These parts are working software, not mock-ups:
 
 ---
 
+## People and access
+
+| What you see | What is mocked | How it works in the demo | In production |
+|---|---|---|---|
+| "Acting as Superuser" on People and access | No sign-in: the picker chooses which Superuser is acting. | The server checks the chosen person holds the Superuser capability, and the database checks every request and decision. | Single sign-on with step-up authentication for access changes. |
+| The new finance, data and audit people | Made up (for example Helen Ackroyd, Finance supervisor; Oliver Pemberton of Calderbrook Audit LLP, External auditor). | Seeded with their roles; only invoice approvals, Data IO and alert reviewers check capabilities so far. | Real staff, with roles granted through the two-Superuser process. |
+| External auditor's sample | Not built: the role, its end date and its read levels are held, but nothing yet limits what they see to a sample. | Listed as planned. | The Internal auditor draws the sample; the auditor's screens show only it, inside the time window. |
+| Service mode, training gate, row-level security | Not built. | Listed as planned in the matrix's rules. | Time-boxed service mode with step-up sign-in; an expired certification suspending the related capability; database row-level security on every table. |
+
 ## Identity and sign-in
 
 | What you see | What is mocked | How it works in the demo | In production |

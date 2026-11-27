@@ -123,8 +123,8 @@ export function seedIreland(ctx: SeedContext) {
     allEvents: ctx.allEvents, allMovements: ctx.allMovements, sites, engineers, jobs, schedulerKey: "ciara",
   };
   planRoutineJobs(k);
-  // The Irish approval story: a large chiller repair over the EUR 5,750 limit. Declan (finance) gave the first
-  // approval; it waits for Niamh's second approval on her screen.
+  // The Irish approval story: a large chiller repair over the EUR 5,750 limit. Niamh (client manager) gave the first
+  // approval; it waits for Declan's second approval as Finance director.
   const days = dayBook();
   let bigDay = today - 3;
   while (!isWorkingDay(bigDay)) bigDay--;

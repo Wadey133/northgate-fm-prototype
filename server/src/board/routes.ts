@@ -65,7 +65,7 @@ export function boardRoutes(app: FastifyInstance, deps: BoardDeps) {
     const id = (await deps.read.query("SELECT id FROM fm.invoices WHERE invoice_number = $1", [req.params.number])).rows[0]?.id as string | undefined;
     if (!id) return reply.code(404).send({ error: "Invoice not found" });
     // Finance scope for reading only; this route never offers or performs any action.
-    const detail = await invoiceDetail(deps.read, id, { id: "00000000-0000-0000-0000-000000000000", name: "Read-only viewer", role: "finance", device: "", entityId: null, entityCode: null, currency: null });
+    const detail = await invoiceDetail(deps.read, id, { id: "00000000-0000-0000-0000-000000000000", name: "Read-only viewer", role: "finance", approveScope: null, approveSecond: false, device: "", entityId: null, entityCode: null, currency: null });
     const { approval: _approval, me: _me, ...record } = detail;
     return record;
   });

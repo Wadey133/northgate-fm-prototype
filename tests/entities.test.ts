@@ -54,7 +54,7 @@ describe("seeded companies", () => {
     const [inv] = await q(`SELECT i.net_total::numeric n, u.display_name first FROM invoices i JOIN users u ON u.id = i.approved_by
                              WHERE i.status = 'pending_second_approval' AND i.currency = 'EUR'`);
     expect(Number(inv.n)).toBeGreaterThan(5750);
-    expect(inv.first).toBe("Declan Moran");
+    expect(inv.first).toBe("Niamh Cassidy"); // the client manager's first approval; it waits for Declan (Finance director)
   });
 
   it("has a daily EUR to GBP rate for the whole history", async () => {
@@ -111,7 +111,7 @@ describe("database rules across companies", () => {
   it("refuses an approver from another company, even with direct SQL", async () => {
     const [inv] = await q("SELECT id FROM invoices WHERE currency = 'EUR' AND status = 'pending_second_approval'");
     await expect(db.app.query("UPDATE invoices SET status = 'approved', second_approved_by = $2, second_approved_at = now(), issue_date = current_date, due_date = current_date + 30 WHERE id = $1",
-      [inv.id, users["Hannah Lowther"]])).rejects.toThrow(/own company/);
+      [inv.id, users["Gareth Milburn"]])).rejects.toThrow(/own company/);
   });
 
   it("numbers each company's invoices separately", async () => {
@@ -141,12 +141,14 @@ describe("client managers and finance by company", () => {
     expect(gareth.customers.some((c: { currency: string }) => c.currency === "EUR")).toBe(false);
   });
 
-  it("lets Niamh give the second approval on the Irish invoice, posting to the Irish books in euro", async () => {
+  it("lets Declan (Irish Finance director) give the second approval after Niamh's first, posting to the Irish books in euro", async () => {
     const [inv] = await q("SELECT id, gross_total::text g FROM invoices WHERE currency = 'EUR' AND status = 'pending_second_approval'");
     const gareth = await server.inject({ method: "POST", url: `/api/manager/invoices/${inv.id}/approve`, headers: as("Gareth Milburn"), payload: {} });
     expect(gareth.statusCode).toBe(409);
     expect(gareth.json().error).toMatch(/another company/);
-    const r = await server.inject({ method: "POST", url: `/api/manager/invoices/${inv.id}/approve`, headers: as("Niamh Cassidy"), payload: {} });
+    const niamh = await server.inject({ method: "POST", url: `/api/manager/invoices/${inv.id}/approve`, headers: as("Niamh Cassidy"), payload: {} });
+    expect(niamh.statusCode).toBe(409); // she gave the first approval
+    const r = await server.inject({ method: "POST", url: `/api/manager/invoices/${inv.id}/approve`, headers: as("Declan Moran"), payload: {} });
     expect(r.statusCode).toBe(200);
     expect(r.json().status).toBe("approved");
     const posted = await q(`SELECT e.code, l.account_code, l.debit::text d FROM ledger_entries l JOIN legal_entities e ON e.id = l.entity_id

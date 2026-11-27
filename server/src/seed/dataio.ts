@@ -261,10 +261,10 @@ export function seedDataIo(ctx: SeedContext) {
   const fxApproved = new Date(fxAt.getTime() + 3 * 3_600_000);
   t.import_batches.unshift({ id: fxId, reference: "IMP-000000", import_type: "fx_rates", entity_id: null, file_name: "reference-rates-history.csv", file_sha256: fxSha, status: "loaded",
     row_count: t.fx_rates.length, ok_rows: t.fx_rates.length, warning_rows: 0, error_rows: 0, loaded_rows: t.fx_rates.length,
-    uploaded_by: people.UK.approver.id, uploaded_at: fxAt, uploaded_device: people.UK.apDevice, decided_by: people.IE.approver.id, decided_at: fxApproved, decided_device: people.IE.apDevice, decision_note: null });
+    uploaded_by: people.UK.uploader.id, uploaded_at: fxAt, uploaded_device: people.UK.upDevice, decided_by: people.IE.approver.id, decided_at: fxApproved, decided_device: people.IE.apDevice, decision_note: null });
   t.import_files.unshift({ batch_id: fxId, mime_type: "text/csv", size_bytes: fxCsv.length, sha256: fxSha, content: fxCsv, created_at: fxAt });
   for (const r of t.fx_rates) { r.import_batch_id = fxId; r.source = "Import IMP-000000 (synthetic reference rates)"; }
-  ev(fxId, "uploaded", fxAt, people.UK.approver, people.UK.apDevice, { file_name: "reference-rates-history.csv", file_sha256: fxSha, rows: t.fx_rates.length, ok: t.fx_rates.length, warnings: 0, errors: 0 });
+  ev(fxId, "uploaded", fxAt, people.UK.uploader, people.UK.upDevice, { file_name: "reference-rates-history.csv", file_sha256: fxSha, rows: t.fx_rates.length, ok: t.fx_rates.length, warnings: 0, errors: 0 });
   ev(fxId, "approved", fxApproved, people.IE.approver, people.IE.apDevice, {});
   ev(fxId, "loaded", fxApproved, people.IE.approver, people.IE.apDevice, { loaded: t.fx_rates.length, rejected: 0 });
 

@@ -59,11 +59,11 @@ async function main() {
     await page.screenshot({ path: path.join(OUT, "01-manager-alert-evidence.png") });
     await page.$$eval("[data-alert=fraud_time_claim] button", (bs) => (bs.find((b) => b.textContent === "Assign reviewer") as HTMLButtonElement).click());
     await page.waitForSelector("select[aria-label=Reviewer]");
-    const owen = await page.$$eval("select[aria-label=Reviewer] option", (os) => (os.find((o) => o.textContent?.startsWith("Owen")) as HTMLOptionElement).value);
+    const owen = await page.$$eval("select[aria-label=Reviewer] option", (os) => (os.find((o) => o.textContent?.startsWith("Nadia")) as HTMLOptionElement).value); // the Fraud reviewer
     await page.select("select[aria-label=Reviewer]", owen);
     await page.type("textarea[aria-label='Note for the reviewer']", "Please check Dan's location history for that morning.");
     await page.$$eval("[data-alert=fraud_time_claim] button", (bs) => (bs.find((b) => b.textContent === "Assign") as HTMLButtonElement).click());
-    await until(page, `document.querySelector("[data-alert=fraud_time_claim]")?.innerText.includes("Reviewer: Owen Bradshaw")`);
+    await until(page, `document.querySelector("[data-alert=fraud_time_claim]")?.innerText.includes("Reviewer: Nadia Qureshi")`);
     check("Reviewer assigned and shown", true);
     await noOverflow(page, "Manager with alerts");
 
@@ -139,7 +139,7 @@ async function main() {
     const csv = await (await fetch(csvHref)).text();
     check("Sample exports to CSV", csv.split(/\r\n/).filter(Boolean).length === 11);
     const ledgerCsv = await (await fetch(await page.$eval("[data-testid=ledger-csv]", (a) => (a as HTMLAnchorElement).href))).text();
-    check("Ledger exports to CSV", ledgerCsv.startsWith("seq,posted_at,account_code"), `${ledgerCsv.split(/\r\n/).filter(Boolean).length - 1} rows`);
+    check("Ledger exports to CSV", ledgerCsv.startsWith("seq,posted_at,entity_code,currency,account_code"), `${ledgerCsv.split(/\r\n/).filter(Boolean).length - 1} rows`);
     await page.$eval("[data-testid=sample-results] li a", (a) => (a as HTMLAnchorElement).click());
     await page.waitForSelector("[data-testid=pack-checks]");
     check("Evidence pack assembled with checks", (await page.$$("[data-testid=pack-checks] li")).length >= 9);

@@ -82,8 +82,9 @@ export function billJobs(k: BillingKit): string {
       t.invoice_adjustments.push({ id: rng.uuid(), invoice_id: row.id, line_id: null, action, field: "status", old_value: null, new_value: null, reason: null, user_id: U(user), device_id: D(user), created_at: at });
     if (job.special === "pending_second") {
       const at = londonInstant(nextWorkingDay(signedDay + 1), 11 * 60 + 20);
-      Object.assign(row, { status: "pending_second_approval", approved_by: U(fin), approved_at: at, updated_at: at, updated_by: U(fin), updated_device: D(fin) });
-      logAction("approved", fin, at);
+      // The client manager gave the first approval; it waits for the Finance director's second (the access matrix).
+      Object.assign(row, { status: "pending_second_approval", approved_by: U(cm), approved_at: at, updated_at: at, updated_by: U(cm), updated_device: D(cm) });
+      logAction("approved", cm, at);
       t.invoices.push(row);
       return;
     }

@@ -13,7 +13,11 @@ export class ManagerError extends Error {
 export interface Approver {
   id: string;
   name: string;
+  /** "finance" sees every customer of their company (sales_invoice.read for all); "client_manager" their own. */
   role: "client_manager" | "finance";
+  /** From the access matrix: invoice.approve (all, own customers, or none) and invoice.approve_second (Finance director). */
+  approveScope: "all" | "own" | null;
+  approveSecond: boolean;
   device: string;
   /** The company this person works for: they approve only that company's invoices. */
   entityId: string | null;
@@ -33,24 +37,29 @@ function canManage(actor: Approver, row: { client_manager_id: unknown; entity_id
   return actor.role === "finance" ? actor.entityId === null || row.entity_id === actor.entityId : row.client_manager_id === actor.id;
 }
 
-const APPROVER_SELECT = `SELECT u.id, u.display_name, u.role, u.entity_id, e.code AS entity_code, e.currency
+const APPROVER_SELECT = `SELECT u.id, u.display_name, u.role, u.entity_id, e.code AS entity_code, e.currency,
+         fm.can(u.id, 'invoice.approve') AS approve_scope, fm.can(u.id, 'invoice.approve_second') IS NOT NULL AS approve_second,
+         fm.can(u.id, 'sales_invoice.read') AS read_scope
   FROM fm.users u LEFT JOIN fm.legal_entities e ON e.id = u.entity_id`;
+/** Anyone who can give a first or second approval appears in the "Acting as" list. */
+const CAN_APPROVE = "(fm.can(u.id, 'invoice.approve') IS NOT NULL OR fm.can(u.id, 'invoice.approve_second') IS NOT NULL)";
 const toApprover = (u: Record<string, unknown>, device: string): Approver => ({
-  id: String(u.id), name: String(u.display_name), role: u.role as Approver["role"], device,
+  id: String(u.id), name: String(u.display_name), role: u.read_scope === "all" ? "finance" : "client_manager", device,
+  approveScope: u.approve_scope === "all" || u.approve_scope === "own" ? u.approve_scope : null, approveSecond: u.approve_second === true,
   entityId: (u.entity_id as string | null) ?? null, entityCode: (u.entity_code as string | null) ?? null, currency: (u.currency as string | null) ?? null,
 });
 
 type Db = pg.Pool | pg.PoolClient;
 
 export async function approvers(db: Db): Promise<Approver[]> {
-  const r = await db.query(`${APPROVER_SELECT} WHERE u.role IN ('client_manager','finance') AND u.is_active ORDER BY e.code DESC, u.role, u.display_name`);
+  const r = await db.query(`${APPROVER_SELECT} WHERE ${CAN_APPROVE} AND u.is_active ORDER BY e.code DESC, u.role, u.display_name`);
   return r.rows.map((u) => toApprover(u, ""));
 }
 
 export async function resolveActor(db: Db, userId: string | undefined, device: string): Promise<Approver> {
   const fallback = process.env.DEMO_MANAGER ?? "Hannah Lowther";
   const r = userId && /^[0-9a-f-]{36}$/.test(userId)
-    ? await db.query(`${APPROVER_SELECT} WHERE u.id = $1 AND u.role IN ('client_manager','finance')`, [userId])
+    ? await db.query(`${APPROVER_SELECT} WHERE u.id = $1 AND ${CAN_APPROVE}`, [userId])
     : await db.query(`${APPROVER_SELECT} WHERE u.display_name = $1`, [fallback]);
   const u = r.rows[0];
   if (!u) throw new ManagerError("Unknown approver", 403);
@@ -86,8 +95,10 @@ export function approvalCheck(inv: InvoiceRow, actor: Approver): { allowed: bool
   if (isScheduler) return { allowed: false, reason: `You scheduled ${(inv.job_refs ?? []).join(", ")}, so someone else must approve this invoice.`, outcome: null };
   if (inv.status === "pending_second_approval") {
     if (inv.approved_by === actor.id) return { allowed: false, reason: "You gave the first approval. A different person must give the second.", outcome: null };
+    if (!actor.approveSecond) return { allowed: false, reason: "The second approval above the limit is the Finance director's.", outcome: null };
     return { allowed: true, reason: null, outcome: "Second approval: the invoice is approved and posted to the ledger." };
   }
+  if (!actor.approveScope) return { allowed: false, reason: "The first approval is the client manager's or a Finance supervisor's; you give the second approval above the limit.", outcome: null };
   if (net > limit) return { allowed: true, reason: null, outcome: `Over the ${moneyText(limit, inv.currency)} limit: your approval is the first of two.` };
   return { allowed: true, reason: null, outcome: "Approves the invoice and posts it to the ledger." };
 }
@@ -160,7 +171,7 @@ export async function dashboard(db: Db, actor: Approver) {
     .filter((i) => {
       if (i.status === "pending_second_approval") return approvalCheck(i, actor).allowed;
       // Finance also picks up drafts the client manager is barred from approving (they scheduled the work).
-      return actor.role === "finance" && (i.schedulers ?? []).includes(i.client_manager_id);
+      return actor.approveScope === "all" && (i.schedulers ?? []).includes(i.client_manager_id);
     })
     .map(shapeInvoice);
 

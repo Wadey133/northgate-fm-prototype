@@ -47,8 +47,11 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 10 | Fleet F1: fleet record, compliance, van pairing, defects | Both |
 | 11 | Two companies and euros (module map slice 8: finance and ledger) | Laptop |
 | 12 | Fleet F2: van telemetry and servicing | Both |
-| 13 | Data IO: importing files (next) | Laptop |
-| 14 | Fleet F3: misuse and inspections (next) | Both |
+| 13 | Data IO: importing files | Laptop |
+| 14 | Fleet F3a: misuse checks | Both |
+| 15 | Fleet F3b: inspections and driving style | Both |
+| 16 | People and access: roles and capabilities (finance, data, users and master data, part 1) | Laptop |
+| 17 to 20 | Master data registry; segmented ledger; Data IO version 3; balances and segment rules (next) | Laptop |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -402,9 +405,38 @@ Decisions made when it was built: driving style is coaching, not misuse, so it r
 
 ---
 
+## Prompt 16: People and access, roles and capabilities
+
+Part 1 of the colleagues' document *Finance, Data, Users and Master Data* (Part 3 of it: user roles and capabilities). Built 27 November 2026. The document was written against an earlier build (migrations 0001 to 0009, a `people` table); its design was merged into this one.
+
+```text
+Hold who may do what as data, from the document's user matrix.
+
+- Roles: its 20 roles (Engineer, Scheduler, Client manager, AP clerk, AR clerk, GL clerk, Reporting, Finance supervisor, Finance director, Buyer, Data steward, Data IO operator, Master data loader, Transaction loader, Board, Internal auditor, External auditor, Fraud reviewer, Platform admin, System) plus Fleet manager. Capabilities: its 52, named subject.verb (such as invoice.approve), plus fleet.manage. role_capabilities is the matrix: level (R read, W create or edit, A approve, X run or load, V approved views), scope (own, all, sample) and whether a second person approves; effective-dated and never edited.
+- person_roles: a person may hold several roles, from and to a moment (a removal takes effect at once), optionally for one company. An External auditor's grant must end. Grants are never edited or deleted, only ended.
+- Superuser is a capability, not a role: at most six people, enforced by the database. One Superuser asks for a change with a reason (give or remove a role, add or remove a Superuser); a second approves or rejects. Nobody changes their own access or decides their own request; the database checks these too.
+- access_events: append-only, hash-chained log of every request, decision, grant and removal, with who, when and device; added to the integrity check.
+- fm.can(user, capability) and fm.can_at(user, capability, at) in the database. Enforce now: invoice approvals in the database (first approval needs invoice.approve, own customers only for a client manager; the second needs invoice.approve_second, the Finance director); Data IO staging (Data IO operator or a clerk) and approval (Finance supervisor or director); who can be named reviewer on an alert (alert.review).
+- Screen /data/access (always on): who holds which roles, the matrix as in the document, the requests waiting for a second Superuser, a form to ask for a change, and the sealed access log. "Acting as" lists the Superusers.
+- Seed (own step, run last): map today's people (engineers, schedulers also Data IO operators, client managers, Finance directors Gareth Milburn and Declan Moran, Board, Internal auditor, fleet manager, System) and add made-up people for the other roles, including an External auditor with a 30-day window. Superusers: the two Board members. A few past changes and one waiting.
+
+Give me a short plan first, with the tables you will add.
+```
+
+Decisions made when it was built: the matrix is generated from the document's table into `server/src/access/matrix.ts`; `users.role` stays as each person's main role for the "Acting as" pickers; approvals follow the matrix, so the client manager approves first and the Finance director second (the seeded waiting invoices were the other way round, a deliberate data change recorded with the seed fingerprint); the Superusers are the two Board members, who approve nothing (a Platform admin may not grant roles); grants run from and to a moment, not a date, so a removal is immediate; the Board's alert buttons are unchanged for now, although the matrix gives the Board read-only access (to settle when alerts are reworked); the external auditor's sample, service mode, the training gate and row-level security are planned, not built.
+
+---
+
 ## Next prompts
 
-Fleet F1 to F3 are built. Before the next piece of work, ask Claude for a short plan and approve it. Candidates from the module map: resource scheduling (the scheduling gap F2 started on), and supplier invoices matched to work orders.
+Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
+
+- **Prompt 17: master data registry** (document Part 4, Option 2). One reference area in the core schema with a resolver used by every module (find by key, create from a lookup, or hold as an exception with a reason); the controlled exception route (unverified flag, reason, map pin, second-person approval); suppliers on the same company register record as customers; a re-match when a source refreshes; registry changes as hash-chained events.
+- **Prompt 18: segmented ledger** (Part 1). Eight segments seg1 (Company) to seg8 (Intercompany) on ledger entries and invoice lines, one values table per segment with parents and posting flags, posting rules per natural account (required, optional, not used; customer or supplier), automatic E, S, C, V, P and J codes, employee numbers; the chart of accounts adopted and history re-coded; a versioned hash fingerprint (no reset); the trial balance by natural account per company with drill-down.
+- **Prompt 19: Data IO version 3** (Part 2, Option 3). A separate manual load by batch number or load reference by the Master data or Transaction loader; new subjects (segment values, master data, journals, sales and purchase invoices); reversal batches; logged exports; purchase invoices numbered NGP-; archive or purge after a load. The ODBC worker stays planned.
+- **Prompt 20: balances and segment rules** (Part 1). account_balances kept by trigger and checked against the ledger in Verify integrity; sunburst charts by segment; left and right rules between neighbouring segments, loaded through Data IO.
+
+The seven modules from the original module map not yet built (contracts and SLAs, procurement, gross pay and time, HR record, resource scheduling, sales and bids, customer portal) are on hold.
 
 ## Checks after each prompt
 

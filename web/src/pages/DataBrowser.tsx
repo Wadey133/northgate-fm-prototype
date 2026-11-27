@@ -107,6 +107,7 @@ export function DataBrowser() {
                 </span>
               ))
             )}
+            <Link to="/data/access" data-testid="access-link" className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-mist-100">People and access</Link>
             {importsOn && <Link to="/data/imports" data-testid="imports-link" className="inline-flex min-h-11 items-center rounded-full bg-teal-400 px-4 text-sm font-semibold text-ink-950">Imports</Link>}
             <button onClick={verify} className="min-h-11 rounded-full bg-ink-800 px-4 text-sm text-mist-100 transition hover:bg-ink-700 active:scale-[0.98]">
               Verify integrity

@@ -89,11 +89,13 @@ describe("sign-off builds the draft invoice and certificate, and pushes live", (
     expect(site.documents.some((x: { id: string }) => x.id === d.documents[0].id)).toBe(true);
   });
 
-  it("shows the draft in Hannah's Ready to bill, the over-limit invoice awaiting her, and overdue items", async () => {
+  it("shows the draft in Hannah's Ready to bill, overdue items, and the over-limit invoice she approved waiting for the Finance director", async () => {
     const dash = (await get("/api/manager/dashboard")).json();
     expect(dash.me.name).toBe("Hannah Lowther");
     expect(dash.readyToBill.some((i: { id: string }) => i.id === invoiceId)).toBe(true);
-    expect(dash.awaitingMyApproval.some((i: { overLimit: boolean; approvedBy: string }) => i.overLimit && i.approvedBy === "Gareth Milburn")).toBe(true);
+    expect(dash.awaitingMyApproval.some((i: { overLimit: boolean }) => i.overLimit)).toBe(false); // the second approval isn't hers
+    const gareth = (await get("/api/manager/dashboard", "Gareth Milburn")).json();
+    expect(gareth.awaitingMyApproval.some((i: { overLimit: boolean; approvedBy: string }) => i.overLimit && i.approvedBy === "Hannah Lowther")).toBe(true);
     expect(dash.overdue.length).toBeGreaterThan(0);
     expect(dash.activity.find((a: { id: string }) => a.id === todayJobs[0]!.id).step).toBe("complete");
   });
@@ -148,16 +150,27 @@ describe("sign-off builds the draft invoice and certificate, and pushes live", (
 });
 
 describe("approval rules", () => {
-  it("needs a second, different approver above GBP 5,000", async () => {
-    const dash = (await get("/api/manager/dashboard")).json();
+  it("needs the Finance director's second approval above GBP 5,000, after the client manager's first", async () => {
+    // The seeded over-limit invoice: Hannah gave the first approval; it waits for the Finance director.
+    const dash = (await get("/api/manager/dashboard", "Gareth Milburn")).json();
     const pending = dash.awaitingMyApproval.find((i: { overLimit: boolean }) => i.overLimit);
-    const byGareth = await post(`/api/manager/invoices/${pending.id}/approve`, {}, "Gareth Milburn");
-    expect(byGareth.statusCode).toBe(409);
-    expect(byGareth.json().error).toMatch(/first approval/);
+    expect(pending).toBeTruthy();
     const byHannah = await post(`/api/manager/invoices/${pending.id}/approve`, {});
-    expect(byHannah.json()).toMatchObject({ status: "approved" });
-    const d = (await get(`/api/manager/invoices/${pending.id}`)).json();
-    expect(d.invoice).toMatchObject({ approvedBy: "Gareth Milburn", secondApprovedBy: "Hannah Lowther" });
+    expect(byHannah.statusCode).toBe(409);
+    expect(byHannah.json().error).toMatch(/first approval/);
+    const byHelen = await post(`/api/manager/invoices/${pending.id}/approve`, {}, "Helen Ackroyd"); // Finance supervisor: first approvals only
+    expect(byHelen.statusCode).toBe(409);
+    expect(byHelen.json().error).toMatch(/Finance director/);
+    const byGareth = await post(`/api/manager/invoices/${pending.id}/approve`, {}, "Gareth Milburn");
+    expect(byGareth.json()).toMatchObject({ status: "approved" });
+    const d = (await get(`/api/manager/invoices/${pending.id}`, "Gareth Milburn")).json();
+    expect(d.invoice).toMatchObject({ approvedBy: "Hannah Lowther", secondApprovedBy: "Gareth Milburn" });
+  });
+
+  it("refuses a second approval from anyone without the Finance director capability, even with direct SQL", async () => {
+    const id = (await db.owner.query("SELECT id FROM invoices WHERE status = 'pending_second_approval' AND currency = 'GBP' LIMIT 1")).rows[0]?.id
+      ?? (await db.owner.query("SELECT id FROM invoices WHERE status = 'sent' AND net_total > 5000 LIMIT 1")).rows[0].id;
+    await expect(db.app.query("UPDATE invoices SET second_approved_by = $2, second_approved_at = now() WHERE id = $1", [id, users["Priya Raman"]])).rejects.toThrow(/Finance director/);
   });
 
   it("sends an over-limit draft to pending, and the database refuses a single-approver shortcut", async () => {
@@ -175,9 +188,10 @@ describe("approval rules", () => {
     expect(hannahView.approval.reason).toMatch(/You scheduled/);
     expect((await post(`/api/manager/invoices/${id}/approve`, {})).statusCode).toBe(409);
     await expect(db.owner.query("UPDATE invoices SET status = 'approved', approved_by = $2, approved_at = now(), issue_date = current_date, due_date = current_date + 30 WHERE id = $1", [id, users["Hannah Lowther"]])).rejects.toThrow(/scheduled the work/);
-    const finance = (await get("/api/manager/dashboard", "Gareth Milburn")).json();
+    // A Finance supervisor (first approvals for every customer) picks it up.
+    const finance = (await get("/api/manager/dashboard", "Helen Ackroyd")).json();
     expect(finance.awaitingMyApproval.some((i: { id: string }) => i.id === id)).toBe(true);
-    expect((await post(`/api/manager/invoices/${id}/approve`, {}, "Gareth Milburn")).json()).toMatchObject({ status: "approved" });
+    expect((await post(`/api/manager/invoices/${id}/approve`, {}, "Helen Ackroyd")).json()).toMatchObject({ status: "approved" });
   });
 
   it("refuses another client manager's customer", async () => {

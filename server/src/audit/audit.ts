@@ -4,7 +4,7 @@ import type pg from "pg";
 import { invoiceDetail } from "../billing/manager.js";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const VIEWER = { id: "00000000-0000-0000-0000-000000000000", name: "Auditor (read-only)", role: "finance" as const, device: "", entityId: null, entityCode: null, currency: null };
+const VIEWER = { id: "00000000-0000-0000-0000-000000000000", name: "Auditor (read-only)", role: "finance" as const, approveScope: null, approveSecond: false, device: "", entityId: null, entityCode: null, currency: null };
 const DEMO_AUDITOR = process.env.DEMO_AUDITOR ?? "Owen Bradshaw";
 
 /** End of the as-at day in London, as a timestamptz parameter expression. */
