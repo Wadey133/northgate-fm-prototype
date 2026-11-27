@@ -4,7 +4,7 @@ Adapted from the AI Studio Prototype Prompt Pack (Nov 20, 2026, Neil McGoohan).
 
 ## How to use this pack
 
-Put `CLAUDE.md` in the project folder once, then run the seven prompts in order. Test each one in the browser before moving on. Together they build a two-device investor demo: an engineer completes a job on a phone and the laptop updates live.
+Put `CLAUDE.md` in the project folder once, then run the prompts in order. Test each one in the browser before moving on. Prompts 1 to 7 build the two-device investor demo: an engineer completes a job on a phone and the laptop updates live. Prompts 8 to 11 were added as the build went on (modules, brand, fleet, the Irish company), and Prompts 12 to 14 are the agreed next steps. Each new piece of work adds its prompt here when it is built, so the pack always describes how to rebuild the current prototype and what comes next.
 
 `CLAUDE.md` replaces AI Studio's System Instructions box. Claude Code reads it automatically at the start of every session in that folder, so you never paste it again. If a standard changes, edit the file.
 
@@ -42,6 +42,15 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 5 | Fraud alert and audit proof | Laptop |
 | 6 | Plant-room schematic and building health score | Both |
 | 7 | Polish, responsive check, demo mode | Both |
+| 8 | Product modules with on/off switches | Both |
+| 9 | Brand: logo, app icons, colours | Both |
+| 10 | Fleet F1: fleet record, compliance, van pairing, defects | Both |
+| 11 | Two companies and euros (module map slice 8: finance and ledger) | Laptop |
+| 12 | Fleet F2: van telemetry and servicing (next) | Both |
+| 13 | Data IO: importing files (next) | Laptop |
+| 14 | Fleet F3: misuse and inspections (next) | Both |
+
+Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
 ## Saving to GitHub
 
@@ -230,15 +239,155 @@ Finally, write MOCKED-FEATURES.md listing every feature that is mocked or simula
 
 ---
 
+## Prompts added during the build
+
+These were run after Prompt 7. They are written so the same result can be rebuilt from scratch, and they record the decisions made along the way.
+
+## Prompt 8: Product modules and switches
+
+Makes the product modular, so each part can be built, shown or hidden on its own.
+
+```text
+Restructure the app into product modules without changing any behaviour or data.
+
+- One list of modules in server/src/modules.ts: Jobs and field service (engineer), Client manager and invoicing (manager), Board Ask (board), Fraud, audit and integrity (assurance), Building record and sensors (building). Each entry has its API path prefixes, its screens and the function that registers its routes. The shared base (data browser, records, live stream, documents) is not a module and is always on.
+- Split the seed into one step per module (core, jobs, invoicing, building), sharing one context. Prove the split changed nothing: add npm run seed:fingerprint, which prints a SHA-256 of every table for a fixed day, and a test that fails if the fingerprint changes. New modules must take their own random stream so adding them never changes existing data.
+- Module switches: a new table module_switches (migration) recording who, when and which device changed each one. In the settings panel (gear icon), a Modules section with on/off switches. Switching a module off hides its role tab, screens and links on every open screen (live), and its API answers 404 "switched off". Its data stays. A demo reset keeps the switches.
+- Screens that never needed a live connection (the engineer's phone) must not open one because of this.
+
+Test switching Board and Building off and on at 390px and 1440px, with a second open screen updating without a refresh.
+```
+
+## Prompt 9: Brand
+
+Gives the product its identity. Attach the brand sheets (the group mark, and the Ireland subsidiary mark) to the prompt.
+
+```text
+Apply the attached brand sheets to the whole app.
+
+- The mark is a single-arch stone bridge on a Bridge Navy tile, with teal deck and water lines. Draw it once, as SVG geometry in web/src/brand/mark.ts, and use that one drawing everywhere: the app header, the app icons and iPhone splash screens (npm run icons), and the PDF certificates. Small sizes use a simplified version.
+- Header: the mark and NORTHGATE FM wordmark (FM in teal) on tablet and laptop, the mark alone on phones.
+- Palette: Bridge Navy #0E2A3B, Electric Teal #2DD4BF (accent on dark), Deep Teal #0E7C70 (accent and text on light), Sandstone #F4F7F8, Night Slate #0B1720 (dark background), Liffey Green #15803D and Liffey Mist #E6F4EC (Ireland). Rebuild the light and dark design tokens on it, keeping text contrast at least 4.5:1.
+- Countries: each country adds an endorsement tag to the same mark (IRELAND in Liffey Green, "Éire · Dublin"). Build the Ireland version now even though it is used later.
+- A brand page at /brand (Settings > Brand) showing both marks on light and dark, the icon sizes and the palette.
+```
+
+## Prompt 10: Fleet F1, fleet record and compliance
+
+The first of three fleet slices in docs/fleet-module-plan.pdf. Read that plan first.
+
+```text
+Build fleet slice F1 from docs/fleet-module-plan.pdf as a new switchable module, Fleet, with a Fleet manager role (laptop).
+
+Data (one migration, explained table by table): vehicle_models (make, model, diesel or electric, payload, gross weight, battery and range, service interval), fleet_batches (purchase or lease; a lease has a shared mileage allowance across the batch and an excess charge), new van columns (model, batch, VIN, first registered, status in use / spare / off the road, with a reason), van_assignments (driver history, private-use allowance), van_due_dates (MOT, tax, insurance, service), van_events (append-only and hash-chained like job_events: pairing, mileage readings, defects, services, MOTs, status changes) and van_attachments (write-once defect photos).
+
+Decisions already made:
+- Each van has a tablet in its dashboard that reads the van's telemetry (mileage, warnings) and tracks it. The engineer's phone pairs with the tablet at the start of the day. In the demo the tablet and its readings are simulated.
+- Location is kept only in working hours (07:00 to 19:00, a setting). Outside them only the mileage is kept, never the route. Enforce this on the server.
+- Private use is allowed up to 1,000 miles a year (a setting). Hold it per assignment.
+- Use made-up makes and models only (no real manufacturers), including for the demo engineers' existing vans.
+
+Demo data in its own seed step with its own random stream: 500 vans in batches, about a third electric, drivers at depots across the UK, due dates spread so some are due soon and a few overdue, one van that failed its MOT, a few off the road, some open defects, and the demo engineers' daily pairings. Existing data must not change (the fingerprint test proves it).
+
+Screens:
+- Fleet manager home: needs action now (off the road, overdue, safety defects), due in the next 30 days, each lease's mileage against its allowance with a forecast to the end of the term, suggested van swaps between high- and low-mileage drivers at the same depot (with the saving), the latest from the vans (live), and search.
+- Van page: details, mileage, due dates, open defects (mark fixed, as a new event), driver and policy, and the sealed history.
+- Engineer's phone: the van card on Today with "Pair with van"; a van screen to report a walk-round defect with a photo, and "What we record about me" (tracking hours, allowance, every record tied to them).
+```
+
+## Prompt 11: Two companies and euros (module map slice 8: finance and ledger)
+
+Adds Northgate FM Ireland Ltd, a Dublin subsidiary trading in euro, alongside the UK company.
+
+```text
+Add legal entities and euros. The euro entity is an Irish subsidiary: Northgate FM Ireland Ltd, Dublin, with Irish VAT and euro books.
+
+Data (one migration, explained):
+- legal_entities: Northgate FM Ltd (UK, GBP, VAT 20%, approval limit £5,000) and Northgate FM Ireland Ltd (EUR, 13.5% Irish rate for repair and maintenance of buildings, limit €5,750). Move the VAT rate and approval limit out of settings onto the company.
+- fx_rates: daily EUR to GBP rates (synthetic in the demo).
+- entity_id on customers, contracts, invoices, ledger_entries, users and fleet_batches; currency on contracts and invoices, which must be their company's currency.
+- Database rules: an invoice takes its contract's company and currency; a ledger posting takes its company from its invoice or job and is refused if they differ; one posting group may not mix companies (each company's books balance on their own); approvers must belong to the invoice's company; each company's own approval limit applies.
+- Irish formats alongside UK ones: Eircodes, Irish company (CRO) numbers, Irish van registrations, RGII gas registration.
+- Adding entity_id to ledger_entries changes what each row's hash covers. Version the fingerprint (hash_version) so rows written before the migration still verify without being rewritten. Prove it on the running database.
+- Board views gain the company, the currency and pounds conversions at each day's rate.
+
+Demo data: Irish staff (client manager, finance, helpdesk), two made-up Irish customers with four sites around Dublin, three engineers and their vans, and a year of history built by the same job and invoice generators as the UK (refactor them into reusable parts; the UK data must stay byte-identical), in euro, with its own random stream. One Irish invoice over the limit waits for the client manager's second approval after finance's first. Each company numbers its own invoices (UK from INV-100001, Ireland from INV-500001).
+
+Screens: a company switcher in the header (UK £ / Ireland € / Group £ + €), with the Ireland tag beside the logo when Ireland is chosen. The Board, Auditor and client manager screens follow it; "Acting as" follows too. Money always shows in its own currency; group figures are in pounds, converting each posting at its day's rate, and pounds and euros are never added together. The Board's question answering must respect the chosen company.
+```
+
+---
+
+## Next prompts
+
+Agreed order: Prompt 12 (fleet F2), then 13 (Data IO, which fuel cards need), then 14 (fleet F3). Before each one, ask Claude for a short plan and approve it.
+
+## Prompt 12: Fleet F2, telemetry and servicing
+
+Turns van data into booked, costed repairs that fit around engineers' jobs. See F2 in docs/fleet-module-plan.pdf.
+
+```text
+Build fleet slice F2 from docs/fleet-module-plan.pdf.
+
+- Simulated van telemetry from each van's dashboard tablet: mileage, fuel or battery level, tyre pressures and fault codes, written as readings, like the building sensor simulator.
+- Fault rules: each fault code or reading with its urgency. Safety-critical (for example brake warning, a tyre well under pressure, a headlight out) takes the van off the road and moves its jobs to a spare van or another engineer, recorded in the job history. Urgent means fixed within 48 hours. Routine joins the next planned visit. Due items are combined (if the MOT and service are close, book both).
+- Booking around the engineer's day: first choice a mobile fitter at the site while the engineer works there, then a mobile fitter at home overnight, then a garage slot in a gap in the day. Compare the cost of each option including the engineer's lost hours.
+- Work orders with status changes kept as events; made-up suppliers (mobile fitters, garages) with a map pin and three-word label.
+- Costs posted to the ledger per van, in the van's company and currency (UK in pounds, Irish vans in euro), so the Board can ask about cost per mile by batch, make and model, and electric against diesel.
+- Demo moment, with a demo-mode control: "low tyre pressure on Sam's van". The fleet manager's screen shows it live with a suggested booking (a mobile fitter at Calder Bank Surgery during Sam's 14:00 job); on approval, Sam's phone shows "A tyre fitter will meet you on site".
+
+Give me a short plan first, with the tables you will add.
+```
+
+## Prompt 13: Data IO, importing files
+
+Fuel cards (Prompt 14) and exchange rates arrive as files from outside providers. This builds the one safe way in.
+
+```text
+Add a Data IO module (laptop) for importing files from outside providers, safely and with a full record.
+
+- Upload a file (CSV first) and choose its type. Start with two types: fuel card transactions and daily exchange rates. Each type has a mapping from the provider's columns to ours.
+- Every import is staged first, never written straight to the live tables: show each row with its checks (required fields, formats, duplicates already imported, references that don't match, such as an unknown fuel card or van). A person reviews and approves the import; only then are the good rows loaded, and rejected rows are kept with their reason.
+- Keep an append-only import log: who uploaded what file (its SHA-256), when, from which device, how many rows loaded and rejected, and who approved it.
+- Made-up sample files for the demo in a samples folder, including a few bad rows to show the checks working.
+
+Give me a short plan first, with the tables you will add.
+```
+
+## Prompt 14: Fleet F3, misuse and inspections
+
+The checks from the "Vans and van misuse" paper, plus the review points from colleagues. See F3 in docs/fleet-module-plan.pdf. Needs Prompt 13 (Data IO) first.
+
+```text
+Build fleet slice F3 from docs/fleet-module-plan.pdf.
+
+- Private use: allowed up to 1,000 miles a year. Work out private miles from the tablet's mileage readings before and after working hours (never from tracking where the van went), and flag miles over the allowance for a person to review. Note on screen that regular private use is likely to bring the van benefit charge (to be confirmed with a tax adviser).
+- Fuel cards: transactions arrive through the Data IO module. Match each to where the van was at the time and the fuel the van takes; flag fuel bought away from the van, the wrong fuel, or non-fuel purchases.
+- Theft of tools and stock: a camera facing the van's load area, not the driver, records only when a load-area door opens outside working hours or the alarm goes off; clips are kept for a set time (a setting) unless attached to an incident. The tablet reports the door or alarm event, the clip is attached to it, and the next stock count or tool check shows what went missing: the three go to a reviewer as one alert.
+- Tool register: tools worth £100 or more (a setting) get QR tags, like assets.
+- Weekly stock counts on the phone: any difference from the van's recorded stock becomes a write-off through stock movements, and a gap is flagged.
+- Condition when a van changes hands: photos at handover, so damage has a date and a driver.
+- Monthly inspection: a task on the engineer's Today list to drive through an inspection scanner (photos of the whole van, tyre tread) and over a weighbridge (weight against the van's legal maximum). Results are recorded; damage never reported and overloading are flagged.
+- A daily driving-style score from a made-up in-van device (Lightfoot is a real company, so use a made-up equivalent).
+- Every alert uses the existing review process (assign reviewer, mark as explained), and the engineer can see what is recorded about them.
+
+Give me a short plan first, with the tables you will add, and confirm the privacy approach (tracking hours, camera) is unchanged.
+```
+
+---
+
 ## Checks after each prompt
 
 `CLAUDE.md` tells Claude to run these itself. Still, read its report and check these before moving on. If one fails, tell Claude what failed and re-test.
 
 - [ ] The database is still PostgreSQL, not Firestore
-- [ ] Event and ledger tables have no UPDATE or DELETE in the code; corrections create new rows; the database trigger still blocks edits
+- [ ] History tables (job events, ledger, stock movements, van events) have no UPDATE or DELETE in the code; corrections create new rows; the database trigger still blocks edits
+- [ ] Existing demo data is unchanged unless the change was meant (the seed fingerprint test passes)
+- [ ] Money shows in its own currency, and pounds and euros are never added together
 - [ ] New screens work at phone and laptop widths (try it on your real phone too)
 - [ ] Earlier features still work (re-run the engineer journey end to end)
 - [ ] No real names, companies or addresses have crept in
+- [ ] This pack, README.md and MOCKED-FEATURES.md are updated for what was built
 - [ ] The working version is committed and pushed to GitHub
 
 A quick way to ask for all of this: *"Run the checks in CLAUDE.md and report the results."*
@@ -246,6 +395,6 @@ A quick way to ask for all of this: *"Run the checks in CLAUDE.md and report the
 ## Before showing investors
 
 - [ ] Rehearse the two-device script: the phone completes a job, the laptop shows the invoice and certificate, the board asks a question, the fraud alert fires, the integrity check runs, the schematic shows the fault
-- [ ] On demo day: start Docker Desktop, run `npm run seed` that morning (so Sam's schedule is for today), then `npm run demo`. Open the printed addresses on the laptop and phone before the meeting. Venue guest Wi-Fi often blocks devices from reaching each other, so use the laptop's mobile hotspot
+- [ ] On demo day: start Docker Desktop, run `npm run demo`, then reset the demo that morning (gear icon > Reset demo, or `npm run seed`) so Sam's schedule is for today. It takes about a minute and a half. Open the printed addresses on the laptop and phone before the meeting. Venue guest Wi-Fi often blocks devices from reaching each other, so use the laptop's mobile hotspot
 - [ ] Record a backup video of the full demo
 - [ ] Be clear that this is a prototype: vibe-coded to show the experience, with the production platform built properly under the full method once customers commit
