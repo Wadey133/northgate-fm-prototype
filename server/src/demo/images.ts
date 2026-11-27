@@ -62,3 +62,32 @@ export function demoSignature(): string {
   }
   return `data:image/png;base64,${png(w, h, px).toString("base64")}`;
 }
+
+/**
+ * A still frame from the load-area camera (infrared-style, greyscale-green): racking down both sides, the rear doors
+ * open on the night, and a figure at the doors. The van and time vary the grain, so each frame has its own SHA-256.
+ * It faces the load area, never the driver.
+ */
+export function cameraStill(registration: string, at: Date): Buffer {
+  const w = 320, h = 200;
+  const px = new Uint8Array(w * h * 4);
+  let s = [...`${registration}${at.toISOString()}`].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const noise = () => { s = (s * 1664525 + 1013904223) >>> 0; return (s >>> 24) / 255; };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const cx = Math.abs(x - w / 2);
+      const floor = y > 150 - (cx / (w / 2)) * 40;
+      const racking = (x < 70 || x > 250) && y % 34 < 3;
+      const doorway = x > 120 && x < 200 && y > 40 && y < 170;
+      const figure = (x - 168) ** 2 / 90 + (y - 78) ** 2 / 90 < 1 || (x > 154 && x < 182 && y > 88 && y < 170);
+      let v = floor ? 70 : 38;
+      if (racking) v = 120;
+      if (doorway) v = 150 - (y - 40) * 0.4;
+      if (doorway && figure) v = 22;
+      v = v * (1 - (cx / w) * 0.6) + noise() * 26;
+      px[i] = v * 0.55; px[i + 1] = v; px[i + 2] = v * 0.6; px[i + 3] = 255;
+    }
+  }
+  return png(w, h, px);
+}

@@ -1,7 +1,10 @@
 // Data IO seed step (Prompt 13): a fuel card for every van (a made-up provider per company, last four digits only),
-// six months of monthly fuel card statements already imported (uploaded by the helpdesk, approved and loaded by
+// the providers' forecourts (made up, with map pins), six months of monthly fuel card statements already imported (uploaded by the helpdesk, approved and loaded by
 // finance: the file, the import log and one ledger posting per statement), and the existing exchange rates recorded
 // as one past import. Own random stream: existing data is unchanged except that fx_rates rows gain the import id.
+//
+// Fleet F3a plants a few purchases that don't fit the van (wrong fuel, shop items, more than a tank, far from the
+// van) for the misuse checks to find.
 //
 // Seeded (historical) imports keep their file and log; their per-row staging records are not kept (download the
 // file to see every row). Imports made in the app keep every row and its checks.
@@ -10,11 +13,39 @@ import { createHash } from "node:crypto";
 import { PROVIDERS, toCsv, FUEL_IE_LAYOUT, FUEL_UK_LAYOUT } from "../dataio/types.js";
 import { finaliseHistory } from "./core.js";
 import { ENTITY } from "./ireland.js";
-import { dayFromIso, isoFromDay, londonInstant, money, must, round2, Rng, type Day } from "./util.js";
+import { coord, dayFromIso, distanceKm, isoFromDay, jitter, londonInstant, money, must, round2, Rng, type Day, type LatLng } from "./util.js";
+import { DEPOTS } from "./fleet.js";
 import type { Row, SeedContext } from "./model.js";
 
-const UK_STATIONS = ["Ring Road Service Station", "Retail Park Fuels", "Bypass Service Station", "Trading Estate Fuels", "Motorway Services Truckstop"];
-const IE_STATIONS = ["Naas Road Service Station", "Ballycoolin Road Fuels", "Swords Main Street Forecourt", "Clondalkin Fuel Stop"];
+const STATION_NAMES = ["Ring Road Service Station", "Retail Park Fuels", "Bypass Service Station", "Trading Estate Fuels", "Station Road Forecourt"];
+const IE_STATION_NAMES = ["Naas Road Service Station", "Ballycoolin Road Fuels", "Swords Road Forecourt", "Clondalkin Fuel Stop", "Long Mile Road Fuels"];
+/** Postcode areas for each depot (real areas; the full postcodes are made up). Dublin uses Eircode routing keys. */
+const POSTCODE_AREA: Record<string, string> = {
+  Leeds: "LS", Wakefield: "WF", York: "YO", Hull: "HU", Sheffield: "S", Newcastle: "NE", Teesside: "TS", Manchester: "M", Liverpool: "L", Birmingham: "B",
+  Nottingham: "NG", Leicester: "LE", Bristol: "BS", Cardiff: "CF", "London North": "N", "London South": "SE", Southampton: "SO", Norwich: "NR", Glasgow: "G", Edinburgh: "EH",
+};
+const WORDS = ["kettle", "harbour", "lantern", "meadow", "copper", "orbit", "thistle", "pebble", "forge", "willow", "beacon", "ripple", "summit", "maple", "cinder", "falcon"];
+const LETTERS = "ABDEFGHJLNPQRSTUWXYZ";
+
+export interface Station { id: string; provider: string; name: string; postcode: string; point: LatLng; depot: string; electric: boolean }
+
+/** The card providers' forecourts: five around each depot (two with rapid chargers), from their own random stream. */
+export function fuelStations(seed: number): Station[] {
+  const rng = new Rng(seed ^ 0xf0e1);
+  const out: Station[] = [];
+  const depots = [...DEPOTS.map((d) => ({ name: d.name, lat: d.lat, lng: d.lng })), { name: "Dublin", lat: 53.3498, lng: -6.2603 }];
+  for (const d of depots) {
+    const ie = d.name === "Dublin";
+    (ie ? IE_STATION_NAMES : STATION_NAMES).forEach((base, i) => {
+      const p = jitter(rng, { lat: d.lat, lng: d.lng }, 9000);
+      const postcode = ie
+        ? `D${String(rng.int(1, 24)).padStart(2, "0")} ${LETTERS[rng.int(0, LETTERS.length - 1)]}${rng.int(1, 9)}${LETTERS[rng.int(0, LETTERS.length - 1)]}${rng.int(1, 9)}`
+        : `${POSTCODE_AREA[d.name] ?? "LS"}${rng.int(1, 19)} ${rng.int(1, 9)}${LETTERS[rng.int(0, LETTERS.length - 1)]}${LETTERS[rng.int(0, LETTERS.length - 1)]}`;
+      out.push({ id: rng.uuid(), provider: ie ? PROVIDERS.ie : PROVIDERS.uk, name: ie ? base : `${base}, ${d.name}`, postcode, point: p, depot: d.name, electric: i < 2 });
+    });
+  }
+  return out;
+}
 
 export function seedDataIo(ctx: SeedContext) {
   const { t, today, now } = ctx;
@@ -47,6 +78,27 @@ export function seedDataIo(ctx: SeedContext) {
     t.fuel_cards.push({ id: card.id, provider: ie ? PROVIDERS.ie : PROVIDERS.uk, entity_id: ie ? ENTITY.IE : ENTITY.UK, card_last4: last4, van_id: card.vanId, status: "active", issued_on: isoFromDay(Math.max(firstReg, today - 900)), created_at: londonInstant(Math.max(firstReg, today - 900), 9 * 60) });
   }
 
+  // ------------------------------------------------------------ the providers' forecourts, and where each van is kept
+  const stations = fuelStations(ctx.seed);
+  const words = new Rng(ctx.seed ^ 0xf0e2);
+  for (const st of stations) {
+    t.fuel_stations.push({ id: st.id, provider: st.provider, code: `${st.provider === PROVIDERS.ie ? "LIR" : "NWF"}-${String(t.fuel_stations.length + 1).padStart(4, "0")}`, name: st.name, postcode: st.postcode,
+      latitude: coord(st.point.lat), longitude: coord(st.point.lng), three_word_label: `///${words.pick(WORDS)}.${words.pick(WORDS)}.${words.pick(WORDS)}`,
+      sells: `{${["diesel", "petrol", "adblue", "shop", ...(st.electric ? ["electricity"] : [])].join(",")}}`, created_at: ctx.setupAt });
+  }
+  const engineerOf = new Map(t.van_assignments.filter((a) => a.ends_on === null).map((a) => [String(a.van_id), String(a.engineer_id)]));
+  const homeOf = new Map(t.engineers.map((e) => [String(e.id), { lat: Number(e.home_latitude), lng: Number(e.home_longitude) }]));
+  const depotPoint = new Map([...DEPOTS.map((d) => [d.name, { lat: d.lat, lng: d.lng }] as const), ["Dublin", { lat: 53.3498, lng: -6.2603 }] as const]);
+  const vanDepot = new Map(t.vans.map((v) => [String(v.id), String(v.depot)]));
+  const baseOf = (c: Card): LatLng => homeOf.get(engineerOf.get(c.vanId) ?? "") ?? depotPoint.get(vanDepot.get(c.vanId) ?? "") ?? { lat: 53.8, lng: -1.55 };
+  /** Up to three forecourts near where the van is kept (with a charger, for electric vans): the nearest, and others within 25 km. */
+  const nearby = new Map(cards.map((c) => {
+    const base = baseOf(c);
+    const pool = stations.filter((st) => st.provider === (c.ie ? PROVIDERS.ie : PROVIDERS.uk) && (!c.electric || st.electric));
+    const sorted = pool.sort((a, b) => distanceKm(base, a.point) - distanceKm(base, b.point));
+    return [c.id, [sorted[0]!, ...sorted.slice(1, 3).filter((st) => distanceKm(base, st.point) < 25)]];
+  }));
+
   // ------------------------------------------------------------ six months of monthly statements
   const firstOfMonth = (d: Day) => dayFromIso(`${isoFromDay(d).slice(0, 8)}01`);
   const thisMonth = firstOfMonth(today);
@@ -63,6 +115,61 @@ export function seedDataIo(ctx: SeedContext) {
   const events: Row[] = [];
   const ev = (batchId: string, type: string, at: Date, who: Row, device: string, payload: Record<string, unknown>) =>
     events.push({ id: rng.uuid(), batch_id: batchId, event_type: type, occurred_at: at, user_id: who.id, device_id: device, idempotency_key: `${device}:${rng.uuid()}`, payload: JSON.stringify(payload) });
+
+  // ------------------------------------------------------------ fleet F3a: purchases that don't fit the van
+  // Own random stream; each case lands in one month's statement. Never on the UK demo engineers' vans.
+  const plantRng = new Rng(ctx.seed ^ 0xf3a1);
+  const demoVans = new Set(t.van_stock.map((s) => String(s.van_id))); // only the demo engineers' vans carry tracked stock
+  const fits = (c: Card, ie: boolean, electric: boolean | null) => c.ie === ie && !c.spare && engineerOf.has(c.vanId) && (electric === null || c.electric === electric);
+  // Ireland has only the three demo engineers' vans, so its case goes on one of those; the UK ones never do.
+  const plantable = (ie: boolean, electric: boolean | null) => {
+    const list = cards.filter((c) => fits(c, ie, electric) && !demoVans.has(c.vanId));
+    return list.length ? list : cards.filter((c) => fits(c, ie, electric));
+  };
+  const far = (c: Card) => {
+    const base = baseOf(c);
+    return must(stations.filter((st) => st.provider === PROVIDERS.uk && distanceKm(base, st.point) > 140).sort((a, b) => distanceKm(base, a.point) - distanceKm(base, b.point))[plantRng.int(0, 3)], "far station");
+  };
+  type Plant = { kind: "wrong_fuel" | "petrol" | "shop" | "overfill" | "far_hours" | "far_night"; ie: boolean; monthsAgo: number };
+  const PLANTS: Plant[] = [
+    { kind: "wrong_fuel", ie: false, monthsAgo: 1 }, { kind: "petrol", ie: false, monthsAgo: 3 },
+    { kind: "shop", ie: false, monthsAgo: 1 }, { kind: "shop", ie: false, monthsAgo: 2 }, { kind: "shop", ie: false, monthsAgo: 4 },
+    { kind: "overfill", ie: false, monthsAgo: 1 }, { kind: "overfill", ie: false, monthsAgo: 3 },
+    { kind: "far_hours", ie: false, monthsAgo: 1 }, { kind: "far_hours", ie: false, monthsAgo: 2 }, { kind: "far_night", ie: false, monthsAgo: 1 },
+    { kind: "shop", ie: true, monthsAgo: 2 },
+  ];
+  const planted = (mo: { start: Day; end: Day }, ie: boolean): { row: Row; csv: (string | number)[] }[] => {
+    const out: { row: Row; csv: (string | number)[] }[] = [];
+    const index = months.indexOf(mo);
+    for (const p of PLANTS.filter((x) => x.ie === ie && months.length - 1 - index === x.monthsAgo - 1)) {
+      const c = plantRng.pick(plantable(ie, p.kind === "wrong_fuel" ? true : p.kind === "petrol" || p.kind === "overfill" ? false : null));
+      let day = plantRng.int(mo.start + 2, mo.end - 2);
+      const sat = () => { while (new Date(day * 86_400_000).getUTCDay() !== 6) day++; };
+      if (p.kind === "far_night") sat();
+      else while ([0, 6].includes(new Date(day * 86_400_000).getUTCDay())) day++;
+      const minute = p.kind === "far_night" ? 20 * 60 + 41 : plantRng.int(8 * 60, 16 * 60);
+      const station = p.kind.startsWith("far") ? far(c) : plantRng.pick(must(nearby.get(c.id), "stations"));
+      const product = p.kind === "shop" ? "shop" : p.kind === "petrol" ? "petrol" : "diesel";
+      const qty = p.kind === "shop" ? plantRng.int(1, 3) : p.kind === "overfill" ? plantRng.int(112, 128) : p.kind === "wrong_fuel" ? plantRng.int(46, 58) : plantRng.int(42, 60);
+      const price = p.kind === "shop" ? round2(plantRng.float(6, 24)) : ie ? 1.759 : p.kind === "petrol" ? 1.389 : 1.469;
+      const vatRate = ie ? 0.23 : 0.2;
+      const gross = round2(qty * price), net = round2(gross / (1 + vatRate)), vat = round2(gross - net);
+      const at = londonInstant(day, minute);
+      const ref = ie ? `LIR-${refN.ie++}` : `NWF-${refN.uk++}`;
+      const odo = Math.round(c.perDay * (day - c.firstReg) + 12);
+      const d = isoFromDay(day);
+      const hm = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+      const unit = product === "shop" ? "item" : "litre";
+      out.push({
+        row: { id: rng.uuid(), provider: ie ? PROVIDERS.ie : PROVIDERS.uk, provider_ref: ref, card_id: c.id, van_id: c.vanId, entity_id: ie ? ENTITY.IE : ENTITY.UK, currency: ie ? "EUR" : "GBP", transacted_at: at,
+          site_name: station.name, site_postcode: station.postcode, product, quantity: qty.toFixed(2), unit, unit_price: price.toFixed(3), net: money(net), vat: money(vat), gross: money(gross),
+          entered_registration: c.reg, entered_odometer: odo, import_batch_id: "", row_no: 0, created_at: at },
+        csv: [`************${c.last4}`, ie ? d : `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`, hm, station.name, station.postcode, product === "shop" ? "Shop" : product === "petrol" ? "Petrol" : "Diesel",
+          qty.toFixed(2), price.toFixed(3), money(net), money(vat), money(gross), c.reg, odo, ref],
+      });
+    }
+    return out;
+  };
 
   // Each card's next fill-up day, carried from month to month.
   const nextFill = new Map(cards.map((c) => [c.id, Math.max(months[0]!.start, c.firstReg) + rng.int(0, 6)]));
@@ -90,19 +197,20 @@ export function seedDataIo(ctx: SeedContext) {
             const typo = rng.chance(0.01);
             const reg = typo ? c.reg.replace(/[A-Z](?=[^A-Z]*$)/, "X") : c.reg;
             const ref = ie ? `LIR-${refN.ie++}` : `NWF-${refN.uk++}`;
-            const station = rng.pick(ie ? IE_STATIONS : UK_STATIONS);
+            const station = rng.pick(must(nearby.get(c.id), "stations"));
             const d = isoFromDay(day);
             const hm = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
             lines.push({
-              row: { id: rng.uuid(), provider, provider_ref: ref, card_id: c.id, van_id: c.vanId, entity_id: ie ? ENTITY.IE : ENTITY.UK, currency: ie ? "EUR" : "GBP", transacted_at: at, site_name: station, site_postcode: null,
+              row: { id: rng.uuid(), provider, provider_ref: ref, card_id: c.id, van_id: c.vanId, entity_id: ie ? ENTITY.IE : ENTITY.UK, currency: ie ? "EUR" : "GBP", transacted_at: at, site_name: station.name, site_postcode: station.postcode,
                 product, quantity: qty.toFixed(2), unit: c.electric ? "kWh" : "litre", unit_price: price.toFixed(3), net: money(net), vat: money(vat), gross: money(gross), entered_registration: reg, entered_odometer: odo, import_batch_id: "", row_no: 0, created_at: at },
-              csv: [`************${c.last4}`, ie ? d : `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`, hm, station, "", c.electric ? "Electricity" : "Diesel", qty.toFixed(2), price.toFixed(3), money(net), money(vat), money(gross), reg, odo, ref],
+              csv: [`************${c.last4}`, ie ? d : `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`, hm, station.name, station.postcode, c.electric ? "Electricity" : "Diesel", qty.toFixed(2), price.toFixed(3), money(net), money(vat), money(gross), reg, odo, ref],
             });
           }
           day += gap + rng.int(-1, 2);
         }
         nextFill.set(c.id, day);
       }
+      lines.push(...planted(mo, ie));
       if (!lines.length) continue;
       lines.sort((a, b) => (a.row.transacted_at as Date).getTime() - (b.row.transacted_at as Date).getTime());
       const headers = [L.card, L.date, L.time, L.site, L.postcode, L.product, L.quantity, L.unitPrice, L.net, L.vat, L.gross, L.reg, L.odometer, L.ref];

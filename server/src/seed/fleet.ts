@@ -65,7 +65,7 @@ const EXISTING: Record<string, [string, string]> = {
 };
 
 /** Depots: real towns for realism. weight = share of the new vans; area = first letter(s) for registrations. */
-const DEPOTS: { name: string; lat: number; lng: number; weight: number; area: string[] }[] = [
+export const DEPOTS: { name: string; lat: number; lng: number; weight: number; area: string[] }[] = [
   { name: "Leeds", lat: 53.7997, lng: -1.5492, weight: 26, area: ["YA", "YB", "YC", "YD", "YE"] },
   { name: "Wakefield", lat: 53.6833, lng: -1.4977, weight: 14, area: ["YF", "YG", "YH"] },
   { name: "York", lat: 53.9590, lng: -1.0815, weight: 14, area: ["YJ", "YK", "YL"] },

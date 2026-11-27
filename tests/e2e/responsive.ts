@@ -89,6 +89,10 @@ async function main() {
   // Fleet F2: a low tyre on Sam's van, so the screens show a repair to approve with its options.
   const tyre = await server.inject({ method: "POST", url: "/api/demo/van-tyre" });
   if (tyre.statusCode !== 200) throw new Error(`Van fault trigger failed: ${tyre.body}`);
+  // Fleet F3a: a break-in on Sam's van overnight, so his phone asks for a van check.
+  const breakIn = await server.inject({ method: "POST", url: "/api/demo/van-break-in" });
+  if (breakIn.statusCode !== 200) throw new Error(`Break-in trigger failed: ${breakIn.body}`);
+  const aishaVan = await q("SELECT v.id FROM vans v WHERE v.registration = 'YK72 NGB'");
   // Data IO: a staged fuel card statement (the sample file, with its bad rows), waiting for approval.
   const joanne = await q("SELECT id FROM users WHERE display_name = 'Joanne Kettlewell'");
   const gareth = await q("SELECT id FROM users WHERE display_name = 'Gareth Milburn'");
@@ -115,9 +119,11 @@ async function main() {
     { name: "evidence-pack", url: `/auditor/packs/${invoice.invoice_number}`, ready: "[data-testid=pack-checks]" },
     { name: "data-browser", url: "/data" },
     { name: "brand", url: "/brand" },
-    { name: "fleet", url: "/fleet", ready: "[data-testid=needs-action]" },
+    { name: "fleet", url: "/fleet", ready: "[data-testid=misuse-alerts]" },
     { name: "fleet-van", url: `/fleet/vans/${offRoadVan.id}`, ready: "[data-testid=van-page]" },
     { name: "engineer-my-van", url: "/engineer/van", ready: "[data-testid=my-van]" },
+    { name: "engineer-van-check", url: "/engineer/van/check", ready: "[data-testid=van-check]" },
+    { name: "fleet-van-misuse", url: `/fleet/vans/${aishaVan.id}`, ready: "[data-testid=van-misuse]" },
     { name: "imports", url: "/data/imports", ready: "[data-testid=import-list]", storage: { "ngfm.importUser": joanne.id } },
     { name: "import-staged", url: `/data/imports/${staged.json().id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": gareth.id } },
     { name: "import-staged-own", url: `/data/imports/${staged.json().id}`, ready: "[data-testid=own-import]", storage: { "ngfm.importUser": joanne.id } },

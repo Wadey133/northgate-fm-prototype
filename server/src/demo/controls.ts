@@ -4,6 +4,8 @@
 //    Its events carry device "demo-fast-forward" and a simulated location, so they can't pass for phone activity.
 //  * Trigger fault: puts Riverside's Boiler 1 back into its low-pressure lockout and raises the sensor alert.
 //  * Trigger fraud alert: runs the fraud checks over the whole history, so the seeded anomalies appear on cue.
+//  * Van break-in: Sam's van's tablet reports a load-area door opened and the alarm at 02:14 last night, with a camera clip;
+//    his Today screen asks for a van check, and items found missing raise one combined alert on the Fleet screen.
 //  * Van fault: Sam's van's tablet reports a low front-left tyre; the fleet rules raise a work order with booking options.
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
@@ -17,6 +19,7 @@ import type { SensorSimulator } from "../building/simulator.js";
 import type { LiveHub } from "../live.js";
 import { demoPhoto, demoSignature } from "./images.js";
 import { checkVan } from "../fleet/servicing.js";
+import { simulateBreakIn } from "../fleet/misuse.js";
 
 const DEVICE = "demo-fast-forward";
 const DEMO_ENGINEER = process.env.DEMO_ENGINEER ?? "Sam Patel";
@@ -138,6 +141,18 @@ export function demoControlRoutes(app: FastifyInstance, deps: DemoDeps) {
     const raised = await checkVan(deps.write, actor.vanId);
     if (!raised) return reply.code(409).send({ error: `Van ${actor.vanRegistration} already has this fault open (reset the demo to start again)` });
     return { workOrder: raised.reference, message: `${raised.reference}: low tyre on ${actor.vanRegistration}. Booking options are on the Fleet screen.` };
+  });
+
+  app.post("/api/demo/van-break-in", async (_req, reply) => {
+    const actor = await demoEngineer(deps.read, DEMO_ENGINEER);
+    try {
+      const r = await simulateBreakIn(deps.write, actor.vanId, actor.engineerId, actor.userId);
+      const time = new Date(r.at).toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
+      return { ...r, message: `${r.registration}: rear doors opened and the alarm went off at ${time}. ${actor.name.split(" ")[0]}'s phone now asks for a van check.` };
+    } catch (err) {
+      if ((err as { status?: number }).status === 409) return reply.code(409).send({ error: (err as Error).message });
+      throw err;
+    }
   });
 
   app.post("/api/demo/trigger-fraud", async () => {

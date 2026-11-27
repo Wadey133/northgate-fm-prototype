@@ -67,7 +67,14 @@ export const VAN_EVENT_LABEL: Record<string, string> = {
   service_completed: "Service completed", mot_passed: "MOT passed", status_changed: "Status changed", correction: "Correction",
   fault_detected: "Fault reported by the van's tablet", fault_cleared: "Fault cleared", work_order_raised: "Work order raised",
   work_order_booked: "Repair booked", work_completed: "Repair completed", jobs_reassigned: "Jobs moved to other engineers",
+  door_opened: "Load-area door opened out of hours", alarm: "Van alarm went off", stock_count: "Van check: parts and tools counted",
 };
+
+/** F3a: whether a van check is due on the engineer's phone, and why. */
+export interface VanCheckStatus {
+  due: boolean; reason: "weekly" | "after_alarm" | null; lastCountAt: string | null; daysSince: number | null;
+  doors: { id: string; type: string; at: string; clipId: string | null }[];
+}
 
 export interface BookingOption {
   option: "on_site" | "home_overnight" | "at_van" | "garage"; label: string; supplierId: string; supplierName: string; slotStart: string; slotEnd: string;

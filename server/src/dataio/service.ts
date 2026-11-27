@@ -241,14 +241,19 @@ export async function sampleFile(db: pg.Pool, type: string): Promise<{ fileName:
   const cards = (await db.query(
     `SELECT c.card_last4, v.registration, m.powertrain,
             (SELECT max(entered_odometer) FROM fm.fuel_card_transactions x WHERE x.card_id = c.id) AS odo,
-            (SELECT max(provider_ref) FROM fm.fuel_card_transactions x WHERE x.provider = c.provider) AS last_ref
+            (SELECT max(provider_ref) FROM fm.fuel_card_transactions x WHERE x.provider = c.provider) AS last_ref,
+            (SELECT jsonb_build_object('name', s.name, 'postcode', s.postcode) FROM fm.fuel_stations s
+              WHERE s.provider = c.provider AND (m.powertrain <> 'electric' OR 'electricity' = ANY(s.sells))
+              ORDER BY fm.distance_m(s.latitude, s.longitude, e.home_latitude, e.home_longitude) LIMIT 1) AS station
        FROM fm.fuel_cards c JOIN fm.vans v ON v.id = c.van_id LEFT JOIN fm.vehicle_models m ON m.id = v.model_id
+       JOIN fm.van_assignments a ON a.van_id = v.id AND a.ends_on IS NULL JOIN fm.engineers e ON e.id = a.engineer_id
       WHERE c.provider = $1 AND c.status = 'active' AND v.status = 'in_use' ORDER BY c.card_last4 LIMIT ${ie ? 3 : 24}`, [provider])).rows;
   const vatRate = ie ? 0.23 : 0.2;
   const rows: (string | number)[][] = [];
   const refBase = Date.now() % 1_000_000;
   const at = (k: number) => new Date(now.getTime() - (k % 5) * 86_400_000 - (k % 7) * 3_600_000 - 2 * 3_600_000);
-  const stations = ie ? ["Naas Road Service Station", "Ballycoolin Road Fuels", "Swords Main Street Forecourt"] : ["Ring Road Service Station", "Retail Park Fuels", "Bypass Service Station", "Trading Estate Fuels"];
+  // Each purchase at the forecourt nearest the engineer's home (from the provider's list in fuel_stations).
+  const stationOf = (card: Record<string, unknown>) => (card.station as { name: string; postcode: string } | null) ?? { name: ie ? "Naas Road Service Station" : "Ring Road Service Station, Leeds", postcode: "" };
   cards.forEach((card, k) => {
     const p = londonParts(at(k));
     const electric = card.powertrain === "electric";
@@ -258,18 +263,19 @@ export async function sampleFile(db: pg.Pool, type: string): Promise<{ fileName:
     const net = Math.round((gross / (1 + vatRate)) * 100) / 100;
     const vat = Math.round((gross - net) * 100) / 100;
     const odo = Number(card.odo ?? 20000) + 300 + k * 7;
-    rows.push([`************${card.card_last4}`, ie ? p.iso : p.uk, p.hm, stations[k % stations.length]!, ie ? "D15 W8P4" : "LS12 4RT", electric ? "Electricity" : "Diesel",
+    const st = stationOf(card);
+    rows.push([`************${card.card_last4}`, ie ? p.iso : p.uk, p.hm, st.name, st.postcode, electric ? "Electricity" : "Diesel",
       qty.toFixed(2), price.toFixed(3), net.toFixed(2), vat.toFixed(2), gross.toFixed(2), String(card.registration), odo, `${ie ? "LIR" : "NWF"}-S${refBase + k}`]);
   });
   // Rows that show the checks.
   const first = rows[0];
   if (first) {
-    rows.push(["************0000", first[1]!, first[2]!, stations[0]!, "", "Diesel", "40.00", "1.459", "48.63", "9.73", "58.36", "", "", `${ie ? "LIR" : "NWF"}-S${refBase + 900}`]);      // unknown card
+    rows.push(["************0000", first[1]!, first[2]!, String(first[3]), "", "Diesel", "40.00", "1.459", "48.63", "9.73", "58.36", "", "", `${ie ? "LIR" : "NWF"}-S${refBase + 900}`]);      // unknown card
     rows.push([...first]);                                                                                                                                                                 // duplicate in the file
-    rows.push([first[0]!, "31/02/2026", "09:00", stations[1]!, "", "Diesel", "45.00", "1.459", "54.71", "10.94", "65.65", "", "", `${ie ? "LIR" : "NWF"}-S${refBase + 901}`]);             // bad date
-    rows.push([first[0]!, first[1]!, first[2]!, stations[1]!, "", "AdBlue", "10.00", "0.899", "7.49", "1.50", "9.99", "", "", `${ie ? "LIR" : "NWF"}-S${refBase + 902}`]);                  // totals don't add up
+    rows.push([first[0]!, "31/02/2026", "09:00", String(first[3]), "", "Diesel", "45.00", "1.459", "54.71", "10.94", "65.65", "", "", `${ie ? "LIR" : "NWF"}-S${refBase + 901}`]);             // bad date
+    rows.push([first[0]!, first[1]!, first[2]!, String(first[3]), "", "AdBlue", "10.00", "0.899", "7.49", "1.50", "9.99", "", "", `${ie ? "LIR" : "NWF"}-S${refBase + 902}`]);                  // totals don't add up
     const second = rows[1];
-    if (second) rows.push([second[0]!, second[1]!, second[2]!, stations[2 % stations.length]!, "", "Diesel", "30.00", "1.459", "36.48", "7.30", "43.78", "XX99 ZZZ", Number(second[12]) - 5000, `${ie ? "LIR" : "NWF"}-S${refBase + 903}`]); // wrong reg, mileage backwards
+    if (second) rows.push([second[0]!, second[1]!, second[2]!, String(second[3]), "", "Diesel", "30.00", "1.459", "36.48", "7.30", "43.78", "XX99 ZZZ", Number(second[12]) - 5000, `${ie ? "LIR" : "NWF"}-S${refBase + 903}`]); // wrong reg, mileage backwards
   }
   if (ie) rows.forEach((r) => { if (r[1] === "31/02/2026") r[1] = "2026-02-31"; });
   return { fileName: `${ie ? "lirra" : "northway"}-statement-${londonParts(now).iso}.csv`, csv: toCsv(t.headers, rows) };

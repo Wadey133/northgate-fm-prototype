@@ -97,6 +97,7 @@ const ACTIONS: DemoAction[] = [
   { key: "fault", label: "Trigger fault", detail: "Riverside Boiler 1 low-pressure lockout", path: "trigger-fault" },
   { key: "fraud", label: "Trigger fraud alert", detail: "Run fraud checks over the seeded history", path: "trigger-fraud" },
   { key: "van", label: "Van fault", detail: "Low tyre pressure on Sam's van", path: "van-tyre" },
+  { key: "breakin", label: "Van break-in", detail: "Door and alarm on Sam's van at 02:14, with a camera clip", path: "van-break-in" },
 ];
 
 export function SettingsButton() {

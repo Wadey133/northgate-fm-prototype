@@ -37,7 +37,8 @@ afterAll(async () => {
 
 const post = (path: string) => server.inject({ method: "POST", url: `/api/demo/${path}` });
 const count = async (sql: string) => Number((await db.owner.query(sql)).rows[0].n);
-const fraudCount = () => count("SELECT count(*) n FROM alerts WHERE alert_type LIKE 'fraud%'");
+// The job and invoice fraud checks (the van misuse checks, fraud_van_*, are seeded already raised: see fleet-misuse.test.ts).
+const fraudCount = () => count("SELECT count(*) n FROM alerts WHERE alert_type LIKE 'fraud%' AND alert_type NOT LIKE 'fraud_van_%'");
 
 describe("demo controls", () => {
   it("are only offered in demo mode", async () => {

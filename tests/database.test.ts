@@ -132,7 +132,7 @@ describe("hidden anomalies", () => {
   });
 
   it("does not pre-flag either anomaly as an alert", async () => {
-    const r = await one<{ n: number }>(owner, "SELECT count(*)::int n FROM alerts WHERE alert_type LIKE 'fraud%'");
+    const r = await one<{ n: number }>(owner, "SELECT count(*)::int n FROM alerts WHERE alert_type LIKE 'fraud%' AND alert_type NOT LIKE 'fraud_van_%'");
     expect(r.n).toBe(0);
   });
 });

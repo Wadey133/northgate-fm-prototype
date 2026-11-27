@@ -359,28 +359,46 @@ Decisions made when it was built: samples are generated from the live data (so c
 
 ---
 
-## Next prompts
+## Prompt 14: Fleet F3a, misuse checks
 
-Next: Prompt 14 (fleet F3). Before it, ask Claude for a short plan and approve it.
-
-## Prompt 14: Fleet F3, misuse and inspections
-
-The checks from the "Vans and van misuse" paper, plus the review points from colleagues. See F3 in docs/fleet-module-plan.pdf. Uses the fuel card transactions loaded by Data IO (Prompt 13).
+The first half of fleet slice F3 (see F3 in docs/fleet-module-plan.pdf): private miles, fuel cards, van checks and break-ins. Built 27 November 2026.
 
 ```text
-Build fleet slice F3 from docs/fleet-module-plan.pdf.
+Build fleet slice F3a from docs/fleet-module-plan.pdf: the misuse checks. Every alert goes through the existing review process (assign a reviewer, mark as explained), on the Fleet screen only (never the engineer's line manager or the Board), and the engineer sees what is recorded about them. The privacy approach is unchanged: location kept only in the tracking hours, the camera faces the load area only.
 
-- Private use: allowed up to 1,000 miles a year. Work out private miles from the tablet's mileage readings before and after working hours (never from tracking where the van went), and flag miles over the allowance for a person to review. Note on screen that regular private use is likely to bring the van benefit charge (to be confirmed with a tax adviser).
-- Fuel cards: transactions arrive through the Data IO module. Match each to where the van was at the time and the fuel the van takes; flag fuel bought away from the van, the wrong fuel, or non-fuel purchases.
-- Theft of tools and stock: a camera facing the van's load area, not the driver, records only when a load-area door opens outside working hours or the alarm goes off; clips are kept for a set time (a setting) unless attached to an incident. The tablet reports the door or alarm event, the clip is attached to it, and the next stock count or tool check shows what went missing: the three go to a reviewer as one alert.
-- Tool register: tools worth £100 or more (a setting) get QR tags, like assets.
-- Weekly stock counts on the phone: any difference from the van's recorded stock becomes a write-off through stock movements, and a gap is flagged.
-- Condition when a van changes hands: photos at handover, so damage has a date and a driver.
-- Monthly inspection: a task on the engineer's Today list to drive through an inspection scanner (photos of the whole van, tyre tread) and over a weighbridge (weight against the van's legal maximum). Results are recorded; damage never reported and overloading are flagged.
-- A daily driving-style score from a made-up in-van device (Lightfoot is a real company, so use a made-up equivalent).
-- Every alert uses the existing review process (assign reviewer, mark as explained), and the engineer can see what is recorded about them.
+- Private miles: allowed up to 1,000 miles a year. Keep each van's mileage per day at the start and end of the tracking hours (van_mileage_days); private miles are the miles outside the hours less the commute (home to the first job, the last job to home), never worked out from where the van went. Flag anyone on course to pass the allowance this tax year (from 6 April), and any private use of a business-only van. Note on screen that regular private use is likely to bring the van benefit charge (to be confirmed with a tax adviser).
+- Fuel cards: the transactions loaded by Data IO. Add the card providers' forecourt lists (made up, with map pins and three-word labels). Flag: the wrong fuel for the van, more litres than the tank holds (80), shop items, and a purchase more than 40 km from anywhere the van was known to be that day (its jobs and van records) in the tracking hours, or from the engineer's home outside them.
+- Van checks on the phone: count every part on the van and tick off each tagged tool, weekly and at once after an out-of-hours load-door opening or alarm. Parts found short are written off through stock movements (a new destination, written_off) and tools marked missing. Counts and their lines are write-once.
+- Theft: the van's tablet reports a load door opened or the alarm out of hours (no location); a load-area camera (never facing the driver) saves a clip. The next van check's gaps, the door and alarm events and the clip go to a reviewer as one alert. Footage is kept 30 days (a setting) unless an alert holds it; the clip's record and SHA-256 stay for good.
+- Tool register: tools worth £100 or more (a setting) carry QR tags.
+- Demo control "Van break-in": door and alarm on Sam's van at 02:14 last night with a clip; Sam's Today screen asks for a van check; marking items missing raises one possible-theft alert with the camera still on the Fleet screen.
+- Seed (own step and random stream; existing data unchanged): tools for every van, the mileage split since the tax year began, weekly checks for the demo engineers' vans, ordinary early and late door openings, and planted cases: seven engineers over the allowance (one Irish), one business-only van used privately, eleven odd fuel purchases (planted in the Data IO statements), a past break-in on Aisha Rahman's van (explained) and a part short on an Irish van.
 
 Give me a short plan first, with the tables you will add, and confirm the privacy approach (tracking hours, camera) is unchanged.
+```
+
+Decisions made when it was built: F3 was split in two (F3a misuse checks, F3b inspections) to keep each slice demoable; the misuse checks run with the fraud checks and reuse their alerts and review, under alert types fraud_van_*, shown only on the Fleet screen (the fleet manager joins the reviewers); the seeded alerts are raised by running the checks over the seeded history, so they match what the checks find; parts written off at a seeded check are restocked the next day, so van stock quantities are unchanged; a "clip" in the demo is one generated still frame; the daily mileage split is seeded, not built from live readings.
+
+---
+
+## Next prompts
+
+Next: Prompt 15 (fleet F3b). Before it, ask Claude for a short plan and approve it.
+
+## Prompt 15: Fleet F3b, inspections and driving style
+
+The second half of fleet slice F3. Needs Prompt 14 (F3a).
+
+```text
+Build fleet slice F3b from docs/fleet-module-plan.pdf.
+
+- Condition when a van changes hands: photos of each side, the load area and the dashboard (mileage) at handover, on the phone, so damage has a date and a driver. Write-once, with SHA-256, like defect photos.
+- Monthly inspection: a task on the engineer's Today list to drive through an inspection scanner (photos of the whole van, tyre tread depths) and over a weighbridge (weight against the van's legal maximum). Results are recorded per van. Flag damage the scanner finds that was never reported (no defect and not in the last handover photos), tread close to the limit (raise a work order, as F2 does), and overloading.
+- A daily driving-style score from a made-up in-van device (Lightfoot is a real company, so use a made-up equivalent): harsh braking, harsh acceleration, speeding and idling, scored per engineer per day. A falling trend or a very low day is flagged for a supportive conversation, not as misuse.
+- Every alert uses the existing review process on the Fleet screen, and the engineer can see what is recorded about them.
+- Seed (own step and random stream): handover photos for recent changes of van, a year of monthly inspections with a few unreported damages and one overloaded van, and driving scores for the demo engineers.
+
+Give me a short plan first, with the tables you will add, and confirm the privacy approach is unchanged.
 ```
 
 ---

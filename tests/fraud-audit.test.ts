@@ -33,7 +33,7 @@ afterAll(async () => {
 });
 
 const as = (name: string) => ({ "x-acting-user": users[name] as string, "x-device-id": "laptop-test-01" });
-const fraudAlerts = async () => (await db.owner.query("SELECT alert_type, summary, dedupe_key, job_id, invoice_id FROM alerts WHERE alert_type LIKE 'fraud%' ORDER BY raised_at")).rows;
+const fraudAlerts = async () => (await db.owner.query("SELECT alert_type, summary, dedupe_key, job_id, invoice_id FROM alerts WHERE alert_type LIKE 'fraud%' AND alert_type NOT LIKE 'fraud_van_%' ORDER BY raised_at")).rows; // van misuse checks: fleet-misuse.test.ts
 const waitFor = async (fn: () => Promise<boolean>, ms = 8000) => {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {

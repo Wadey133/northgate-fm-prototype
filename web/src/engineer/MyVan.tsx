@@ -141,6 +141,8 @@ export function MyVan() {
           <ul className="space-y-1.5 text-sm text-mist-300">
             <li>Your van's location is kept only between <strong className="text-mist-100">{rec.trackingHours.start}</strong> and <strong className="text-mist-100">{rec.trackingHours.end}</strong>. Outside those hours only the mileage is kept, never where you went.</li>
             <li>Your policy: <strong className="text-mist-100">{policyText(rec.usePolicy, rec.privateMilesPerYear)}</strong>. Private miles are worked out from the mileage before and after working hours, not from where you went.</li>
+            <li>A camera in the load area (it never faces you) records only if a load door opens outside working hours or the alarm goes off. Clips are kept for 30 days unless one is needed for a review.</li>
+            <li>Your fuel card purchases are matched to the van: the fuel it takes, its tank size and the forecourt. Outside working hours they are compared only with your home, as the van's location isn't kept then.</li>
             <li>Every record below is sealed and can't be changed. A person reviews any alert before anything happens.</li>
           </ul>
           <ol className="mt-3 divide-y divide-ink-800 rounded-xl bg-ink-850" data-testid="my-record">

@@ -10,6 +10,7 @@ import { LiveDot } from "../manager/ActingAs";
 import { ago, money0 } from "../manager/format";
 import { big, dayLabel, miles, plateClass, VAN_EVENT_LABEL, whenDue, type Batch, type DueItem, type FleetHomeData } from "./types";
 import { WorkOrderCard } from "./WorkOrders";
+import { FraudAlerts } from "../alerts/FraudAlerts";
 
 function Panel({ title, count, tone = "teal", aside, children, testId }: { title: string; count?: number; tone?: "teal" | "amber" | "rose"; aside?: ReactNode; children: ReactNode; testId: string }) {
   const tones = { teal: "text-teal-400", amber: "text-amber-400", rose: "text-rose-400" };
@@ -277,6 +278,8 @@ export function FleetHome() {
       </div>
 
       <FaultsAndBookings d={d} reload={() => void load()} />
+
+      <div className="mt-4"><FraudAlerts scope="fleet" /></div>
 
       <section className="mt-4 rounded-card border border-ink-700/60 bg-ink-900" data-testid="van-feed">
         <header className="flex items-baseline justify-between border-b border-ink-800 px-5 py-4">

@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { ApiError, getJson, postEvent } from "../api";
 import { useModuleOn } from "../modules";
 import { getFix, getLocationMode } from "./device";
-import { slotText, type MyVanData, type WorkOrder } from "../fleet/types";
+import { slotText, type MyVanData, type VanCheckStatus, type WorkOrder } from "../fleet/types";
 
 /** What the engineer needs to know about a repair on their van, in one line. */
 export function repairLine(w: WorkOrder): string {
@@ -26,11 +26,15 @@ export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-GB",
 export function VanCard() {
   const on = useModuleOn("fleet");
   const [v, setV] = useState<MyVanData | null>(null);
+  const [check, setCheck] = useState<VanCheckStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!on) return;
-    const load = () => getJson<MyVanData>("/api/fleet/my-van").then(setV).catch(() => setV(null));
+    const load = () => {
+      void getJson<MyVanData>("/api/fleet/my-van").then(setV).catch(() => setV(null));
+      void getJson<VanCheckStatus>("/api/fleet/my-van/check-status").then(setCheck).catch(() => setCheck(null));
+    };
     void load();
     // No live connection on the phone: pick up a new booking when the screen comes back into view.
     const onShow = () => { if (document.visibilityState === "visible") void load(); };
@@ -81,6 +85,15 @@ export function VanCard() {
         <p className="mt-2 text-xs text-amber-400">
           {[...soon.map((d) => `${d.label} due ${d.daysLeft <= 0 ? "now" : `in ${d.daysLeft} days`}`), ...(v.openDefects.length ? [`${v.openDefects.length} open defect${v.openDefects.length > 1 ? "s" : ""}`] : [])].join(" · ")}
         </p>
+      )}
+      {check?.due && (
+        <Link to="/engineer/van/check" data-testid="van-check-due"
+          className={`mt-2 flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm ${check.reason === "after_alarm" ? "bg-rose-400/10 text-rose-400" : "bg-amber-400/10 text-amber-400"}`}>
+          <span>{check.reason === "after_alarm"
+            ? `The van's ${check.doors.some((d) => d.type === "alarm") ? "alarm went off" : "load doors opened"} at ${timeOf(check.doors[0]!.at)}${new Date(check.doors[0]!.at).toDateString() === new Date().toDateString() ? "" : " last night"}. Check the parts and tools now.`
+            : "Weekly van check due: count the parts and tools."}</span>
+          <span aria-hidden="true">→</span>
+        </Link>
       )}
       {error && <p role="status" className="mt-2 text-xs text-rose-400">{error}</p>}
       <Link to="/engineer/van" className="mt-2 flex min-h-11 items-center justify-between rounded-xl bg-ink-850 px-3 text-sm text-mist-300" data-testid="my-van-link">

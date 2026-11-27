@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { demoEngineer, JourneyError } from "../engineer/service.js";
 import { bookWorkOrder, completeWorkOrder } from "./servicing.js";
+import { clipMedia, submitVanCheck, vanCheckForm, vanCheckStatus, vanMisuse } from "./misuse.js";
 import { clearDefect, fleetHome, fleetManager, myRecord, myVan, pairVan, reportDefect, searchVans, vanDetail, vanPhoto, type Fix } from "./service.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -49,6 +50,19 @@ export function fleetRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
     } catch (err) {
       return handle(reply, err);
     }
+  });
+
+  // F3a: private miles, fuel purchases, tools, van checks and camera clips for one van.
+  app.get<{ Params: { id: string } }>("/api/fleet/vans/:id/misuse", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Van not found" });
+    return vanMisuse(read, req.params.id);
+  });
+
+  app.get<{ Params: { id: string } }>("/api/fleet/clips/:id", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Not found" });
+    const m = await clipMedia(read, req.params.id);
+    if (!m) return reply.code(404).send({ error: "This footage is no longer kept (past its keep-until date); its record and fingerprint remain" });
+    return reply.header("content-type", m.mime_type).header("x-content-sha256", m.sha256).header("cache-control", "private, max-age=3600").send(m.content);
   });
 
   app.post<{ Params: { id: string; eventId: string }; Body: Body }>("/api/fleet/vans/:id/defects/:eventId/clear", async (req, reply) => {
@@ -104,6 +118,38 @@ export function fleetRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
   app.get("/api/fleet/my-van/record", async (_req, reply) => {
     try {
       return await myRecord(read, await demoEngineer(read, DEMO_ENGINEER));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  // F3a: the weekly van check (parts and tagged tools), due weekly or after an out-of-hours door or alarm.
+  app.get("/api/fleet/my-van/check-status", async (_req, reply) => {
+    try {
+      return await vanCheckStatus(read, await demoEngineer(read, DEMO_ENGINEER));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.get("/api/fleet/my-van/check", async (_req, reply) => {
+    try {
+      return await vanCheckForm(read, await demoEngineer(read, DEMO_ENGINEER));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.post<{ Body: Body }>("/api/fleet/my-van/check", async (req, reply) => {
+    try {
+      const actor = await demoEngineer(write, DEMO_ENGINEER);
+      const b = req.body ?? {};
+      const r = await submitVanCheck(write, actor, deviceIdOf(req), {
+        idempotencyKey: String(b.idempotencyKey ?? ""), location: fixOf(b.location),
+        parts: Array.isArray(b.parts) ? (b.parts as { partId: string; counted: number }[]) : [],
+        tools: Array.isArray(b.tools) ? (b.tools as { toolId: string; present: boolean }[]) : [],
+      });
+      return reply.code(r.replayed ? 200 : 201).send(r);
     } catch (err) {
       return handle(reply, err);
     }

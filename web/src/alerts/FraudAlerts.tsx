@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
@@ -10,7 +10,7 @@ type Ev = Record<string, unknown>;
 interface Alert {
   id: string; type: string; severity: "low" | "medium" | "high" | "critical"; status: string; title: string; summary: string; evidence: Ev;
   raisedAt: string; assignedTo: string | null; assignedAt: string | null; resolution: string | null; resolutionNote: string | null; resolvedAt: string | null;
-  resolvedBy: string | null; jobReference: string | null; invoiceNumber: string | null; customer: string | null;
+  resolvedBy: string | null; jobReference: string | null; invoiceNumber: string | null; customer: string | null; vanId: string | null; vanRegistration: string | null;
   history: { action: string; note: string | null; by: string; reviewer: string | null; at: string }[];
 }
 interface Reviewer { id: string; name: string; role: string }
@@ -118,6 +118,88 @@ function ApprovalLimitEvidence({ e }: { e: Ev }) {
   );
 }
 
+const sym = (c: unknown) => (c === "EUR" ? "€" : "£");
+const VAN_TITLE: Record<string, string> = { door_opened: "Load doors opened", alarm: "Alarm" };
+
+/** Fleet F3a evidence: the rule, then what was found, in plain words. Camera stills open from the clip record. */
+function VanEvidence({ type, e }: { type: string; e: Ev }) {
+  const rows: [string, ReactNode][] = [];
+  if (type === "fraud_van_private_miles") {
+    const months = (e.by_month as { month: string; miles: number }[] | null) ?? [];
+    const max = Math.max(1, ...months.map((m) => m.miles));
+    rows.push(["Engineer", `${String(e.engineer)} · ${String(e.registration)}`]);
+    rows.push(["Policy", e.policy === "business_commute" ? "Business and commuting only" : `Private use up to ${String(e.allowance_miles)} miles a year`]);
+    rows.push(["So far", `${String(e.private_miles_so_far)} private miles since ${String(e.tax_year_from)} (on ${String(e.days_with_private_miles)} days)`]);
+    rows.push(["On course for", `about ${String(e.projected_for_the_year)} miles this tax year`]);
+    return (
+      <div className="space-y-3 text-sm">
+        <p className="text-mist-300">{String(e.rule)}</p>
+        <Dl rows={rows} />
+        <div className="flex h-24 items-end gap-1.5" aria-label="Private miles by month">
+          {months.map((m) => (
+            <div key={m.month} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+              <span className="text-[10px] text-mist-400">{m.miles}</span>
+              <div className="w-full rounded-t bg-amber-400/70" style={{ height: `${(m.miles / max) * 60}px` }} />
+              <span className="text-[10px] text-mist-400">{new Date(`${m.month}-01`).toLocaleDateString("en-GB", { month: "short" })}</span>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-mist-400">{String(e.tax_note)}</p>
+      </div>
+    );
+  }
+  if (type === "fraud_van_fuel") {
+    const fc = e.forecourt as { name: string; postcode: string; words: string } | null;
+    rows.push(["Purchase", `${String(e.transaction)} · ${dateTime(String(e.at))}${e.in_tracking_hours ? "" : " (outside tracking hours)"}`]);
+    rows.push(["Bought", `${String(e.quantity)} ${String(e.unit)} ${String(e.product)} · ${sym(e.currency)}${num(e.gross).toFixed(2)}`]);
+    rows.push(["Forecourt", fc ? `${fc.name}, ${fc.postcode} · ${fc.words ?? ""}` : "Not in the provider's list"]);
+    rows.push(["Van", `${String(e.registration)} · ${String(e.model ?? "")} (${String(e.powertrain ?? "")})`]);
+    if (e.engineer) rows.push(["Driver", String(e.engineer)]);
+    return (
+      <div className="space-y-3 text-sm">
+        <p className="text-mist-300">{String(e.rule)}</p>
+        <ul className="space-y-1">{((e.reasons as string[]) ?? []).map((r) => <li key={r} className="text-amber-400">• {r}</li>)}</ul>
+        <Dl rows={rows} />
+      </div>
+    );
+  }
+  // stock gap / theft
+  const parts = (e.parts as { code: string; description: string; short: number; value: number }[]) ?? [];
+  const tools = (e.tools as { qr: string; description: string; value: number; currency: string }[]) ?? [];
+  const doors = (e.doors_and_alarms as { seq: number; type: string; at: string; hash: string }[] | null) ?? [];
+  const clip = e.clip as { id: string; started_at: string; duration_s: number; sha256: string; keep_until: string } | null;
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-mist-300">{String(e.rule)}</p>
+      <div className={clip ? "grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]" : ""}>
+        {clip && (
+          <figure className="rounded-xl bg-ink-850 p-2">
+            <img src={`/api/fleet/clips/${clip.id}`} alt="Still from the load-area camera clip" className="aspect-[8/5] w-full rounded-lg bg-ink-950 object-cover" />
+            <figcaption className="px-1 pt-1 text-[11px] text-mist-400">Load-area camera · {dateTime(clip.started_at)} · {clip.duration_s} s · kept while this alert is open<span className="block truncate font-mono" title={clip.sha256}>{clip.sha256}</span></figcaption>
+          </figure>
+        )}
+        <div className="min-w-0 space-y-2">
+          {doors.map((d) => <p key={d.seq} className="text-rose-400">{VAN_TITLE[d.type] ?? d.type} at {dateTime(d.at)} <span className="font-mono text-[11px] text-mist-400">#{d.seq}</span></p>)}
+          <p>Counted {dateTime(String(e.counted_at))} by {String(e.engineer)}{e.previous_count_at ? ` (previous count ${dateTime(String(e.previous_count_at))})` : ""}</p>
+          <ul className="divide-y divide-ink-800 rounded-xl bg-ink-850 px-3">
+            {parts.map((p) => <li key={p.code} className="flex gap-3 py-2"><span className="min-w-0 flex-1">{p.description}</span><span className="text-amber-400">{p.short} short</span></li>)}
+            {tools.map((t) => <li key={t.qr} className="flex gap-3 py-2"><span className="min-w-0 flex-1">{t.description} <span className="font-mono text-xs text-mist-400">{t.qr}</span></span><span className="text-rose-400">missing · {sym(t.currency)}{num(t.value).toFixed(0)}</span></li>)}
+          </ul>
+          <p className="text-xs text-mist-400">Parts written off at cost: {sym(tools[0]?.currency)}{num(e.parts_value).toFixed(2)}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Dl({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
+      {rows.map(([k, v]) => [<dt key={`k${k}`} className="text-mist-400">{k}</dt>, <dd key={`v${k}`} className="min-w-0 break-words">{v}</dd>])}
+    </dl>
+  );
+}
+
 function GenericEvidence({ e }: { e: Ev }) {
   const { rule, ...rest } = e;
   return (
@@ -169,6 +251,7 @@ function AlertRow({ a, reviewers, scope, onChanged }: { a: Alert; reviewers: Rev
             <span>Raised {ago(a.raisedAt)}</span>
             {a.customer && <span>{a.customer}</span>}
             {a.jobReference && <Link to={`/records/jobs/${a.jobReference}`} className="inline-flex min-h-11 items-center font-mono text-teal-400 hover:underline">{a.jobReference}</Link>}
+            {a.vanRegistration && a.vanId && <Link to={`/fleet/vans/${a.vanId}`} className="inline-flex min-h-11 items-center font-mono text-teal-400 hover:underline">{a.vanRegistration}</Link>}
             {a.invoiceNumber && <Link to={`/records/invoices/${a.invoiceNumber}`} className="inline-flex min-h-11 items-center font-mono text-teal-400 hover:underline">{a.invoiceNumber}</Link>}
             {a.assignedTo && !closed && <span className="text-amber-400">Reviewer: {a.assignedTo}</span>}
             {closed && <span className="text-teal-400"><Tick className="mr-1 inline size-3" />Explained by {a.resolvedBy}: “{a.resolutionNote}”</span>}
@@ -181,7 +264,8 @@ function AlertRow({ a, reviewers, scope, onChanged }: { a: Alert; reviewers: Rev
 
       {open && (
         <div className="mt-4 rounded-xl border border-ink-800 bg-ink-950/40 p-4" data-testid="alert-evidence">
-          {a.type === "fraud_time_claim" ? <TimeClaimEvidence e={a.evidence} /> : a.type === "fraud_approval_limit" ? <ApprovalLimitEvidence e={a.evidence} /> : <GenericEvidence e={a.evidence} />}
+          {a.type === "fraud_time_claim" ? <TimeClaimEvidence e={a.evidence} /> : a.type === "fraud_approval_limit" ? <ApprovalLimitEvidence e={a.evidence} />
+            : a.type.startsWith("fraud_van_") ? <VanEvidence type={a.type} e={a.evidence} /> : <GenericEvidence e={a.evidence} />}
           {a.history.length > 0 && (
             <ul className="mt-4 space-y-1 border-t border-ink-800 pt-3 text-xs text-mist-400">
               {a.history.map((h, i) => <li key={i}>{dateTime(h.at)} · {h.by} {h.action === "assigned" ? `assigned ${h.reviewer}` : "marked it explained"}{h.note ? `: “${h.note}”` : ""}</li>)}
@@ -224,12 +308,18 @@ function AlertRow({ a, reviewers, scope, onChanged }: { a: Alert; reviewers: Rev
   );
 }
 
-/** A calm but noticeable card of fraud alerts. Scope "manager" follows "Acting as"; "board" sees every customer. */
-export function FraudAlerts({ scope, refreshKey }: { scope: "manager" | "board"; refreshKey?: unknown }) {
-  return useModuleOn("assurance") ? <FraudAlertsCard scope={scope} refreshKey={refreshKey} /> : null;
+type Scope = "manager" | "board" | "fleet";
+
+/**
+ * A calm but noticeable card of fraud alerts. Scope "manager" follows "Acting as"; "board" sees every customer;
+ * "fleet" shows the van misuse checks (F3a) to the fleet manager, and to no one else.
+ */
+export function FraudAlerts({ scope, refreshKey }: { scope: Scope; refreshKey?: unknown }) {
+  const on = useModuleOn("assurance");
+  return on || scope === "fleet" ? <FraudAlertsCard scope={scope} refreshKey={refreshKey} /> : null;
 }
 
-function FraudAlertsCard({ scope, refreshKey }: { scope: "manager" | "board"; refreshKey?: unknown }) {
+function FraudAlertsCard({ scope, refreshKey }: { scope: Scope; refreshKey?: unknown }) {
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [reviewers, setReviewers] = useState<Reviewer[]>([]);
   const load = useCallback(() => getJson<{ alerts: Alert[] }>(`/api/alerts?scope=${scope}`).then((r) => setAlerts(r.alerts)).catch(() => undefined), [scope]);
@@ -239,11 +329,11 @@ function FraudAlertsCard({ scope, refreshKey }: { scope: "manager" | "board"; re
   if (!alerts) return null;
   const openCount = alerts.filter((a) => a.status === "open" || a.status === "acknowledged").length;
   return (
-    <section className={`mb-6 overflow-hidden rounded-card border bg-ink-900 ${openCount ? "border-amber-400/40" : "border-ink-700/60"}`} data-testid="fraud-alerts">
+    <section className={`mb-6 overflow-hidden rounded-card border bg-ink-900 ${openCount ? "border-amber-400/40" : "border-ink-700/60"}`} data-testid={scope === "fleet" ? "misuse-alerts" : "fraud-alerts"}>
       <header className="flex flex-wrap items-center gap-3 border-b border-ink-800 px-5 py-3">
         <span className={`size-2 rounded-full ${openCount ? "bg-amber-400" : "bg-teal-400"}`} />
-        <h2 className="text-sm font-medium">{openCount ? `${openCount} fraud check${openCount === 1 ? "" : "s"} need${openCount === 1 ? "s" : ""} review` : "Fraud checks: nothing needs review"}</h2>
-        <span className="ml-auto text-xs text-mist-400">Checked continuously as events arrive</span>
+        <h2 className="text-sm font-medium">{openCount ? `${openCount} ${scope === "fleet" ? "misuse" : "fraud"} check${openCount === 1 ? "" : "s"} need${openCount === 1 ? "s" : ""} review` : `${scope === "fleet" ? "Misuse" : "Fraud"} checks: nothing needs review`}</h2>
+        <span className="ml-auto text-xs text-mist-400">{scope === "fleet" ? "Private miles, fuel cards, van checks and break-ins" : "Checked continuously as events arrive"}</span>
       </header>
       {alerts.length > 0 && <ul className="divide-y divide-ink-800">{alerts.map((a) => <AlertRow key={a.id} a={a} reviewers={reviewers} scope={scope} onChanged={() => void load()} />)}</ul>}
     </section>

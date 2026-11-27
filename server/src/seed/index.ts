@@ -6,6 +6,7 @@ import { ownerPool } from "../db.js";
 import { migrate } from "../migrate.js";
 import { generate, TABLE_ORDER, type Row } from "./generate.js";
 import { dayFromIso, todayInLondon } from "./util.js";
+import { raiseSeededVanAlerts } from "./fleet-misuse-alerts.js";
 
 const MAX_PARAMS = 30_000;
 
@@ -71,6 +72,17 @@ export async function seed(pool: pg.Pool, opts: { today?: string; log?: (m: stri
       const rows = data.tables[table];
       const t0 = Date.now();
       if (table === "sensor_readings") continue; // written in parallel after commit, below
+      if (table === "van_mileage_days") {
+        // 100k+ daily mileage rows: unnested arrays.
+        for (let i = 0; i < rows.length; i += 50_000) {
+          const ch = rows.slice(i, i + 50_000);
+          await c.query(`INSERT INTO fm.van_mileage_days (van_id, day, engineer_id, odometer_start, odometer_end, odometer_next, commute_miles, created_at)
+                         SELECT * FROM unnest($1::uuid[], $2::date[], $3::uuid[], $4::int[], $5::int[], $6::int[], $7::int[], $8::timestamptz[])`,
+            [ch.map((r) => r.van_id), ch.map((r) => r.day), ch.map((r) => r.engineer_id), ch.map((r) => r.odometer_start), ch.map((r) => r.odometer_end), ch.map((r) => r.odometer_next), ch.map((r) => r.commute_miles), ch.map((r) => r.created_at)]);
+        }
+        log(`  ${table.padEnd(24)} ${String(rows.length).padStart(7)} rows  ${Date.now() - t0} ms`);
+        continue;
+      }
       if (table === "van_readings") {
         // 40k+ tablet readings: unnested arrays, like the sensor readings, far faster than VALUES lists.
         for (let i = 0; i < rows.length; i += 50_000) {
@@ -116,6 +128,8 @@ export async function seed(pool: pg.Pool, opts: { today?: string; log?: (m: stri
   }));
   log(`  ${"sensor_readings".padEnd(24)} ${String(readings.length).padStart(7)} rows  ${Date.now() - t1} ms (4 connections)`);
   await pool.query("ANALYZE");
+  // Fleet F3a: the misuse checks have already run over the seeded history (some alerts already explained).
+  if (data.tables.van_mileage_days.length) log(`  van misuse alerts: ${await raiseSeededVanAlerts(pool)}`);
   log(`seed complete in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   return data.facts;
 }

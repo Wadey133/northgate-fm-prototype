@@ -2,6 +2,7 @@ import { appPool, boardPool, ownerPool, readOnlyPool } from "./db.js";
 import { FraudDetector } from "./fraud/detector.js";
 import { SensorSimulator } from "./building/simulator.js";
 import { TelemetrySimulator } from "./fleet/telemetry.js";
+import { removeExpiredFootage } from "./fleet/misuse.js";
 import { demoModeEnabled } from "./demo/tamper.js";
 import { ClaudeTranslator } from "./board/translator.js";
 import { buildApp } from "./app.js";
@@ -24,6 +25,9 @@ const telemetry = new TelemetrySimulator(write);
 // Demo mode: the fraud checks look only at new activity, so the seeded anomalies wait for "Trigger fraud alert".
 const detector = new FraudDetector(write, (m) => console.log(m), { onlyNewActivity: demoModeEnabled() });
 const app = buildApp({ read, write, live, board: { pool: board, translator }, demoOwner, simulator, detector });
+// Load-area camera footage is kept for a set time (settings: fleet_camera_keep_days) unless an alert holds it.
+const footage = setInterval(() => void removeExpiredFootage(write).catch(() => undefined), 6 * 3_600_000);
+void removeExpiredFootage(write).catch(() => undefined);
 const port = Number(process.env.API_PORT ?? process.env.PORT ?? 3001);
 
 live.start().then(() => detector.start(live)).then(() => simulator.start(live)).then(() => telemetry.start()).then(() => app.listen({ port, host: "0.0.0.0" })).catch((err: unknown) => {
@@ -34,6 +38,7 @@ live.start().then(() => detector.start(live)).then(() => simulator.start(live)).
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     detector.stop();
+    clearInterval(footage);
     simulator.stop();
     telemetry.stop();
     void app.close().then(() => Promise.all([read.end(), write.end(), board.end(), live.stop(), demoOwner?.end()])).then(() => process.exit(0));

@@ -1,6 +1,7 @@
 // Fraud rules. Each is one INSERT ... SELECT that raises an alert per finding, with the evidence captured at the
 // time it fired. dedupe_key makes every rule idempotent: re-running it never raises the same alert twice.
 import type pg from "pg";
+import { VAN_RULES } from "../fleet/misuse-rules.js";
 
 export interface Rule {
   type: string;
@@ -10,7 +11,7 @@ export interface Rule {
 
 const ALERT_INSERT = `INSERT INTO fm.alerts (alert_type, severity, status, title, summary, evidence, job_id, invoice_id, engineer_id, asset_id, customer_id, dedupe_key, raised_at)`;
 
-export const RULES: Rule[] = [
+export const FRAUD_RULES: Rule[] = [
   {
     type: "fraud_time_claim",
     name: "Time claimed with no arrival within 200 m of the site",
@@ -126,21 +127,26 @@ ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
   },
 ];
 
+/** The fraud checks plus the fleet misuse checks (F3a). */
+export const RULES: Rule[] = [...FRAUD_RULES, ...VAN_RULES];
+
 /**
  * Runs every rule once, in one transaction. Returns how many new alerts each rule raised.
  * since: only look at activity recorded after this time (null = the whole history).
  */
-export async function runRules(pool: pg.Pool, since: Date | null = null): Promise<Record<string, number>> {
+export async function runRules(pool: pg.Pool, since: Date | null = null, rules: Rule[] = RULES): Promise<Record<string, number>> {
   const c = await pool.connect();
   const out: Record<string, number> = {};
   try {
     await c.query("BEGIN");
     await c.query("SELECT set_config('app.device_id', 'fraud-detector', true)");
+    // Short queries: JIT compiling them costs more (over a second) than running them.
+    await c.query("SET LOCAL jit = off");
     // "Only new activity": after the watermark, and after the data set was last built (npm run seed or Reset demo).
     // Worked out in Postgres as text, keeping microseconds (a JavaScript Date would round them away).
     const cutoff = since === null ? "-infinity"
       : (await c.query("SELECT greatest($1::timestamptz, coalesce((SELECT (value #>> '{}')::timestamptz FROM fm.settings WHERE key = 'seeded_at'), '-infinity'))::text AS t", [since])).rows[0].t as string;
-    for (const rule of RULES) out[rule.type] = (await c.query(rule.sql, [cutoff])).rowCount ?? 0;
+    for (const rule of rules) out[rule.type] = (await c.query(rule.sql, [cutoff])).rowCount ?? 0;
     await c.query("COMMIT");
     return out;
   } catch (err) {
