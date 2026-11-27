@@ -91,3 +91,61 @@ export function cameraStill(registration: string, at: Date): Buffer {
   }
   return png(w, h, px);
 }
+
+const seedOf = (text: string) => [...text].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 11);
+/** Coarse grain: one value per 8 x 8 block, so the images stay small and quick to compress. */
+const grain = (seed: number, x: number, y: number) => ((Math.imul(seed ^ ((x >> 3) * 73856093) ^ ((y >> 3) * 19349663), 2654435761) >>> 0) >>> 24) / 255;
+
+/**
+ * A handover photo of one side of the van (or its load area or dashboard): a calm slate scene with the van's
+ * outline, and a pale mark on any panel the new driver ticked as damaged. Each van, view and time differs slightly.
+ */
+export function vanViewPhoto(view: string, key: string, damaged: boolean): Buffer {
+  const w = 240, h = 150;
+  const px = new Uint8Array(w * h * 4);
+  const s = seedOf(`${view}${key}`);
+  const side = view === "nearside" || view === "offside";
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const sky = y < 70;
+      let r = sky ? 120 : 70, g = sky ? 138 : 74, b = sky ? 150 : 78;
+      const body = side ? x > 24 && x < 216 && y > 40 && y < 118 : x > 60 && x < 180 && y > 30 && y < 120;
+      const glass = side ? x > 170 && x < 210 && y > 46 && y < 74 : x > 74 && x < 166 && y > 38 && y < 66;
+      const wheel = side && y > 108 && y < 132 && ((x - 62) ** 2 + (y - 118) ** 2 < 180 || (x - 178) ** 2 + (y - 118) ** 2 < 180);
+      if (view === "load_area") { const shelf = y % 28 < 3 && (x < 60 || x > 180); r = shelf ? 150 : 58; g = shelf ? 150 : 62; b = shelf ? 140 : 66; }
+      else if (view === "dashboard") { const dial = (x - 120) ** 2 + (y - 80) ** 2 < 900; r = dial ? 30 : 36; g = dial ? 200 : 40; b = dial ? 180 : 46; }
+      else if (wheel) { r = g = b = 24; }
+      else if (glass) { r = 60; g = 84; b = 100; }
+      else if (body) { r = 226; g = 230; b = 232; }
+      const mark = damaged && body && !glass && (x - (side ? 90 : 120)) ** 2 / 400 + (y - 96) ** 2 / 30 < 1;
+      if (mark) { r = 150; g = 120; b = 100; }
+      r = Math.min(r, 240); g = Math.min(g, 240); b = Math.min(b, 240);
+      const n = grain(s, x, y) * 8;
+      px[i] = r + n; px[i + 1] = g + n; px[i + 2] = b + n; px[i + 3] = 255;
+    }
+  }
+  return png(w, h, px);
+}
+
+/** The drive-through scanner's composite image: the van from above in false colour, with damage marked in amber. */
+export function scannerImage(key: string, damagedPanels: string[]): Buffer {
+  const w = 320, h = 160;
+  const px = new Uint8Array(w * h * 4);
+  const s = seedOf(key);
+  const zone = (x: number, y: number) => (x < 90 ? "front" : x > 250 ? "rear" : y < 60 ? "offside" : y > 100 ? "nearside" : "roof");
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const van = x > 40 && x < 290 && y > 30 && y < 130;
+      let r = 14, g = 22, b = 30;
+      if (van) {
+        const hit = damagedPanels.includes(zone(x, y)) && grain(s, x, y) > 0.3;
+        r = hit ? 236 : 20; g = hit ? 180 : 120 + (x % 40 < 2 ? 60 : 0); b = hit ? 36 : 112;
+      }
+      const n = grain(s ^ 0x5bd1, x, y) * 12;
+      px[i] = r + n; px[i + 1] = g + n; px[i + 2] = b + n; px[i + 3] = 255;
+    }
+  }
+  return png(w, h, px);
+}

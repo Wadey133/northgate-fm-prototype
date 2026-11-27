@@ -32,7 +32,7 @@ describe("seeded servicing", () => {
   it("has the fault rules, suppliers for every depot in both companies, and two weeks of tablet readings", async () => {
     const [r] = await q(`SELECT (SELECT count(*)::int FROM fleet_fault_rules) rules,
                                 (SELECT count(DISTINCT depot)::int FROM fleet_suppliers) depots,
-                                (SELECT count(*)::int FROM fleet_suppliers s JOIN legal_entities e ON e.id = s.entity_id WHERE e.code = 'NGFM-IE') irish,
+                                (SELECT count(*)::int FROM fleet_suppliers s JOIN legal_entities e ON e.id = s.entity_id WHERE e.code = 'NGFM-IE' AND s.kind <> 'inspection_lane') irish,
                                 (SELECT count(DISTINCT (recorded_at AT TIME ZONE 'Europe/London')::date)::int FROM van_readings) days`);
     expect(r).toMatchObject({ rules: 12, depots: 21, irish: 3 });
     expect(r.days).toBeGreaterThanOrEqual(14);

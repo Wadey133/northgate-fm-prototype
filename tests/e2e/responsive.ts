@@ -92,6 +92,10 @@ async function main() {
   // Fleet F3a: a break-in on Sam's van overnight, so his phone asks for a van check.
   const breakIn = await server.inject({ method: "POST", url: "/api/demo/van-break-in" });
   if (breakIn.statusCode !== 200) throw new Error(`Break-in trigger failed: ${breakIn.body}`);
+  // Fleet F3b: Sam's van through the inspection lane (an unreported scrape and a low tyre).
+  const lane = await server.inject({ method: "POST", url: "/api/demo/inspection-lane" });
+  if (lane.statusCode !== 200) throw new Error(`Inspection lane trigger failed: ${lane.body}`);
+  const samVan = await q("SELECT v.id FROM vans v WHERE v.registration = 'YK73 NGF'");
   const aishaVan = await q("SELECT v.id FROM vans v WHERE v.registration = 'YK72 NGB'");
   // Data IO: a staged fuel card statement (the sample file, with its bad rows), waiting for approval.
   const joanne = await q("SELECT id FROM users WHERE display_name = 'Joanne Kettlewell'");
@@ -123,6 +127,8 @@ async function main() {
     { name: "fleet-van", url: `/fleet/vans/${offRoadVan.id}`, ready: "[data-testid=van-page]" },
     { name: "engineer-my-van", url: "/engineer/van", ready: "[data-testid=my-van]" },
     { name: "engineer-van-check", url: "/engineer/van/check", ready: "[data-testid=van-check]" },
+    { name: "engineer-handover", url: "/engineer/van/handover", ready: "[data-testid=handover]" },
+    { name: "fleet-van-inspected", url: `/fleet/vans/${samVan.id}`, ready: "[data-testid=van-inspections]" },
     { name: "fleet-van-misuse", url: `/fleet/vans/${aishaVan.id}`, ready: "[data-testid=van-misuse]" },
     { name: "imports", url: "/data/imports", ready: "[data-testid=import-list]", storage: { "ngfm.importUser": joanne.id } },
     { name: "import-staged", url: `/data/imports/${staged.json().id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": gareth.id } },

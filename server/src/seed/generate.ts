@@ -16,6 +16,7 @@ import { seedFleet } from "./fleet.js";
 import { seedIreland } from "./ireland.js";
 import { seedDataIo } from "./dataio.js";
 import { seedFleetMisuse } from "./fleet-misuse.js";
+import { seedFleetInspections } from "./fleet-inspections.js";
 import { isoFromDay, type Day } from "./util.js";
 import type { SeedContext, SeedResult } from "./model.js";
 
@@ -31,6 +32,7 @@ export const SEED_STEPS: { module: string; run: (ctx: SeedContext) => void }[] =
   { module: "fleet", run: seedFleet }, // vehicle models, batches, 500 vans, their drivers, due dates and van history; F2 servicing
   { module: "dataio", run: seedDataIo }, // fuel cards and forecourts, six months of imported fuel card statements, the exchange rates as a past import
   { module: "fleet_misuse", run: seedFleetMisuse }, // fleet F3a: tool register, daily mileage, van checks, door events and camera clips
+  { module: "fleet_inspections", run: seedFleetInspections }, // fleet F3b: inspection lanes, monthly inspections, handover photos, driving scores
 ];
 
 /** opts.skip leaves steps out (tests use it to prove a new step changes no existing data). */

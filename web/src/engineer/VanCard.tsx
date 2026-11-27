@@ -27,6 +27,8 @@ export function VanCard() {
   const on = useModuleOn("fleet");
   const [v, setV] = useState<MyVanData | null>(null);
   const [check, setCheck] = useState<VanCheckStatus | null>(null);
+  const [insp, setInsp] = useState<{ due: boolean; daysSince: number | null; lane: { name: string; words: string } | null } | null>(null);
+  const [handover, setHandover] = useState<{ due: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -34,6 +36,8 @@ export function VanCard() {
     const load = () => {
       void getJson<MyVanData>("/api/fleet/my-van").then(setV).catch(() => setV(null));
       void getJson<VanCheckStatus>("/api/fleet/my-van/check-status").then(setCheck).catch(() => setCheck(null));
+      void getJson<{ due: boolean; daysSince: number | null; lane: { name: string; words: string } | null }>("/api/fleet/my-van/inspection-status").then(setInsp).catch(() => setInsp(null));
+      void getJson<{ due: boolean }>("/api/fleet/my-van/handover").then(setHandover).catch(() => setHandover(null));
     };
     void load();
     // No live connection on the phone: pick up a new booking when the screen comes back into view.
@@ -94,6 +98,16 @@ export function VanCard() {
             : "Weekly van check due: count the parts and tools."}</span>
           <span aria-hidden="true">→</span>
         </Link>
+      )}
+      {handover?.due && (
+        <Link to="/engineer/van/handover" data-testid="handover-due" className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded-xl bg-amber-400/10 px-3 py-2 text-sm text-amber-400">
+          <span>New van: take the six handover photos before you set off.</span><span aria-hidden="true">→</span>
+        </Link>
+      )}
+      {insp?.due && insp.lane && (
+        <p className="mt-2 rounded-xl bg-ink-850 px-3 py-2 text-sm text-mist-300" data-testid="inspection-due">
+          Monthly inspection due{insp.daysSince !== null ? ` (last one ${insp.daysSince} days ago)` : ""}: drive through <strong className="text-mist-100">{insp.lane.name}</strong> <span className="text-mist-400">{insp.lane.words}</span>. It takes two minutes; the results come straight from the lane.
+        </p>
       )}
       {error && <p role="status" className="mt-2 text-xs text-rose-400">{error}</p>}
       <Link to="/engineer/van" className="mt-2 flex min-h-11 items-center justify-between rounded-xl bg-ink-850 px-3 text-sm text-mist-300" data-testid="my-van-link">

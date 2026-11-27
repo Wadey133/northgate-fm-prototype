@@ -381,13 +381,9 @@ Decisions made when it was built: F3 was split in two (F3a misuse checks, F3b in
 
 ---
 
-## Next prompts
-
-Next: Prompt 15 (fleet F3b). Before it, ask Claude for a short plan and approve it.
-
 ## Prompt 15: Fleet F3b, inspections and driving style
 
-The second half of fleet slice F3. Needs Prompt 14 (F3a).
+The second half of fleet slice F3 (see F3 in docs/fleet-module-plan.pdf). Built 27 November 2026.
 
 ```text
 Build fleet slice F3b from docs/fleet-module-plan.pdf.
@@ -401,7 +397,14 @@ Build fleet slice F3b from docs/fleet-module-plan.pdf.
 Give me a short plan first, with the tables you will add, and confirm the privacy approach is unchanged.
 ```
 
+Decisions made when it was built: driving style is coaching, not misuse, so it raises no alert: Fleet home lists engineers whose average dropped by 12 points or more (two weeks against the six before) or who had a day under 50, and the fleet manager records the conversation (kept); scores count working hours only. Damage counts as known if it was found at the previous inspection, ticked at the last handover, or reported as a bodywork, mirror or windscreen defect since; tread under 3 mm (legal limit 1.6 mm) raises a tyre work order rather than an alert; handover and scanner photos are kept in their own write-once table (van_photos), leaving defect photos as they were; the demo control Inspection lane runs Sam's monthly inspection, due today.
+
+
 ---
+
+## Next prompts
+
+Fleet F1 to F3 are built. Before the next piece of work, ask Claude for a short plan and approve it. Candidates from the module map: resource scheduling (the scheduling gap F2 started on), and supplier invoices matched to work orders.
 
 ## Checks after each prompt
 

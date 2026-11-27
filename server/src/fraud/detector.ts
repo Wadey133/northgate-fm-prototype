@@ -4,7 +4,7 @@ import type pg from "pg";
 import type { LiveHub } from "../live.js";
 import { runRules } from "./rules.js";
 
-const WATCHED = new Set(["job_events", "invoices", "stock_movements", "stock_counts", "fuel_card_transactions", "import_batches"]);
+const WATCHED = new Set(["job_events", "invoices", "stock_movements", "stock_counts", "fuel_card_transactions", "import_batches", "van_inspections"]);
 
 export class FraudDetector {
   private timer: NodeJS.Timeout | null = null;

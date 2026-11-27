@@ -163,6 +163,45 @@ function VanEvidence({ type, e }: { type: string; e: Ev }) {
       </div>
     );
   }
+  if (type === "fraud_van_damage") {
+    const items = (e.damage as { panel: string; kind: string; size_mm: number; where?: string }[]) ?? [];
+    const h = e.last_handover as { at: string; to: string; damage: { panel: string }[] } | null;
+    const defects = (e.defects_reported as { at: string; category: string; description: string }[] | null) ?? [];
+    rows.push(["Inspected", `${dateTime(String(e.inspected_at))}${e.previous_inspection_at ? ` (previous ${dateTime(String(e.previous_inspection_at))})` : ""}`]);
+    rows.push(["Driver", String(e.engineer ?? "No driver")]);
+    rows.push(["Last handover", h ? `${dateTime(h.at)} to ${h.to}: ${h.damage.length ? `noted ${h.damage.map((d) => d.panel.replace("_", " ")).join(", ")}` : "no damage noted"}` : "None recorded"]);
+    rows.push(["Defects reported", defects.length ? defects.map((d) => `${dateTime(d.at)}: ${d.description}`).join("; ") : "None since the previous inspection"]);
+    return (
+      <div className="space-y-3 text-sm">
+        <p className="text-mist-300">{String(e.rule)}</p>
+        <div className={e.scanner_photo ? "grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]" : ""}>
+          {typeof e.scanner_photo === "string" && (
+            <figure className="rounded-xl bg-ink-850 p-2">
+              <img src={`/api/fleet/van-photos/${e.scanner_photo}`} alt="Drive-through scanner image, damage marked in amber" className="aspect-[2/1] w-full rounded-lg bg-ink-950 object-cover" />
+              <figcaption className="px-1 pt-1 text-[11px] text-mist-400">Drive-through scanner · damage marked in amber</figcaption>
+            </figure>
+          )}
+          <div className="min-w-0 space-y-2">
+            <ul className="space-y-1">{items.map((d, i) => <li key={i} className="text-amber-400">• {d.kind} on the {d.panel.replace("_", " ")}, about {d.size_mm} mm{d.where ? ` (${d.where})` : ""}</li>)}</ul>
+            <Dl rows={rows} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (type === "fraud_van_overload") {
+    const pct = Math.min(130, (num(e.weight_kg) / num(e.gross_weight_kg)) * 100);
+    return (
+      <div className="space-y-3 text-sm">
+        <p className="text-mist-300">{String(e.rule)}</p>
+        <div className="relative h-8 rounded-lg bg-ink-850" aria-label={`${num(e.weight_kg)} kg against a ${num(e.gross_weight_kg)} kg maximum`}>
+          <div className="absolute inset-y-0 left-0 rounded-lg bg-rose-400/25" style={{ width: `${(pct / 130) * 100}%` }} />
+          <div className="absolute inset-y-0 w-0.5 bg-teal-400" style={{ left: `${(100 / 130) * 100}%` }} />
+        </div>
+        <Dl rows={[["Weighbridge", `${num(e.weight_kg).toLocaleString("en-GB")} kg at ${String(e.lane)}, ${dateTime(String(e.inspected_at))}`], ["Legal maximum", `${num(e.gross_weight_kg).toLocaleString("en-GB")} kg`], ["Over by", `${num(e.over_kg)} kg (${String(e.over_pct)}%)`], ["Driver", String(e.engineer ?? "No driver")]]} />
+      </div>
+    );
+  }
   // stock gap / theft
   const parts = (e.parts as { code: string; description: string; short: number; value: number }[]) ?? [];
   const tools = (e.tools as { qr: string; description: string; value: number; currency: string }[]) ?? [];

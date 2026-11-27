@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { demoEngineer, JourneyError } from "../engineer/service.js";
 import { bookWorkOrder, completeWorkOrder } from "./servicing.js";
+import { addCoachingNote, coachingList, handoverStatus, inspectionStatus, myDriving, submitHandover, vanInspections, vanPhotoContent } from "./inspections.js";
 import { clipMedia, submitVanCheck, vanCheckForm, vanCheckStatus, vanMisuse } from "./misuse.js";
 import { clearDefect, fleetHome, fleetManager, myRecord, myVan, pairVan, reportDefect, searchVans, vanDetail, vanPhoto, type Fix } from "./service.js";
 
@@ -56,6 +57,32 @@ export function fleetRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
   app.get<{ Params: { id: string } }>("/api/fleet/vans/:id/misuse", async (req, reply) => {
     if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Van not found" });
     return vanMisuse(read, req.params.id);
+  });
+
+  // F3b: inspections and handovers for one van, their photos, and driving style for coaching.
+  app.get<{ Params: { id: string } }>("/api/fleet/vans/:id/inspections", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Van not found" });
+    return vanInspections(read, req.params.id);
+  });
+
+  app.get<{ Params: { id: string } }>("/api/fleet/van-photos/:id", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Not found" });
+    const p = await vanPhotoContent(read, req.params.id);
+    if (!p) return reply.code(404).send({ error: "Not found" });
+    return reply.header("content-type", p.mime_type).header("x-content-sha256", p.sha256).header("cache-control", "private, max-age=31536000, immutable").send(p.content);
+  });
+
+  app.get("/api/fleet/coaching", async () => ({ engineers: await coachingList(read) }));
+
+  app.post<{ Body: Body }>("/api/fleet/coaching", async (req, reply) => {
+    try {
+      const me = await fleetManager(write, DEMO_FLEET_MANAGER);
+      const id = String(req.body?.engineerId ?? "");
+      if (!UUID.test(id)) return reply.code(404).send({ error: "Engineer not found" });
+      return reply.code(201).send(await addCoachingNote(write, me, deviceIdOf(req), id, String(req.body?.note ?? "")));
+    } catch (err) {
+      return handle(reply, err);
+    }
   });
 
   app.get<{ Params: { id: string } }>("/api/fleet/clips/:id", async (req, reply) => {
@@ -150,6 +177,45 @@ export function fleetRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
         tools: Array.isArray(b.tools) ? (b.tools as { toolId: string; present: boolean }[]) : [],
       });
       return reply.code(r.replayed ? 200 : 201).send(r);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  // F3b: the monthly inspection, handover photos and the engineer's own driving scores.
+  app.get("/api/fleet/my-van/inspection-status", async (_req, reply) => {
+    try {
+      return await inspectionStatus(read, await demoEngineer(read, DEMO_ENGINEER));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.get("/api/fleet/my-van/handover", async (_req, reply) => {
+    try {
+      return await handoverStatus(read, await demoEngineer(read, DEMO_ENGINEER));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.post<{ Body: Body }>("/api/fleet/my-van/handover", async (req, reply) => {
+    try {
+      const actor = await demoEngineer(write, DEMO_ENGINEER);
+      const b = req.body ?? {};
+      const r = await submitHandover(write, actor, deviceIdOf(req), {
+        idempotencyKey: String(b.idempotencyKey ?? ""), photos: (b.photos ?? {}) as Record<string, unknown>,
+        damage: Array.isArray(b.damage) ? (b.damage as { panel: string; note?: string }[]) : [],
+      });
+      return reply.code(r.replayed ? 200 : 201).send(r);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.get("/api/fleet/my-van/driving", async (_req, reply) => {
+    try {
+      return await myDriving(read, await demoEngineer(read, DEMO_ENGINEER));
     } catch (err) {
       return handle(reply, err);
     }

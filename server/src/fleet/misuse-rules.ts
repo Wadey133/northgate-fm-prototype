@@ -1,4 +1,4 @@
-// Fleet F3a misuse checks. Like the fraud rules, each is one INSERT ... SELECT raising an alert per finding, with
+// Fleet F3a and F3b misuse checks. Like the fraud rules, each is one INSERT ... SELECT raising an alert per finding, with
 // the evidence captured when it fired; dedupe_key makes each idempotent. They go to the same review process
 // (assign a reviewer, mark as explained), on the Fleet screen, and never to the engineer's line manager.
 //
@@ -157,6 +157,67 @@ SELECT CASE WHEN w.doors IS NULL THEN 'fraud_van_stock_gap' ELSE 'fraud_van_thef
          'doors_and_alarms', w.doors, 'clip', w.clip),
        NULL, NULL, w.engineer_id, NULL, NULL, w.van_id, 'van_count:' || w.id, now()
   FROM withdoors w
+ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
+  },
+  {
+    type: "fraud_van_damage",
+    name: "Damage found at the monthly inspection that was never reported",
+    sql: `${INSERT}
+WITH insp AS (
+  SELECT i.*, v.registration, u.display_name AS engineer,
+         (SELECT p.inspected_at FROM fm.van_inspections p WHERE p.van_id = i.van_id AND p.inspected_at < i.inspected_at ORDER BY p.inspected_at DESC LIMIT 1) AS prev_at,
+         (SELECT p.damage FROM fm.van_inspections p WHERE p.van_id = i.van_id AND p.inspected_at < i.inspected_at ORDER BY p.inspected_at DESC LIMIT 1) AS prev_damage,
+         (SELECT jsonb_build_object('id', h.id, 'at', h.handed_over_at, 'damage', h.damage, 'to', hu.display_name) FROM fm.van_handovers h
+            JOIN fm.engineers he ON he.id = h.to_engineer_id JOIN fm.users hu ON hu.id = he.user_id
+           WHERE h.van_id = i.van_id AND h.handed_over_at <= i.inspected_at ORDER BY h.handed_over_at DESC LIMIT 1) AS handover,
+         (SELECT ph.id FROM fm.van_photos ph WHERE ph.inspection_id = i.id AND ph.view = 'scanner') AS scanner_photo
+    FROM fm.van_inspections i JOIN fm.vans v ON v.id = i.van_id
+    LEFT JOIN fm.engineers e ON e.id = i.engineer_id LEFT JOIN fm.users u ON u.id = e.user_id
+   WHERE jsonb_array_length(i.damage) > 0 AND i.created_at > $1::timestamptz
+), found AS (
+  SELECT x.id, d AS item,
+         (x.prev_damage IS NOT NULL AND x.prev_damage @> jsonb_build_array(jsonb_build_object('panel', d ->> 'panel')))
+           OR coalesce((x.handover -> 'damage') @> jsonb_build_array(jsonb_build_object('panel', d ->> 'panel')), false)
+           OR EXISTS (SELECT 1 FROM fm.van_events r WHERE r.van_id = x.van_id AND r.event_type = 'defect_reported'
+                        AND r.occurred_at <= x.inspected_at AND r.occurred_at > coalesce(x.prev_at, x.inspected_at - interval '45 days')
+                        AND r.payload ->> 'category' IN ('bodywork', 'mirrors', 'windscreen')
+                        AND (r.payload ->> 'description' ILIKE '%' || replace(d ->> 'panel', '_', ' ') || '%'
+                             OR (r.payload ->> 'category' = 'windscreen' AND d ->> 'panel' = 'front')
+                             OR (r.payload ->> 'category' = 'mirrors' AND r.payload ->> 'description' ILIKE '%' || (d ->> 'panel') || '%'))) AS known
+    FROM insp x CROSS JOIN LATERAL jsonb_array_elements(x.damage) d
+), unreported AS (
+  SELECT id, jsonb_agg(item) AS items FROM found WHERE NOT known GROUP BY id
+)
+SELECT 'fraud_van_damage', 'medium', 'open', 'Damage found at inspection that was never reported',
+       format('%s (%s): %s found at the %s inspection, with no defect report and not noted at handover', x.registration, coalesce(x.engineer, 'no driver'),
+              (SELECT string_agg(format('%s on the %s', d ->> 'kind', replace(d ->> 'panel', '_', ' ')), ', ') FROM jsonb_array_elements(u.items) d),
+              to_char(x.inspected_at AT TIME ZONE 'Europe/London', 'FMDD Mon')),
+       jsonb_build_object(
+         'rule', 'The drive-through scanner found damage that was not there at the last inspection, was not ticked at the last handover, and was not reported as a defect in between. Damage should be reported on the walk-round check when it happens.',
+         'registration', x.registration, 'engineer', x.engineer, 'inspected_at', x.inspected_at, 'previous_inspection_at', x.prev_at,
+         'damage', u.items, 'last_handover', x.handover, 'scanner_photo', x.scanner_photo,
+         'defects_reported', (SELECT jsonb_agg(jsonb_build_object('at', r.occurred_at, 'category', r.payload ->> 'category', 'description', r.payload ->> 'description') ORDER BY r.occurred_at)
+                                FROM fm.van_events r WHERE r.van_id = x.van_id AND r.event_type = 'defect_reported' AND r.occurred_at <= x.inspected_at
+                                 AND r.occurred_at > coalesce(x.prev_at, x.inspected_at - interval '45 days'))),
+       NULL, NULL, x.engineer_id, NULL, NULL, x.van_id, 'van_damage:' || x.id, now()
+  FROM insp x JOIN unreported u ON u.id = x.id
+ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
+  },
+  {
+    type: "fraud_van_overload",
+    name: "Van over its legal maximum weight at the weighbridge",
+    sql: `${INSERT}
+SELECT 'fraud_van_overload', 'high', 'open', 'Van over its legal maximum weight',
+       format('%s (%s): %s kg at the weighbridge on %s, %s kg over its %s kg maximum', v.registration, coalesce(u.display_name, 'no driver'), to_char(i.weight_kg, 'FM99,990'),
+              to_char(i.inspected_at AT TIME ZONE 'Europe/London', 'FMDD Mon'), to_char(i.weight_kg - i.gross_weight_kg, 'FM99,990'), to_char(i.gross_weight_kg, 'FM99,990')),
+       jsonb_build_object(
+         'rule', 'A van heavier than its gross vehicle weight is illegal to drive and wears brakes, tyres and suspension. Check what is being carried and whether some of it can stay at the depot.',
+         'registration', v.registration, 'engineer', u.display_name, 'inspected_at', i.inspected_at, 'weight_kg', i.weight_kg, 'gross_weight_kg', i.gross_weight_kg,
+         'over_kg', i.weight_kg - i.gross_weight_kg, 'over_pct', round(100.0 * (i.weight_kg - i.gross_weight_kg) / i.gross_weight_kg, 1), 'lane', s.name),
+       NULL, NULL, i.engineer_id, NULL, NULL, i.van_id, 'van_overload:' || i.id, now()
+  FROM fm.van_inspections i JOIN fm.vans v ON v.id = i.van_id JOIN fm.fleet_suppliers s ON s.id = i.lane_id
+  LEFT JOIN fm.engineers e ON e.id = i.engineer_id LEFT JOIN fm.users u ON u.id = e.user_id
+ WHERE i.weight_kg > i.gross_weight_kg AND i.created_at > $1::timestamptz
 ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
   },
 ];

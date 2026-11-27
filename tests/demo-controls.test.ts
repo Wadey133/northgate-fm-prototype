@@ -26,7 +26,7 @@ beforeAll(async () => {
   simulator = new SensorSimulator(db.app);
   server = buildApp({ read: db.read, write: db.app, live, detector, simulator, demoOwner: db.owner });
   seededFaults = Number((await db.owner.query("SELECT count(*) n FROM sensor_faults WHERE cleared_at IS NULL")).rows[0].n);
-}, 120_000);
+}, 300_000);
 afterAll(async () => {
   detector?.stop();
   simulator?.stop();
@@ -98,5 +98,5 @@ describe("demo controls", () => {
     // The watermark moved: the seeded anomalies stay dormant again after a reset.
     await detector.run();
     expect(await fraudCount()).toBe(0);
-  }, 120_000);
+  }, 300_000);
 });

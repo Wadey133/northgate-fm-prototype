@@ -9,6 +9,7 @@ import { ago, dateTime } from "../manager/format";
 import { dayLabel, miles, plateClass, policyText, VAN_EVENT_LABEL, whenDue, type VanDetailData } from "./types";
 import { WorkOrderCard } from "./WorkOrders";
 import { VanMisuse } from "./VanMisuse";
+import { VanInspections } from "./VanInspections";
 
 function Row({ k, v }: { k: string; v: ReactNode }) {
   return (
@@ -31,6 +32,8 @@ function eventDetail(e: VanDetailData["events"][number]): string {
     case "service_completed": return `${p.work ?? "Service"} · ${p.garage ?? ""}`;
     case "status_changed": return String(p.reason ?? `${p.from} to ${p.to}`);
     case "assigned": return `${e.engineer ?? ""} · ${policyText(p.use_policy as string | null, p.private_miles_per_year as number | null)}`;
+    case "handover": return `${e.engineer ?? ""} · 6 photos${(p.damage_ticked as unknown as string[] | undefined)?.length ? ` · noted damage: ${(p.damage_ticked as unknown as string[]).join(", ")}` : ""}`;
+    case "inspection": return `${p.lane ?? ""} · ${Number(p.weight_kg).toLocaleString("en-GB")} kg · lowest tread ${p.lowest_tread_mm} mm${Number(p.damage_found) ? ` · ${p.damage_found} damage found` : ""}`;
     case "door_opened": return "No location (outside tracking hours) · camera clip saved";
     case "alarm": return String(p.alarm ?? "");
     case "stock_count": return `${e.engineer ?? ""} · ${Number(p.parts_short) || Number(p.tools_missing) ? [Number(p.parts_short) ? `${p.parts_short} part${Number(p.parts_short) === 1 ? "" : "s"} short` : "", Number(p.tools_missing) ? `${p.tools_missing} tool${Number(p.tools_missing) === 1 ? "" : "s"} missing` : ""].filter(Boolean).join(", ") : "everything present"}`;
@@ -177,6 +180,7 @@ export function VanPage() {
       </div>
 
       <VanMisuse vanId={v.id} />
+      <VanInspections vanId={v.id} />
 
       <section className="mt-4 rounded-card border border-ink-700/60 bg-ink-900" data-testid="van-history">
         <header className="flex flex-wrap items-center gap-3 border-b border-ink-800 px-5 py-4">

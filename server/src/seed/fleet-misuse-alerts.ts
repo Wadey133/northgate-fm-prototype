@@ -19,6 +19,7 @@ export async function raiseSeededVanAlerts(pool: pg.Pool): Promise<string> {
     // Dated when the evidence arrived: the fuel statement's approval, the van check, or the nightly mileage run.
     await c.query(`UPDATE fm.alerts a SET raised_at = t.created_at + interval '4 minutes' FROM fm.fuel_card_transactions t WHERE a.dedupe_key = 'van_fuel:' || t.id`);
     await c.query(`UPDATE fm.alerts a SET raised_at = s.created_at + interval '2 minutes' FROM fm.stock_counts s WHERE a.dedupe_key = 'van_count:' || s.id`);
+    await c.query(`UPDATE fm.alerts a SET raised_at = i.created_at + interval '6 minutes' FROM fm.van_inspections i WHERE a.dedupe_key IN ('van_damage:' || i.id, 'van_overload:' || i.id)`);
     await c.query(`UPDATE fm.alerts SET raised_at = date_trunc('day', now() AT TIME ZONE 'Europe/London') AT TIME ZONE 'Europe/London' + interval '6 hours 5 minutes'
                     WHERE alert_type = 'fraud_van_private_miles'`);
     const fm = (await c.query("SELECT id FROM fm.users WHERE role = 'fleet_manager' ORDER BY created_at LIMIT 1")).rows[0]?.id as string | undefined;

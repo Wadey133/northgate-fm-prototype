@@ -6,6 +6,8 @@
 //  * Trigger fraud alert: runs the fraud checks over the whole history, so the seeded anomalies appear on cue.
 //  * Van break-in: Sam's van's tablet reports a load-area door opened and the alarm at 02:14 last night, with a camera clip;
 //    his Today screen asks for a van check, and items found missing raise one combined alert on the Fleet screen.
+//  * Inspection lane: Sam's van drives through its monthly inspection: a scrape he never reported (an alert) and a
+//    rear tyre at 2.1 mm (a tyre work order with booking options).
 //  * Van fault: Sam's van's tablet reports a low front-left tyre; the fleet rules raise a work order with booking options.
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
@@ -20,6 +22,7 @@ import type { LiveHub } from "../live.js";
 import { demoPhoto, demoSignature } from "./images.js";
 import { checkVan } from "../fleet/servicing.js";
 import { simulateBreakIn } from "../fleet/misuse.js";
+import { simulateLaneVisit } from "../fleet/inspections.js";
 
 const DEVICE = "demo-fast-forward";
 const DEMO_ENGINEER = process.env.DEMO_ENGINEER ?? "Sam Patel";
@@ -151,6 +154,18 @@ export function demoControlRoutes(app: FastifyInstance, deps: DemoDeps) {
       return { ...r, message: `${r.registration}: rear doors opened and the alarm went off at ${time}. ${actor.name.split(" ")[0]}'s phone now asks for a van check.` };
     } catch (err) {
       if ((err as { status?: number }).status === 409) return reply.code(409).send({ error: (err as Error).message });
+      throw err;
+    }
+  });
+
+  app.post("/api/demo/inspection-lane", async (_req, reply) => {
+    const actor = await demoEngineer(deps.read, DEMO_ENGINEER);
+    try {
+      const r = await simulateLaneVisit(deps.write, actor);
+      return { ...r, message: `${actor.vanRegistration} through ${r.lane}: a scrape on the nearside door and the rear left tyre at 2.1 mm${r.workOrder ? ` (${r.workOrder} raised)` : ""}.` };
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status === 409 || status === 404) return reply.code(status).send({ error: (err as Error).message });
       throw err;
     }
   });

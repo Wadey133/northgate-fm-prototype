@@ -53,7 +53,7 @@ describe("seeded F3a data", () => {
   });
 
   it("raises exactly the planted cases, a few already explained", async () => {
-    const rows = await q(`SELECT alert_type, status, count(*)::int n FROM alerts WHERE alert_type LIKE 'fraud_van%' GROUP BY 1, 2 ORDER BY 1, 2`);
+    const rows = await q(`SELECT alert_type, status, count(*)::int n FROM alerts WHERE alert_type IN ('fraud_van_fuel', 'fraud_van_private_miles', 'fraud_van_stock_gap', 'fraud_van_theft') GROUP BY 1, 2 ORDER BY 1, 2`);
     expect(rows).toEqual([
       { alert_type: "fraud_van_fuel", status: "open", n: 9 },
       { alert_type: "fraud_van_fuel", status: "resolved", n: 2 },

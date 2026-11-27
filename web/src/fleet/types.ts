@@ -68,6 +68,7 @@ export const VAN_EVENT_LABEL: Record<string, string> = {
   fault_detected: "Fault reported by the van's tablet", fault_cleared: "Fault cleared", work_order_raised: "Work order raised",
   work_order_booked: "Repair booked", work_completed: "Repair completed", jobs_reassigned: "Jobs moved to other engineers",
   door_opened: "Load-area door opened out of hours", alarm: "Van alarm went off", stock_count: "Van check: parts and tools counted",
+  handover: "Handed over: photos taken", inspection: "Drive-through inspection",
 };
 
 /** F3a: whether a van check is due on the engineer's phone, and why. */
