@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNaviga
 import { JobFlow } from "./engineer/JobFlow";
 import { Today } from "./engineer/Today";
 import { DataBrowser } from "./pages/DataBrowser";
+import { ImportDetail, Imports } from "./dataio/Imports";
 import { ManagerHome } from "./manager/Home";
 import { InvoiceView } from "./manager/InvoiceView";
 import { SiteRecord } from "./manager/SiteRecord";
@@ -110,6 +111,8 @@ function Screens() {
         <Route path="/fleet" element={<ModuleGate module="fleet"><FleetHome /></ModuleGate>} />
         <Route path="/fleet/vans/:id" element={<ModuleGate module="fleet"><VanPage /></ModuleGate>} />
         <Route path="/data" element={<DataBrowser />} />
+        <Route path="/data/imports" element={<ModuleGate module="dataio"><Imports /></ModuleGate>} />
+        <Route path="/data/imports/:id" element={<ModuleGate module="dataio"><ImportDetail /></ModuleGate>} />
         <Route path="/brand" element={<BrandPage />} />
         <Route path="*" element={<FirstRole />} />
       </Routes>

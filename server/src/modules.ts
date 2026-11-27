@@ -17,6 +17,7 @@ import { alertRoutes } from "./fraud/alerts.js";
 import { auditRoutes } from "./audit/audit.js";
 import { buildingRoutes } from "./building/routes.js";
 import { fleetRoutes } from "./fleet/routes.js";
+import { dataIoRoutes } from "./dataio/routes.js";
 import type { LiveHub } from "./live.js";
 import type { Translator } from "./board/translator.js";
 import type { SensorSimulator } from "./building/simulator.js";
@@ -35,7 +36,7 @@ export interface AppDeps {
   detector?: FraudDetector;
 }
 
-export type ModuleKey = "engineer" | "manager" | "board" | "assurance" | "building" | "fleet";
+export type ModuleKey = "engineer" | "manager" | "board" | "assurance" | "building" | "fleet" | "dataio";
 
 export interface ModuleDef {
   key: ModuleKey;
@@ -80,6 +81,11 @@ export const MODULES: ModuleDef[] = [
     key: "fleet", name: "Fleet", description: "500 vans: due dates, defects, lease mileage, and the engineer's van on the phone",
     api: ["/api/fleet"], screens: ["/fleet", "/engineer/van"],
     register: (app, d) => fleetRoutes(app, d.read, d.write),
+  },
+  {
+    key: "dataio", name: "Data IO", description: "Import files from outside providers: staged, checked, approved by a second person",
+    api: ["/api/imports"], screens: ["/data/imports"],
+    register: (app, d) => dataIoRoutes(app, d.read, d.write),
   },
 ];
 

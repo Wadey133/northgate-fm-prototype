@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { getJson, postJson } from "./api";
 import { onServerEvent } from "./live";
 
-export type ModuleKey = "engineer" | "manager" | "board" | "assurance" | "building" | "fleet";
+export type ModuleKey = "engineer" | "manager" | "board" | "assurance" | "building" | "fleet" | "dataio";
 
 export interface ModuleState {
   key: ModuleKey;

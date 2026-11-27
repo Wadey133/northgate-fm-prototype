@@ -89,6 +89,13 @@ async function main() {
   // Fleet F2: a low tyre on Sam's van, so the screens show a repair to approve with its options.
   const tyre = await server.inject({ method: "POST", url: "/api/demo/van-tyre" });
   if (tyre.statusCode !== 200) throw new Error(`Van fault trigger failed: ${tyre.body}`);
+  // Data IO: a staged fuel card statement (the sample file, with its bad rows), waiting for approval.
+  const joanne = await q("SELECT id FROM users WHERE display_name = 'Joanne Kettlewell'");
+  const gareth = await q("SELECT id FROM users WHERE display_name = 'Gareth Milburn'");
+  const sampleCsv = (await server.inject({ method: "GET", url: "/api/imports/samples/fuel_card_uk" })).body;
+  const staged = await server.inject({ method: "POST", url: "/api/imports", headers: { "x-device-id": "desktop-helpdesk-02" }, payload: { type: "fuel_card_uk", fileName: "northway-statement.csv", content: sampleCsv, actingUserId: joanne.id } });
+  if (staged.statusCode !== 201) throw new Error(`Import upload failed: ${staged.body}`);
+  const seededImport = await q("SELECT id FROM import_batches WHERE import_type = 'fuel_card_uk' AND status = 'loaded' ORDER BY uploaded_at DESC LIMIT 1");
 
   // storage: set in the browser before the screen loads (the company switcher and "Acting as" live there).
   const screens: { name: string; url: string; ready?: string; storage?: Record<string, string> }[] = [
@@ -111,6 +118,10 @@ async function main() {
     { name: "fleet", url: "/fleet", ready: "[data-testid=needs-action]" },
     { name: "fleet-van", url: `/fleet/vans/${offRoadVan.id}`, ready: "[data-testid=van-page]" },
     { name: "engineer-my-van", url: "/engineer/van", ready: "[data-testid=my-van]" },
+    { name: "imports", url: "/data/imports", ready: "[data-testid=import-list]", storage: { "ngfm.importUser": joanne.id } },
+    { name: "import-staged", url: `/data/imports/${staged.json().id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": gareth.id } },
+    { name: "import-staged-own", url: `/data/imports/${staged.json().id}`, ready: "[data-testid=own-import]", storage: { "ngfm.importUser": joanne.id } },
+    { name: "import-loaded", url: `/data/imports/${seededImport.id}`, ready: "[data-testid=import-reference]" },
     // Slice 8: the Irish company. Last, because they change the stored company and acting user.
     { name: "record-invoice-ie", url: `/records/invoices/${irishInvoice.invoice_number}` },
     { name: "evidence-pack-ie", url: `/auditor/packs/${irishInvoice.invoice_number}`, ready: "[data-testid=pack-checks]" },

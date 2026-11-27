@@ -7,9 +7,9 @@ import type { Day, LatLng, Rng } from "./util.js";
 export type Row = Record<string, unknown>;
 
 export const TABLE_ORDER = [
-  "users", "settings", "customers", "contracts", "site_address_lookup", "sites", "access_points", "assets",
+  "users", "settings", "import_batches", "import_files", "import_rows", "import_events", "customers", "contracts", "site_address_lookup", "sites", "access_points", "assets",
   "asset_connections", "compliance_certificates", "parts", "vehicle_models", "fleet_batches", "vans", "engineers",
-  "van_assignments", "van_due_dates", "van_events", "van_attachments", "van_readings", "fleet_fault_rules", "fleet_suppliers", "engineer_certifications", "checklist_templates", "library_documents", "ledger_accounts", "fx_rates",
+  "van_assignments", "van_due_dates", "van_events", "van_attachments", "van_readings", "fleet_fault_rules", "fleet_suppliers", "fuel_cards", "fuel_card_transactions", "engineer_certifications", "checklist_templates", "library_documents", "ledger_accounts", "fx_rates",
   "jobs", "job_parts_required", "sensor_faults", "checklist_responses", "job_events", "stock_movements", "van_stock", "invoices",
   "invoice_lines", "invoice_adjustments", "ledger_entries", "sensor_readings", "alerts", "fleet_work_orders",
 ] as const;

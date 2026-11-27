@@ -337,28 +337,35 @@ Give me a short plan first, with the tables you will add.
 
 ---
 
-## Next prompts
-
-Agreed order: Prompt 13 (Data IO, which fuel cards need), then 14 (fleet F3). Before each one, ask Claude for a short plan and approve it.
-
 ## Prompt 13: Data IO, importing files
 
-Fuel cards (Prompt 14) and exchange rates arrive as files from outside providers. This builds the one safe way in.
+Fuel cards (Prompt 14) and exchange rates arrive as files from outside providers. This builds the one safe way in. Built 27 November 2026.
 
 ```text
-Add a Data IO module (laptop) for importing files from outside providers, safely and with a full record.
+Add a Data IO module (laptop, /data/imports) for importing files from outside providers, safely and with a full record.
 
-- Upload a file (CSV first) and choose its type. Start with two types: fuel card transactions and daily exchange rates. Each type has a mapping from the provider's columns to ours.
-- Every import is staged first, never written straight to the live tables: show each row with its checks (required fields, formats, duplicates already imported, references that don't match, such as an unknown fuel card or van). A person reviews and approves the import; only then are the good rows loaded, and rejected rows are kept with their reason.
-- Keep an append-only import log: who uploaded what file (its SHA-256), when, from which device, how many rows loaded and rejected, and who approved it.
-- Made-up sample files for the demo in a samples folder, including a few bad rows to show the checks working.
+- Upload a CSV and choose its type. Three types: UK fuel card statements (made-up provider Northway Fuel Services: dd/mm/yyyy dates, pounds, 20% VAT), Irish fuel card statements (made-up Lirra Fuel Cards: ISO dates, euro, 23% VAT, Eircodes) and daily EUR to GBP exchange rates. Each type maps the provider's columns to ours; a file missing a column is refused.
+- Every import is staged, never written straight to the live tables. Keep the file exactly as received (write-once, SHA-256). Check every row: errors (missing fields, unknown or stopped card, bad or future date, unknown product, net + VAT not equal to the total, a transaction already imported or repeated in the file) stop the row; warnings (registration not the card's van, mileage lower than last time) are loaded and kept with it.
+- Two people: someone else approves (the good rows are loaded) or rejects with a reason. The uploader can't decide on their own file, enforced in the database too. A company's fuel file is handled by that company's staff. Up to 5 MB and 20,000 rows a file.
+- An approved fuel import posts its total to the company's books: 5300 Fuel and charging, 1400 VAT input, 2100 owed to the provider.
+- An append-only, hash-chained import log (import_events: uploaded, approved, loaded, rejected) with who, when and device, shown with the other chains on the Data page.
+- Fuel cards: one active card per van, only the last four digits stored. Loaded fuel transactions are write-once; a correction comes in as a new import.
+- Seed (own step and random stream): a card for every van, six monthly statements per provider already loaded and posted, and the existing exchange rates recorded as import IMP-000000. A "Download a sample" link builds a file from the live cards with bad rows to show the checks.
 
 Give me a short plan first, with the tables you will add.
 ```
 
+Decisions made when it was built: samples are generated from the live data (so card numbers and dates match) rather than kept in a folder; the person acting is chosen with an "Acting as" picker (helpdesk, finance or fleet manager), as there is no sign-in yet; historical imports keep their files but not their row-by-row checks; fuel matching against where the van was is left to Prompt 14.
+
+---
+
+## Next prompts
+
+Next: Prompt 14 (fleet F3). Before it, ask Claude for a short plan and approve it.
+
 ## Prompt 14: Fleet F3, misuse and inspections
 
-The checks from the "Vans and van misuse" paper, plus the review points from colleagues. See F3 in docs/fleet-module-plan.pdf. Needs Prompt 13 (Data IO) first.
+The checks from the "Vans and van misuse" paper, plus the review points from colleagues. See F3 in docs/fleet-module-plan.pdf. Uses the fuel card transactions loaded by Data IO (Prompt 13).
 
 ```text
 Build fleet slice F3 from docs/fleet-module-plan.pdf.

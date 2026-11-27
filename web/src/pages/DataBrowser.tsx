@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
+import { useModuleOn } from "../modules";
 
 interface Relation { name: string; kind: "table" | "view"; rows: number; appendOnly: boolean; group: string }
 interface Group { name: string; tables: Relation[] }
@@ -81,6 +83,7 @@ export function DataBrowser() {
       .finally(() => setLoading(false));
   }, [selected, offset, sort, filter]);
 
+  const importsOn = useModuleOn("dataio");
   const choose = (name: string) => { setSelected(name); setOffset(0); setSort(null); setFilter(null); };
   const all = useMemo(() => groups.flatMap((g) => g.tables), [groups]);
   const current = all.find((t) => t.name === selected);
@@ -104,6 +107,7 @@ export function DataBrowser() {
                 </span>
               ))
             )}
+            {importsOn && <Link to="/data/imports" data-testid="imports-link" className="inline-flex min-h-11 items-center rounded-full bg-teal-400 px-4 text-sm font-semibold text-ink-950">Imports</Link>}
             <button onClick={verify} className="min-h-11 rounded-full bg-ink-800 px-4 text-sm text-mist-100 transition hover:bg-ink-700 active:scale-[0.98]">
               Verify integrity
             </button>

@@ -169,7 +169,8 @@ The product is built as modules on one shared system of record. Each module has 
 | Board Ask | `board` | `server/src/board` | `web/src/board` (`/board`) | none |
 | Fraud, audit and integrity | `assurance` | `server/src/fraud`, `server/src/audit` | `web/src/alerts`, `web/src/auditor` (`/auditor`) | none (its anomalies are planted by the jobs and invoicing steps) |
 | Building record and sensors | `building` | `server/src/building` | `web/src/building` (`/sites/:id`) | `seed/building.ts` |
-| Fleet (slice F1: fleet record and compliance) | `fleet` | `server/src/fleet` | `web/src/fleet` (`/fleet`), `web/src/engineer/MyVan.tsx` (`/engineer/van`) | `seed/fleet.ts` |
+| Fleet (slices F1 and F2: record, compliance, telemetry and servicing) | `fleet` | `server/src/fleet` | `web/src/fleet` (`/fleet`), `web/src/engineer/MyVan.tsx` (`/engineer/van`) | `seed/fleet.ts`, `seed/fleet-servicing.ts` |
+| Data IO (importing files) | `dataio` | `server/src/dataio` | `web/src/dataio` (`/data/imports`) | `seed/dataio.ts` |
 
 The shared base is not a module and is always on: the data browser (`/data`), the read-only records (`/records/...`), the live stream, documents and attachments, and the core seed (`seed/core.ts`: people, customers, sites, assets, parts, engineers, checklists and the chart of accounts).
 
@@ -193,6 +194,20 @@ The Fleet module (slice F1 of [the fleet plan](docs/fleet-module-plan.pdf)) cove
 - **Demo moment:** ⚙ → Demo mode → **Van fault** puts a low tyre on Sam's van. The Fleet screen shows the options (usually a mobile fitter at one of Sam's later jobs); book it, and Sam's phone shows where and when the fitter will meet him.
 
 To try it: switch to **Fleet** in the header, or on the phone tap **Pair with van**, then report a defect and watch it appear under "Needs action now" on the laptop.
+
+## Data IO: importing files
+
+Outside data (fuel card statements, exchange rates) comes in through one safe route at `/data/imports` (the **Imports** button on the Data page). It is a module, switchable in the settings panel.
+
+1. **Upload.** Choose the kind of file (UK fuel cards from Northway Fuel Services, Irish fuel cards from Lirra Fuel Cards, or EUR to GBP exchange rates) and upload a CSV. **Download a sample** gives a made-up file built from the live data, with a few bad rows to show the checks.
+2. **Checks.** The file is kept exactly as received (with its SHA-256) and every row is mapped and checked: missing fields, an unknown or stopped card, a bad or future date, an unknown product, totals that don't add up, and a transaction already imported or repeated in the file are **errors** (not loaded). A registration that doesn't match the card's van, or a mileage lower than last time, are **warnings** (loaded, kept with the row). Nothing reaches the live tables yet.
+3. **Approve or reject.** A second person approves (the rows without errors are loaded) or rejects with a reason. The uploader can't decide on their own file; the database enforces it too. A company's fuel file is handled by that company's staff (Irish staff for the Irish file). "Acting as" picks the helpdesk, finance or fleet manager person for the demo.
+4. **Books.** An approved fuel import posts its total to the company's books in its currency: fuel to 5300, reclaimable VAT to 1400, owed to the provider in 2100.
+5. **Record.** Each step (uploaded, approved, loaded, rejected) is in the import log, append-only and hash-chained like the job history (`import_events`, shown with the other chains on the Data page). Loaded fuel transactions and the files can't be changed: a correction comes in as a new import.
+
+Seeded: a fuel card for every van (only the last four digits are stored), six monthly statements per provider already loaded (about 1,500 UK transactions a month), and the exchange rates as import IMP-000000.
+
+To try it: open `/data/imports`, act as Joanne Kettlewell, download the UK sample and upload it; then switch "Acting as" to Gareth Milburn and approve.
 
 ## Companies and currencies (slice 8)
 
@@ -264,11 +279,12 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `010_module_switches.sql` | `module_switches`: which product modules are on (no row means on), with who, when and which device changed each one. The app role can insert and update it |
 | `013_fleet_telemetry.sql` | Fleet slice F2: `van_readings` (tablet readings), `fleet_fault_rules`, `fleet_suppliers` (made-up, per company), `fleet_work_orders` (options compared, booking, cost in the van's currency); new van and job event types (faults, work orders, jobs reassigned); board views `vans` and `van_costs` |
 | `012_entities_currency.sql` | Slice 8: `legal_entities` (UK and Ireland: currency, VAT rate, approval limit) and `fx_rates`; `entity_id` on customers, contracts, invoices, ledger entries, users and fleet batches, and `currency` on contracts and invoices; triggers that fill and check the company; one company per ledger posting group; per-company approval rules; Eircodes, Irish company numbers, Irish van registrations and RGII; versioned ledger fingerprints (`hash_version`); board views with company, currency and pounds conversions |
+| `014_data_io.sql` | Data IO: `import_batches` (each import; the uploader can't be the approver), write-once `import_files` (the file as received, SHA-256 checked), `import_rows` (each row with its checks), the append-only, hash-chained `import_events` (the fifth chain), `fuel_cards` (last four digits only) and write-once `fuel_card_transactions`; `fx_rates.import_batch_id` |
 | `011_fleet_record.sql` | Fleet slice F1: `vehicle_models`, `fleet_batches` (purchase or lease, with the lease's shared mileage allowance), new `vans` columns (model, batch, VIN, first registered, status), `van_assignments` (driver history and private-use allowance), `van_due_dates` (MOT, tax, insurance, service), the append-only, hash-chained `van_events`, write-once `van_attachments` (defect photos), and the `fleet_manager` role |
 
 ### Integrity rules enforced by the database
 
-- **Append-only.** `job_events`, `ledger_entries`, `stock_movements` and `van_events` reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. Ledger rows carry `hash_version`: `fm.hash_input()` says which columns each row's fingerprint covers. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
+- **Append-only.** `job_events`, `ledger_entries`, `stock_movements`, `van_events` and `import_events` (and the write-once `import_files` and `fuel_card_transactions`) reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. Ledger rows carry `hash_version`: `fm.hash_input()` says which columns each row's fingerprint covers. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
 - **Hash chain.** On insert, the database assigns `seq` and `prev_hash`, and sets `hash` to the SHA-256 of the row's canonical JSON. Hashes are never taken from the app. A locked chain-head row serialises inserts, so chain order is the commit order. `SELECT * FROM fm.verify_chain('job_events')` recomputes the chain from the first row and reports the first altered, missing or truncated row.
 - **Double entry.** Rows in `ledger_entries` that share an `entry_group` must balance. This is checked at commit by a deferred constraint trigger.
 - **Evidence.** Every `invoice_lines` row must cite a `job_event` (time or call-out) or a `stock_movement` (parts).
