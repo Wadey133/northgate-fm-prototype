@@ -21,7 +21,7 @@ interface Detail {
   checklists: { job_id: string; name: string; phase: string; items: { key: string; label: string; required: boolean }[]; answers: Record<string, boolean>; completed_at: string }[];
   documents: { id: string; reference: string; title: string; sha256: string; size_bytes: number; created_at: string }[];
   adjustments: { id: string; action: string; lineId: string | null; field: string | null; oldValue: string | null; newValue: string | null; reason: string | null; user: string; at: string }[];
-  ledger: { seq: number; group: string; account: string; accountName: string; debit: number; credit: number; reason: string; at: string; user: string; hash: string }[];
+  ledger: { seq: number; group: string; account: string; accountName: string; code: string; debit: number; credit: number; reason: string; at: string; user: string; hash: string }[];
   related: { id: string; number: string; status: string; net: number; relation: string }[];
 }
 
@@ -380,6 +380,7 @@ export function InvoiceView() {
                       <span className="min-w-0 flex-1 truncate">{l.accountName}</span>
                       <span className="font-mono">{l.debit ? `Dr ${money(l.debit, d.invoice.currency)}` : `Cr ${money(l.credit, d.invoice.currency)}`}</span>
                     </div>
+                    <p className="mt-1 font-mono text-[11px] break-all text-mist-400">{l.code}</p>
                     <p className="mt-1 truncate text-xs text-mist-400">{l.reason} · {l.user} · #{l.seq}</p>
                     <p className="truncate font-mono text-[11px] text-teal-400" title={l.hash}>{l.hash}</p>
                   </li>

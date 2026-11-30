@@ -136,9 +136,9 @@ describe("auditor", () => {
   });
 
   it("filters the ledger and exports exactly those rows to CSV", async () => {
-    const l = (await server.inject({ method: "GET", url: "/api/audit/ledger?account=2200&limit=5" })).json();
-    expect(l.rows.every((r: { account_code: string }) => r.account_code === "2200")).toBe(true);
-    const file = await server.inject({ method: "GET", url: "/api/audit/ledger.csv?account=2200" });
+    const l = (await server.inject({ method: "GET", url: "/api/audit/ledger?account=3310&limit=5" })).json();
+    expect(l.rows.every((r: { account_code: string }) => r.account_code === "3310")).toBe(true);
+    const file = await server.inject({ method: "GET", url: "/api/audit/ledger.csv?account=3310" });
     expect(file.headers["content-type"]).toMatch(/text\/csv/);
     const lines = file.body.trim().split(/\r\n/);
     expect(lines[0]).toMatch(/^seq,posted_at,entity_code,currency,account_code/);

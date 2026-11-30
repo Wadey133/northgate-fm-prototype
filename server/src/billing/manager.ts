@@ -1,4 +1,5 @@
 // Client manager and finance: dashboard, invoice evidence, adjustments with reasons, approval and ledger postings.
+import { ACCOUNT, post } from "../ledger/post.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { progress } from "../engineer/journey.js";
@@ -208,8 +209,8 @@ export async function invoiceDetail(db: Db, invoiceId: string, actor: Approver) 
       `SELECT a.*, u.display_name AS user_name FROM fm.invoice_adjustments a JOIN fm.users u ON u.id = a.user_id
         WHERE a.invoice_id = $1 ORDER BY a.created_at, a.id`, [invoiceId]),
     db.query(
-      `SELECT l.seq, l.entry_group, l.account_code, a.name AS account_name, l.debit, l.credit, l.reason, l.posted_at, l.hash, l.prev_hash, u.display_name AS user_name
-         FROM fm.ledger_entries l JOIN fm.ledger_accounts a ON a.code = l.account_code JOIN fm.users u ON u.id = l.user_id
+      `SELECT l.seq, l.entry_group, l.account AS account_code, l.account_name, l.code, l.debit, l.credit, l.reason, l.posted_at, l.hash, l.prev_hash, u.display_name AS user_name
+         FROM fm.ledger_lines l JOIN fm.users u ON u.id = l.user_id
         WHERE l.invoice_id = $1 ORDER BY l.seq`, [invoiceId]),
     db.query("SELECT id, invoice_number, status, net_total FROM fm.invoices WHERE parent_invoice_id = $1 OR id = $2", [invoiceId, inv.parent_invoice_id]),
   ]);
@@ -274,7 +275,7 @@ export async function invoiceDetail(db: Db, invoiceId: string, actor: Approver) 
     checklists: checklists.rows,
     documents: documents.rows,
     adjustments: adjustments.rows.map((a) => ({ id: a.id, action: a.action, lineId: a.line_id, field: a.field, oldValue: a.old_value, newValue: a.new_value, reason: a.reason, user: a.user_name, at: a.created_at })),
-    ledger: ledger.rows.map((l) => ({ seq: l.seq, group: l.entry_group, account: l.account_code, accountName: l.account_name, debit: Number(l.debit), credit: Number(l.credit), reason: l.reason, at: l.posted_at, user: l.user_name, hash: l.hash })),
+    ledger: ledger.rows.map((l) => ({ seq: l.seq, group: l.entry_group, account: l.account_code, accountName: l.account_name, code: l.code, debit: Number(l.debit), credit: Number(l.credit), reason: l.reason, at: l.posted_at, user: l.user_name, hash: l.hash })),
     related: related.rows.filter((r) => r.id !== inv.id).map((r) => ({ id: r.id, number: r.invoice_number, status: r.status, net: Number(r.net_total), relation: r.id === inv.parent_invoice_id ? "parent" : "follow-on" })),
   };
 }
@@ -343,21 +344,19 @@ export async function adjustLine(pool: pg.Pool, actor: Approver, invoiceId: stri
 }
 
 async function postApproval(c: pg.PoolClient, inv: Record<string, unknown>, actor: Approver) {
-  const byType = (await c.query(
-    `SELECT j.job_type, sum(l.line_total) AS net FROM fm.invoice_lines l JOIN fm.jobs j ON j.id = l.job_id WHERE l.invoice_id = $1 GROUP BY j.job_type`,
+  const byJob = (await c.query(
+    `SELECT l.job_id, j.job_type, sum(l.line_total) AS net FROM fm.invoice_lines l JOIN fm.jobs j ON j.id = l.job_id WHERE l.invoice_id = $1 GROUP BY l.job_id, j.job_type ORDER BY min(l.line_no)`,
     [inv.id])).rows;
   const totals = (await c.query("SELECT net_total, vat_total, gross_total FROM fm.invoices WHERE id = $1", [inv.id])).rows[0];
-  const group = randomUUID();
-  const lines: [string, string, string][] = [["1100", totals.gross_total, "0"]];
-  for (const t of byType) lines.push([t.job_type === "reactive" ? "4000" : "4010", "0", t.net]);
-  if (Number(totals.vat_total) > 0) lines.push(["2200", "0", totals.vat_total]);
-  for (const [account, debit, credit] of lines) {
-    if (Number(debit) === 0 && Number(credit) === 0) continue;
-    await c.query(
-      `INSERT INTO fm.ledger_entries (entry_group, account_code, debit, credit, invoice_id, job_id, reason, posted_at, user_id, device_id, idempotency_key)
-       VALUES ($1, $2, $3, $4, $5, (SELECT job_id FROM fm.invoice_lines WHERE invoice_id = $5 ORDER BY line_no LIMIT 1), $6, now(), $7, $8, $9)`,
-      [group, account, debit, credit, inv.id, `Invoice ${String(inv.invoice_number)} approved`, actor.id, actor.device, `${actor.device}:${randomUUID()}`]);
-  }
+  const first = (byJob[0]?.job_id as string | undefined) ?? null;
+  await post(c, {
+    reason: `Invoice ${String(inv.invoice_number)} approved`, userId: actor.id, deviceId: actor.device, invoiceId: String(inv.id), jobId: first,
+    lines: [
+      { account: ACCOUNT.debtors, debit: totals.gross_total },
+      ...byJob.map((t) => ({ account: t.job_type === "reactive" ? ACCOUNT.reactiveIncome : ACCOUNT.plannedIncome, credit: t.net as string, jobId: t.job_id as string })),
+      { account: ACCOUNT.vatOutput, credit: totals.vat_total },
+    ],
+  });
 }
 
 export async function approve(pool: pg.Pool, actor: Approver, invoiceId: string, body: { deferLineIds?: string[]; deferReason?: string }) {
@@ -435,19 +434,22 @@ export async function withdraw(pool: pg.Pool, actor: Approver, invoiceId: string
     const inv = await lockInvoice(c, invoiceId);
     if (!canManage(actor, inv)) throw new ManagerError("This customer is managed by another client manager", 403);
     if (inv.status !== "approved" && inv.status !== "pending_second_approval") throw new ManagerError(inv.status === "sent" ? "Sent invoices need a credit note, not a withdrawal" : "Nothing to withdraw");
+    // Reversed line by line with the original segments, group by group.
     const balances = (await c.query(
-      `SELECT account_code, sum(debit) - sum(credit) AS bal FROM fm.ledger_entries
-        WHERE invoice_id = $1 AND account_code IN ('1100','2200','4000','4010') GROUP BY account_code HAVING sum(debit) - sum(credit) <> 0`, [invoiceId])).rows;
+      `SELECT account, seg3, seg4, seg5, seg6, seg7, seg8, job_id, sum(debit) - sum(credit) AS bal, (array_agg(entry_group ORDER BY seq DESC))[1] AS entry_group
+         FROM fm.ledger_lines WHERE invoice_id = $1 AND account IN ('2210','3310','5110','5120')
+        GROUP BY account, seg3, seg4, seg5, seg6, seg7, seg8, job_id HAVING sum(debit) - sum(credit) <> 0`, [invoiceId])).rows;
     if (balances.length) {
-      const group = randomUUID();
-      for (const b of balances) {
-        const bal = Number(b.bal);
-        await c.query(
-          `INSERT INTO fm.ledger_entries (entry_group, account_code, debit, credit, invoice_id, reason, posted_at, user_id, device_id, idempotency_key)
-           VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8, $9)`,
-          [group, b.account_code, bal < 0 ? (-bal).toFixed(2) : "0", bal > 0 ? bal.toFixed(2) : "0", invoiceId,
-            `Reversal: approval of ${String(inv.invoice_number)} withdrawn (${reason})`, actor.id, actor.device, `${actor.device}:${randomUUID()}`]);
-      }
+      const of = [...new Set(balances.map((b) => b.entry_group as string))];
+      if (of.length !== 1) throw new ManagerError("This approval was posted in more than one group and cannot be reversed automatically");
+      await post(c, {
+        reason: `Reversal: approval of ${String(inv.invoice_number)} withdrawn (${reason})`, userId: actor.id, deviceId: actor.device, invoiceId, reversesGroup: of[0]!,
+        lines: balances.map((b) => {
+          const bal = Number(b.bal);
+          return { account: b.account as string, costCentre: b.seg3, location: b.seg4, serviceLine: b.seg5, subAnalysis: b.seg6, contractOrJob: b.seg7, intercompany: b.seg8, jobId: b.job_id as string | null,
+            debit: bal < 0 ? -bal : 0, credit: bal > 0 ? bal : 0 };
+        }),
+      });
     }
     await c.query(
       `UPDATE fm.invoices SET status = 'draft', approved_by = NULL, approved_at = NULL, second_approved_by = NULL, second_approved_at = NULL,

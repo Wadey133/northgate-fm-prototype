@@ -41,7 +41,7 @@ describe("seeded servicing", () => {
   it("puts a year of repairs in each company's books, balanced, in the van's currency", async () => {
     const rows = await q(`SELECT e.code, w.currency, count(*)::int n FROM fleet_work_orders w JOIN legal_entities e ON e.id = w.entity_id WHERE w.status = 'done' GROUP BY 1, 2 ORDER BY 1`);
     expect(rows).toEqual([{ code: "NGFM-IE", currency: "EUR", n: expect.any(Number) }, { code: "NGFM-UK", currency: "GBP", n: expect.any(Number) }]);
-    const [l] = await q(`SELECT sum(debit - credit)::numeric bal, sum(debit) FILTER (WHERE account_code = '5200')::numeric spend FROM ledger_entries`);
+    const [l] = await q(`SELECT sum(debit - credit)::numeric bal, sum(debit) FILTER (WHERE seg2 = '6430')::numeric spend FROM ledger_entries`);
     expect(Number(l.bal)).toBe(0);
     expect(Number(l.spend)).toBeGreaterThan(100_000);
     const [w] = await q("SELECT sum(actual_cost)::numeric s FROM fleet_work_orders WHERE status = 'done'");
@@ -94,8 +94,8 @@ describe("a low tyre on Sam's van", () => {
     const r = await post(`/api/fleet/work-orders/${woId}/complete`);
     expect(r.statusCode).toBe(200);
     const { reference, cost, vat } = r.json();
-    const rows = await q(`SELECT e.code, l.account_code, l.debit::numeric d, l.credit::numeric c FROM ledger_entries l JOIN legal_entities e ON e.id = l.entity_id WHERE l.reason LIKE $1 ORDER BY l.account_code`, [`${reference}%`]);
-    expect(rows.map((x) => [x.code, x.account_code])).toEqual([["NGFM-UK", "1400"], ["NGFM-UK", "2100"], ["NGFM-UK", "5200"]]);
+    const rows = await q(`SELECT e.code, l.seg2, l.debit::numeric d, l.credit::numeric c FROM ledger_entries l JOIN legal_entities e ON e.id = l.entity_id WHERE l.reason LIKE $1 ORDER BY l.seg2`, [`${reference}%`]);
+    expect(rows.map((x) => [x.code, x.seg2])).toEqual([["NGFM-UK", "2420"], ["NGFM-UK", "3110"], ["NGFM-UK", "6430"]]);
     expect(Number(rows[2]?.d)).toBe(cost);
     expect(Number(rows[0]?.d)).toBe(vat);
     const [f] = await q(`SELECT count(*)::int n FROM van_events c WHERE c.event_type = 'fault_cleared'`);

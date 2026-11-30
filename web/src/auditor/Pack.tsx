@@ -13,7 +13,7 @@ interface PackData {
   attachments: { id: string; kind: string; sha256: string }[];
   documents: { id: string; reference: string; title: string; sha256: string }[];
   adjustments: { id: string; action: string; field: string | null; oldValue: string | null; newValue: string | null; reason: string | null; user: string; at: string }[];
-  ledger: { seq: number; account: string; accountName: string; debit: number; credit: number; reason: string; at: string; user: string; hash: string }[];
+  ledger: { seq: number; account: string; accountName: string; code: string; debit: number; credit: number; reason: string; at: string; user: string; hash: string }[];
   checks: { name: string; status: "pass" | "fail" | "info"; detail: string }[];
   result: "clean" | "exceptions";
 }
@@ -110,7 +110,7 @@ export function EvidencePack() {
         <tbody>
           {d.ledger.map((l) => (
             <tr key={l.seq} className="border-b border-ink-800 print:border-neutral-300">
-              <td className="py-1.5 font-mono text-xs">#{l.seq}</td><td className="py-1.5">{l.account} {l.accountName}<span className="block text-xs text-mist-400 sm:hidden print:hidden">{l.reason} · {l.user} · {dateTime(l.at)}</span></td>
+              <td className="py-1.5 font-mono text-xs">#{l.seq}</td><td className="py-1.5">{l.account} {l.accountName}<span className="block font-mono text-[11px] break-all text-mist-400 print:text-neutral-600">{l.code}</span><span className="block text-xs text-mist-400 sm:hidden print:hidden">{l.reason} · {l.user} · {dateTime(l.at)}</span></td>
               <td className="py-1.5 text-right font-mono">{l.debit ? `Dr ${money(l.debit, i.currency)}` : `Cr ${money(l.credit, i.currency)}`}</td>
               <td className="hidden py-1.5 pl-3 text-xs text-mist-400 sm:table-cell print:table-cell">{l.reason} · {l.user} · {dateTime(l.at)}</td>
             </tr>

@@ -10,7 +10,7 @@ import { accessRoutes } from "./access/routes.js";
 import { registryRoutes } from "./registry/routes.js";
 import { segmentRoutes } from "./segments/routes.js";
 
-const APPEND_ONLY = new Set(["job_events", "ledger_entries", "stock_movements", "van_events", "van_attachments", "import_events", "import_files", "fuel_card_transactions", "stock_counts", "stock_count_lines", "van_camera_clips", "van_handovers", "van_inspections", "van_photos", "driving_scores", "coaching_notes", "access_events", "role_capabilities", "registry_events", "organisation_roles", "segment_events", "segment_definitions", "account_rules"]);
+const APPEND_ONLY = new Set(["job_events", "ledger_entries", "stock_movements", "van_events", "van_attachments", "import_events", "import_files", "fuel_card_transactions", "stock_counts", "stock_count_lines", "van_camera_clips", "van_handovers", "van_inspections", "van_photos", "driving_scores", "coaching_notes", "access_events", "role_capabilities", "registry_events", "organisation_roles", "segment_events", "segment_definitions", "account_rules", "ledger_account_map"]);
 
 const GROUPS: [string, string[]][] = [
   ["Customers and sites", ["customers", "contracts", "site_address_lookup", "sites", "site_addresses", "access_points"]],
@@ -22,7 +22,7 @@ const GROUPS: [string, string[]][] = [
   ["Data IO", ["import_batches", "import_rows", "import_files", "import_events", "fuel_cards", "fuel_card_transactions"]],
   ["Fleet", ["vans", "vehicle_models", "fleet_batches", "van_assignments", "van_due_dates", "van_events", "van_attachments", "van_readings", "fleet_work_orders", "fleet_suppliers", "fleet_fault_rules", "van_mileage_days", "van_private_miles", "fuel_stations", "tools", "stock_counts", "stock_count_lines", "van_camera_clips", "van_camera_clip_media", "van_handovers", "van_inspections", "van_photos", "driving_scores", "coaching_notes"]],
   ["Jobs", ["jobs", "job_parts_required", "job_events", "job_time_on_site", "checklist_templates", "checklist_responses"]],
-  ["Finance", ["legal_entities", "fx_rates", "invoices", "invoice_lines", "invoice_balances", "ledger_accounts", "ledger_entries", "settings"]],
+  ["Finance", ["legal_entities", "fx_rates", "invoices", "invoice_lines", "invoice_balances", "ledger_lines", "ledger_entries", "ledger_accounts", "ledger_account_map", "posting_suppliers", "location_points", "settings"]],
 ];
 
 interface Relation {

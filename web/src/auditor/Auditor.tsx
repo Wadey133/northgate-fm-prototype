@@ -15,15 +15,17 @@ interface Overview {
   counts: { ledgerEntries: number; jobEvents: number };
   invoices: { status: string; count: number; gross: number }[];
 }
-interface LedgerRow { seq: number; posted_at: string; account_code: string; account_name: string; debit: number; credit: number; entity_code: string; currency: string; reason: string; posted_by: string; invoice_number: string | null; job_reference: string | null; hash: string }
+interface LedgerRow { seq: number; posted_at: string; account_code: string; account_name: string; code: string; debit: number; credit: number; entity_code: string; currency: string; reason: string; posted_by: string; invoice_number: string | null; job_reference: string | null; hash: string }
 interface Verify {
   valid: boolean; total: number; checkedAt: string; durationMs: number;
   chains: { table: string; rows: number; valid: boolean; firstBadSeq: number | null; problem: string | null; broken: { data: Record<string, unknown>; stored_hash: string; recomputed_hash: string; invoiceNumber: string | null } | null }[];
 }
 interface SampleRow { number: string; customer: string; site: string; status: string; gross: number; issueDate: string; jobs: string[]; result: string; passed: number; failed: number; checks: { name: string; status: string; detail: string }[] }
+interface Drill { account: string; seg: number; rows: { value: string | null; name: string | null; entries: number; debit: number; credit: number; balance: number }[] }
 interface DemoStatus { enabled: boolean; active: { seq: number; account: string; invoiceNumber: string | null; before: number; after: number }[] }
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+const SEGMENTS: [string, string][] = [["3", "Cost centre"], ["4", "Location"], ["5", "Service line"], ["6", "Sub-analysis"], ["7", "Contract or job"], ["8", "Intercompany"]];
 const STATUS: Record<string, string> = { draft: "Draft", pending_second_approval: "Awaiting second approval", approved: "Approved, not sent", sent: "Sent" };
 
 function Seal() {
@@ -47,17 +49,26 @@ export function Auditor() {
   const [error, setError] = useState<string | null>(null);
   const [verify, setVerify] = useState<Verify | null>(null);
   const [verifying, setVerifying] = useState(false);
-  const [filters, setFilters] = useState({ account: "", from: "", to: "", q: "", min: "" });
+  const [filters, setFilters] = useState({ account: "", seg: "", value: "", from: "", to: "", q: "", min: "" });
   const [offset, setOffset] = useState(0);
   const [ledger, setLedger] = useState<{ total: number; debits: number; credits: number; rows: LedgerRow[] } | null>(null);
+  const [drillOn, setDrillOn] = useState<{ account: string; seg: string } | null>(null);
+  const [drill, setDrill] = useState<Drill | null>(null);
   const [seed, setSeed] = useState("");
   const [sample, setSample] = useState<{ seed: number; invoices: SampleRow[] } | null>(null);
   const [sampling, setSampling] = useState(false);
   const [demo, setDemo] = useState<DemoStatus | null>(null);
   const [showDemo, setShowDemo] = useState(false);
 
+  useEffect(() => {
+    if (!drillOn) { setDrill(null); return; }
+    let stale = false;
+    getJson<Drill>(`/api/audit/drill?${new URLSearchParams({ asAt, account: drillOn.account, seg: drillOn.seg, ...(entityParam(entity) ? { entity } : {}) })}`)
+      .then((d) => { if (!stale) setDrill(d); }).catch((e: Error) => { if (!stale) setError(e.message); });
+    return () => { stale = true; };
+  }, [drillOn, asAt, entity]);
   const qs = useCallback((extra: Record<string, string> = {}) => {
-    const p = new URLSearchParams({ asAt, ...(entityParam(entity) ? { entity } : {}), ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), ...extra });
+    const p = new URLSearchParams({ asAt, ...(entityParam(entity) ? { entity } : {}), ...Object.fromEntries(Object.entries(filters).filter(([k, v]) => v || (k === "value" && filters.seg))), ...extra });
     return p.toString();
   }, [asAt, filters, entity]);
 
@@ -151,7 +162,7 @@ export function Auditor() {
               <p className="mt-1 text-mist-200">{c.problem}. The {c.rows.toLocaleString("en-GB")} records before it verify; this one was changed outside the platform.</p>
               {c.broken && (
                 <dl className="mt-3 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
-                  {"account_code" in c.broken.data && <><dt className="text-mist-400">Row now says</dt><dd>account {String(c.broken.data.account_code)} · Dr {money(Number(c.broken.data.debit))} · Cr {money(Number(c.broken.data.credit))} · {String(c.broken.data.reason)}</dd></>}
+                  {"debit" in c.broken.data && <><dt className="text-mist-400">Row now says</dt><dd>account {String(c.broken.data.seg2 ?? c.broken.data.account_code)} · Dr {money(Number(c.broken.data.debit))} · Cr {money(Number(c.broken.data.credit))} · {String(c.broken.data.reason)}</dd></>}
                   {c.broken.invoiceNumber && <><dt className="text-mist-400">Evidence</dt><dd><Link to={`/records/invoices/${c.broken.invoiceNumber}`} className="font-mono text-teal-400">{c.broken.invoiceNumber}</Link></dd></>}
                   <dt className="text-mist-400">Stored hash</dt><dd className="truncate font-mono" title={c.broken.stored_hash}>{c.broken.stored_hash}</dd>
                   <dt className="text-mist-400">Contents hash to</dt><dd className="truncate font-mono text-rose-400" title={c.broken.recomputed_hash}>{c.broken.recomputed_hash}</dd>
@@ -171,13 +182,33 @@ export function Auditor() {
               <tbody>
                 {o.trialBalance.map((a) => (
                   <tr key={a.code} className="border-b border-ink-800 last:border-0">
-                    <td className="py-1.5 font-mono text-xs text-mist-400">{a.code}</td>
-                    <td className="py-1.5">{a.name}</td>
+                    <td className="font-mono text-xs text-mist-400">{a.code}</td>
+                    <td><button onClick={() => setDrillOn((d) => (d?.account === a.code ? null : { account: a.code, seg: d?.seg ?? "4" }))} aria-expanded={drillOn?.account === a.code} className={`min-h-11 w-full text-left ${drillOn?.account === a.code ? "text-teal-400" : "hover:text-teal-400"}`} data-testid={`drill-${a.code}`}>{a.name}</button></td>
                     <td className="py-1.5 text-right font-mono">{a.balance >= 0 ? `Dr ${money(a.balance, o.currency)}` : `Cr ${money(-a.balance, o.currency)}`}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          )}
+          {o && drillOn && (
+            <div className="mt-3 rounded-xl bg-ink-850 p-3" data-testid="drill">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1 basis-40">{drillOn.account} {o.trialBalance.find((a) => a.code === drillOn.account)?.name} by</span>
+                <select value={drillOn.seg} onChange={(e) => setDrillOn({ ...drillOn, seg: e.target.value })} aria-label="Drill down by" className="min-h-11 rounded-xl border border-ink-700 bg-ink-900 px-3 text-sm" data-testid="drill-seg">
+                  {SEGMENTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </div>
+              <ul className="mt-2 max-h-72 divide-y divide-ink-800 overflow-y-auto text-sm">
+                {drill && drill.account === drillOn.account && String(drill.seg) === drillOn.seg && drill.rows.map((r) => (
+                  <li key={r.value ?? ""}>
+                    <button onClick={() => { setFilters((f) => ({ ...f, account: drillOn.account, seg: drillOn.seg, value: r.value ?? "" })); setOffset(0); document.getElementById("audit-ledger")?.scrollIntoView({ behavior: "smooth" }); }} className="flex min-h-11 w-full items-center gap-3 text-left hover:text-teal-400">
+                      <span className="min-w-0 flex-1">{r.value ? <><span className="font-mono text-xs text-mist-400">{r.value}</span> {r.name}</> : <span className="text-mist-400">Blank</span>}</span>
+                      <span className="shrink-0 font-mono">{r.balance >= 0 ? `Dr ${money(r.balance, o.currency)}` : `Cr ${money(-r.balance, o.currency)}`}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {o && <p className="mt-2 text-xs text-mist-400">{o.counts.ledgerEntries.toLocaleString("en-GB")} ledger entries posted by {dateShort(o.asAt)}{o.converted ? ". Euro postings converted to pounds at each day's rate; each company's own books balance in its own currency." : ""}</p>}
         </Section>
@@ -192,7 +223,7 @@ export function Auditor() {
         </Section>
       </div>
 
-      <div className="mb-6">
+      <div className="mb-6 scroll-mt-20" id="audit-ledger">
         <Section title="Ledger" aside={<a href={`/api/audit/ledger.csv?${qs()}`} className="inline-flex min-h-11 items-center rounded-xl border border-ink-600 px-4 text-sm text-teal-400" data-testid="ledger-csv">Export CSV</a>}>
           <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
             <select value={filters.account} onChange={(e) => setF("account", e.target.value)} aria-label="Account" className="min-h-11 rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm">
@@ -204,6 +235,12 @@ export function Auditor() {
             <input value={filters.q} onChange={(e) => setF("q", e.target.value)} placeholder="Search reason, invoice or job" aria-label="Search" className="min-h-11 rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm" />
             <input value={filters.min} onChange={(e) => setF("min", e.target.value)} inputMode="decimal" placeholder="Minimum amount" aria-label="Minimum amount" className="min-h-11 rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm" />
           </div>
+          {filters.seg && (
+            <p className="mb-3 flex flex-wrap items-center gap-3 text-sm" data-testid="segment-filter">
+              <span>Only {SEGMENTS.find(([k]) => k === filters.seg)?.[1].toLowerCase()} <span className="font-mono text-xs">{filters.value || "blank"}</span></span>
+              <button onClick={() => { setFilters((f) => ({ ...f, seg: "", value: "" })); setOffset(0); }} className="min-h-11 rounded-full border border-ink-600 px-4 text-sm">Show all</button>
+            </p>
+          )}
           {ledger && (
             <>
               <p className="mb-2 text-xs text-mist-400">{ledger.total.toLocaleString("en-GB")} entries{o?.entity ? ` · Dr ${money(ledger.debits, o.currency)} · Cr ${money(ledger.credits, o.currency)}` : " · choose a company to total them (each company keeps its own currency)"}</p>
@@ -216,6 +253,7 @@ export function Auditor() {
                       <span className="min-w-0 truncate"><span className="font-mono text-xs text-mist-400">#{r.seq}</span> {r.account_code} <span className="text-mist-400">{r.account_name}</span></span>
                       <span className={`shrink-0 font-mono ${r.seq === badSeq ? "text-rose-400" : ""}`}>{r.debit ? `Dr ${money(r.debit, r.currency)}` : `Cr ${money(r.credit ?? 0, r.currency)}`}</span>
                     </div>
+                    <p className="mt-1 font-mono text-[11px] break-all text-mist-400">{r.code}</p>
                     <p className="mt-1 text-mist-300">{r.reason}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-mist-400">
                       <span>{dateTime(r.posted_at)} · {r.posted_by}</span>
@@ -236,7 +274,7 @@ export function Auditor() {
                       <tr key={r.seq} className={`border-t border-ink-800 ${r.seq === badSeq ? "bg-rose-400/15 outline outline-1 outline-rose-400/60" : ""}`} data-seq={r.seq}>
                         <td className="px-2 py-2 font-mono text-xs text-mist-400">{r.seq}</td>
                         <td className="whitespace-nowrap px-2 py-2">{dateTime(r.posted_at)}</td>
-                        <td className="whitespace-nowrap px-2 py-2">{r.account_code} <span className="text-mist-400">{r.account_name}</span></td>
+                        <td className="whitespace-nowrap px-2 py-2">{r.account_code} <span className="text-mist-400">{r.account_name}</span><span className="block font-mono text-[11px] text-mist-400">{r.code}</span></td>
                         <td className="min-w-[16rem] px-2 py-2">{r.reason}</td>
                         <td className="px-2 py-2 text-right font-mono">{r.debit ? money(r.debit, r.currency) : ""}</td>
                         <td className={`px-2 py-2 text-right font-mono ${r.seq === badSeq ? "text-rose-400" : ""}`}>{r.credit ? money(r.credit, r.currency) : ""}</td>

@@ -41,6 +41,14 @@ These parts are working software, not mock-ups:
 | Cost centres, locations and service lines | The document's lists, with locations extended to our made-up depots. | Real lists the data steward can change. | The client's own lists. |
 | "Acting as" on Segments | No sign-in. | The server checks the chosen person's capability. | SSO. |
 
+## The segmented ledger
+
+| What you see | What is simulated | How it works today | In production |
+|---|---|---|---|
+| A year of coded postings | Seeded postings, re-coded from the earlier accounts. Account totals are unchanged; monthly fleet and fuel postings are split by depot and supplier in proportion. | Real rows, filled and checked by the database. | Postings coded as they happen. |
+| Service line | Every job is Mechanical and electrical (MEC). | Set by the database for jobs. | From the job's discipline. |
+| Parts merchant and fuel card providers | Made-up organisations, one of each per company. | `posting_suppliers`. | Procurement chooses the supplier. |
+
 ## People and access
 
 | What you see | What is mocked | How it works in the demo | In production |

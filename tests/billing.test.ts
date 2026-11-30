@@ -127,7 +127,7 @@ describe("sign-off builds the draft invoice and certificate, and pushes live", (
     const credit = after.ledger.reduce((s: number, l: { credit: number }) => s + l.credit, 0);
     expect(debit).toBeCloseTo(after.invoice.gross, 2);
     expect(credit).toBeCloseTo(after.invoice.gross, 2);
-    expect(after.ledger.find((l: { account: string }) => l.account === "2200").credit).toBeCloseTo(after.invoice.vat, 2);
+    expect(after.ledger.find((l: { account: string }) => l.account === "3310").credit).toBeCloseTo(after.invoice.vat, 2);
   });
 
   it("freezes lines of an approved invoice, in the database too", async () => {
@@ -141,7 +141,7 @@ describe("sign-off builds the draft invoice and certificate, and pushes live", (
     expect((await post(`/api/manager/invoices/${invoiceId}/withdraw`, { reason: "short" })).statusCode).toBe(422);
     const res = await post(`/api/manager/invoices/${invoiceId}/withdraw`, { reason: "Customer purchase order number missing" });
     expect(res.json()).toMatchObject({ status: "draft", reversed: true });
-    const after = (await db.owner.query("SELECT count(*)::int n, sum(debit - credit) FILTER (WHERE account_code = '1100') debtors FROM ledger_entries WHERE invoice_id = $1", [invoiceId])).rows[0];
+    const after = (await db.owner.query("SELECT count(*)::int n, sum(debit - credit) FILTER (WHERE seg2 = '2210') debtors FROM ledger_entries WHERE invoice_id = $1", [invoiceId])).rows[0];
     expect(after.n).toBe(before * 2);
     expect(Number(after.debtors)).toBe(0);
     expect((await post(`/api/manager/invoices/${invoiceId}/approve`, {})).json()).toMatchObject({ status: "approved" });

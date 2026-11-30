@@ -107,7 +107,7 @@ interface InvRec {
   invoice: { number: string; status: string; currency: string; customer: string; site: string; net: number; vat: number; gross: number; issueDate: string | null; dueDate: string | null; approvedBy: string | null; secondApprovedBy: string | null; schedulers: string[] };
   lines: { id: string; lineNo: number; type: string; description: string; quantity: number; unitPrice: number; total: number }[];
   jobs: { id: string; reference: string; title: string }[];
-  ledger: { seq: number; account: string; accountName: string; debit: number; credit: number; reason: string; at: string; user: string; hash: string }[];
+  ledger: { seq: number; account: string; accountName: string; code: string; debit: number; credit: number; reason: string; at: string; user: string; hash: string }[];
   adjustments: { id: string; action: string; field: string | null; oldValue: string | null; newValue: string | null; reason: string | null; user: string; at: string }[];
 }
 
@@ -139,6 +139,7 @@ export function InvoiceRecord() {
                 {d.ledger.map((l) => (
                   <li key={l.seq} className="rounded-xl bg-ink-850 p-3 text-sm">
                     <div className="flex flex-wrap items-baseline gap-2"><span className="font-mono text-xs text-mist-400">{l.account}</span><span className="flex-1">{l.accountName}</span><span className="font-mono">{l.debit ? `Dr ${money(l.debit, i.currency)}` : `Cr ${money(l.credit, i.currency)}`}</span></div>
+                    <p className="mt-1 font-mono text-[11px] break-all text-mist-400">{l.code}</p>
                     <p className="mt-1 text-xs text-mist-400">{l.reason} · {l.user} · {dateTime(l.at)} · #{l.seq}</p>
                     <p className="truncate font-mono text-[11px] text-teal-400" title={l.hash}>{l.hash}</p>
                   </li>

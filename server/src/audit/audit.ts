@@ -24,13 +24,17 @@ function csv(columns: string[], rows: Record<string, unknown>[]): string {
   return [columns.join(","), ...rows.map((r) => columns.map((c) => esc(r[c])).join(","))].join("\r\n") + "\r\n";
 }
 
-interface LedgerQuery { asAt?: string; entity?: string; account?: string; from?: string; to?: string; user?: string; q?: string; min?: string; limit?: string; offset?: string }
+interface LedgerQuery { asAt?: string; entity?: string; account?: string; seg?: string; value?: string; from?: string; to?: string; user?: string; q?: string; min?: string; limit?: string; offset?: string }
 
 function ledgerWhere(q: LedgerQuery) {
   const params: unknown[] = [asAtOf(q.asAt)];
   const where = [`l.posted_at < ${CUTOFF}`];
   if (q.entity && ENTITY_CODE.test(q.entity)) { params.push(q.entity); where.push(`l.entity_id = (SELECT id FROM fm.legal_entities WHERE code = $${params.length})`); }
-  if (q.account && /^\d{4}$/.test(q.account)) { params.push(q.account); where.push(`l.account_code = $${params.length}`); }
+  if (q.account && ACCOUNT_CODE.test(q.account)) { params.push(q.account); where.push(`l.account = $${params.length}`); }
+  if (q.seg && /^[3-8]$/.test(q.seg) && q.value !== undefined) {
+    params.push(q.value);
+    where.push(`coalesce(l.seg${q.seg}, '') = $${params.length}`);
+  }
   if (q.from && DATE.test(q.from)) { params.push(q.from); where.push(`l.posted_at >= ($${params.length}::date::timestamp AT TIME ZONE 'Europe/London')`); }
   if (q.to && DATE.test(q.to)) { params.push(q.to); where.push(`l.posted_at < (($${params.length}::date + 1)::timestamp AT TIME ZONE 'Europe/London')`); }
   if (q.user && /^[0-9a-f-]{36}$/.test(q.user)) { params.push(q.user); where.push(`l.user_id = $${params.length}::uuid`); }
@@ -43,8 +47,9 @@ function ledgerWhere(q: LedgerQuery) {
 }
 
 const ENTITY_CODE = /^NGFM-[A-Z]{2}$/;
+const ACCOUNT_CODE = /^[A-Z0-9][A-Z0-9-]{0,49}$/;
 
-const LEDGER_FROM = `FROM fm.ledger_entries l JOIN fm.ledger_accounts a ON a.code = l.account_code JOIN fm.users u ON u.id = l.user_id
+const LEDGER_FROM = `FROM fm.ledger_lines l JOIN fm.users u ON u.id = l.user_id
   JOIN fm.legal_entities le ON le.id = l.entity_id
   LEFT JOIN fm.invoices i ON i.id = l.invoice_id LEFT JOIN fm.jobs j ON j.id = l.job_id`;
 
@@ -54,7 +59,7 @@ async function ledger(read: pg.Pool, q: LedgerQuery, all = false) {
   const offset = all ? 0 : Math.max(Number(q.offset ?? 0) || 0, 0);
   const [rows, total] = await Promise.all([
     read.query(
-      `SELECT l.seq, l.posted_at, l.account_code, a.name AS account_name, l.debit, l.credit, l.reason, u.display_name AS posted_by, l.device_id,
+      `SELECT l.seq, l.posted_at, l.account AS account_code, l.account_name, l.code, l.debit, l.credit, l.reason, u.display_name AS posted_by, l.device_id,
               l.entry_group, i.invoice_number, j.reference AS job_reference, l.hash, l.prev_hash, le.code AS entity_code, le.currency
          ${LEDGER_FROM} WHERE ${where} ORDER BY l.seq DESC LIMIT ${limit} OFFSET ${offset}`, params),
     read.query(`SELECT count(*)::int AS n, coalesce(sum(l.debit), 0) AS debits, coalesce(sum(l.credit), 0) AS credits ${LEDGER_FROM} WHERE ${where}`, params),
@@ -98,7 +103,7 @@ async function pack(read: pg.Pool, invoiceId: string) {
   const lineSum = Math.round(d.lines.reduce((s: number, l: { total: number }) => s + l.total, 0) * 100) / 100;
   // What approval put on trade debtors, net of any reversals; customer payments are excluded.
   const debtors = Math.round((d.ledger as { account: string; debit: number; credit: number; reason: string }[])
-    .filter((l) => l.account === "1100" && !/^Payment received/.test(l.reason))
+    .filter((l) => l.account === "2210" && !/^Payment received/.test(l.reason))
     .reduce((s, l) => s + l.debit - l.credit, 0) * 100) / 100;
   const groups = new Map<string, number>();
   for (const l of d.ledger as { group: string; debit: number; credit: number }[]) groups.set(l.group, (groups.get(l.group) ?? 0) + l.debit - l.credit);
@@ -139,10 +144,10 @@ export function auditRoutes(app: FastifyInstance, read: pg.Pool) {
     const amount = (col: string) => (chosen ? `l.${col}` : `l.${col} * fm.rate_to_gbp(le.currency, (l.posted_at AT TIME ZONE 'Europe/London')::date)`);
     const [tb, counts, statuses, auditor, earliest] = await Promise.all([
       read.query(
-        `SELECT a.code, a.name, a.account_type, coalesce(sum(${amount("debit")}), 0) AS debit, coalesce(sum(${amount("credit")}), 0) AS credit
-           FROM fm.ledger_accounts a LEFT JOIN (fm.ledger_entries l JOIN fm.legal_entities le ON le.id = l.entity_id)
-             ON l.account_code = a.code AND l.posted_at < ${CUTOFF} AND ($2::text IS NULL OR le.code = $2)
-          GROUP BY a.code, a.name, a.account_type ORDER BY a.code`, [asAt, entity]),
+        `SELECT l.account AS code, l.account_name AS name, l.account_type, coalesce(sum(${amount("debit")}), 0) AS debit, coalesce(sum(${amount("credit")}), 0) AS credit
+           FROM fm.ledger_lines l JOIN fm.legal_entities le ON le.id = l.entity_id
+          WHERE l.posted_at < ${CUTOFF} AND ($2::text IS NULL OR le.code = $2)
+          GROUP BY l.account, l.account_name, l.account_type ORDER BY l.account`, [asAt, entity]),
       read.query(`SELECT (SELECT count(*)::int FROM fm.ledger_entries l JOIN fm.legal_entities le ON le.id = l.entity_id WHERE l.posted_at < ${CUTOFF} AND ($2::text IS NULL OR le.code = $2)) AS ledger,
                          (SELECT count(*)::int FROM fm.job_events WHERE occurred_at < ${CUTOFF}) AS events`, [asAt, entity]),
       // Invoice status as it stood on the date, rebuilt from the approval log.
@@ -173,6 +178,21 @@ export function auditRoutes(app: FastifyInstance, read: pg.Pool) {
     };
   });
 
+  // Drill-down: one account's balance by any other segment (3 to 8), for one company or the group in pounds.
+  app.get<{ Querystring: { asAt?: string; entity?: string; account?: string; seg?: string } }>("/api/audit/drill", async (req, reply) => {
+    const { account = "", seg = "" } = req.query;
+    if (!ACCOUNT_CODE.test(account) || !/^[3-8]$/.test(seg)) return reply.code(400).send({ error: "Choose an account and a segment" });
+    const entity = req.query.entity && ENTITY_CODE.test(req.query.entity) ? req.query.entity : null;
+    const amount = (col: string) => (entity ? `l.${col}` : `l.${col} * fm.rate_to_gbp(le.currency, (l.posted_at AT TIME ZONE 'Europe/London')::date)`);
+    const r = await read.query(
+      `SELECT l.seg${seg} AS value, v.name, count(*)::int AS n, sum(${amount("debit")}) AS debit, sum(${amount("credit")}) AS credit
+         FROM fm.ledger_lines l JOIN fm.legal_entities le ON le.id = l.entity_id LEFT JOIN fm.seg${seg}_values v ON v.code = l.seg${seg}
+        WHERE l.posted_at < ${CUTOFF} AND ($2::text IS NULL OR le.code = $2) AND l.account = $3
+        GROUP BY l.seg${seg}, v.name ORDER BY abs(sum(${amount("debit")}) - sum(${amount("credit")})) DESC, l.seg${seg}`, [asAtOf(req.query.asAt), entity, account]);
+    const p = (n: unknown) => Math.round(Number(n) * 100) / 100;
+    return { account, seg: Number(seg), rows: r.rows.map((x) => ({ value: (x.value as string | null) ?? null, name: (x.name as string | null) ?? null, entries: x.n as number, debit: p(x.debit), credit: p(x.credit), balance: p(Number(x.debit) - Number(x.credit)) })) };
+  });
+
   app.get<{ Querystring: LedgerQuery }>("/api/audit/ledger", async (req) => {
     const r = await ledger(read, req.query);
     return { ...r, rows: r.rows.map((x) => ({ ...x, debit: Number(x.debit), credit: Number(x.credit) })) };
@@ -180,7 +200,7 @@ export function auditRoutes(app: FastifyInstance, read: pg.Pool) {
 
   app.get<{ Querystring: LedgerQuery }>("/api/audit/ledger.csv", async (req, reply) => {
     const r = await ledger(read, req.query, true);
-    const cols = ["seq", "posted_at", "entity_code", "currency", "account_code", "account_name", "debit", "credit", "reason", "posted_by", "device_id", "entry_group", "invoice_number", "job_reference", "hash", "prev_hash"];
+    const cols = ["seq", "posted_at", "entity_code", "currency", "account_code", "account_name", "code", "debit", "credit", "reason", "posted_by", "device_id", "entry_group", "invoice_number", "job_reference", "hash", "prev_hash"];
     return reply.header("content-type", "text/csv; charset=utf-8")
       .header("content-disposition", `attachment; filename="northgate-ledger-as-at-${asAtOf(req.query.asAt)}.csv"`)
       .send(csv(cols, r.rows));

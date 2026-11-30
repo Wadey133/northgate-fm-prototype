@@ -34,8 +34,8 @@ async function withTriggerSuspended<T>(owner: pg.Pool, fn: (c: pg.PoolClient) =>
 
 async function status(owner: pg.Pool) {
   const r = await owner.query(
-    `SELECT b.seq, b.tampered_at, (b.original ->> 'credit')::numeric AS original_credit, l.credit AS current_credit, l.account_code, i.invoice_number
-       FROM fm.demo_tamper_backups b JOIN fm.ledger_entries l ON l.seq = b.seq LEFT JOIN fm.invoices i ON i.id = l.invoice_id
+    `SELECT b.seq, b.tampered_at, (b.original ->> 'credit')::numeric AS original_credit, l.credit AS current_credit, l.account AS account_code, i.invoice_number
+       FROM fm.demo_tamper_backups b JOIN fm.ledger_lines l ON l.seq = b.seq LEFT JOIN fm.invoices i ON i.id = l.invoice_id
       WHERE b.restored_at IS NULL ORDER BY b.tampered_at`);
   return {
     enabled: true,
@@ -53,7 +53,7 @@ export function demoRoutes(app: FastifyInstance, owner: pg.Pool) {
       // The most recent sales posting on an invoice: easy to find in the ledger and in the invoice's evidence.
       const target = (await c.query(
         `SELECT l.seq, l.credit, to_jsonb(l) AS original FROM fm.ledger_entries l
-          WHERE l.account_code IN ('4000','4010') AND l.credit > 0 AND l.invoice_id IS NOT NULL ORDER BY l.seq DESC LIMIT 1`)).rows[0];
+          WHERE l.seg2 IN ('5110','5120') AND l.credit > 0 AND l.invoice_id IS NOT NULL ORDER BY l.seq DESC LIMIT 1`)).rows[0];
       if (!target) throw new Error("No ledger row to tamper with");
       await c.query("INSERT INTO fm.demo_tamper_backups (table_name, seq, original) VALUES ('ledger_entries', $1, $2)", [target.seq, target.original]);
       await c.query("UPDATE fm.ledger_entries SET credit = credit + $2 WHERE seq = $1", [target.seq, TAMPER_AMOUNT]);

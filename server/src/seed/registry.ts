@@ -4,6 +4,7 @@
 // entries each source has published that our copy has not taken yet, for the "Refresh source" demo.
 // Existing rows gain organisation_id (customers, fleet suppliers) and exception_id (sites); no value they had changes.
 
+import { PROVIDERS } from "../dataio/types.js";
 import { ENTITY } from "./ireland.js";
 import { coord, isoFromDay, londonInstant, must, Rng } from "./util.js";
 import { wordsFor } from "../registry/resolver.js";
@@ -123,6 +124,15 @@ export function seedRegistry(ctx: SeedContext) {
   update("part", "NG-WTR-0902", { description: "Thermostatic mixing valve, 28 mm", category: "Water hygiene", unit_cost: "61.20" });
   const sam = must(t.engineers.find((e) => e.phone_device_id === "phone-sp-7c21"), "Sam");
   update("certification", "IPAF-40718", { cert_type: "ipaf", employee_number: sam.employee_number, issued_on: isoFromDay(today - 9), expires_on: isoFromDay(today - 9 + 5 * 365) });
+
+  // Who supplies parts and fuel to each company (the creditor lines name them; part 3b).
+  for (const s of [
+    { purpose: "parts", entity: ENTITY.UK, name: "Hallowmere Trade Supplies Ltd" }, { purpose: "parts", entity: ENTITY.IE, name: "Hallowmere Trade Supplies Ireland Ltd" },
+    { purpose: "fuel", entity: ENTITY.UK, name: `${PROVIDERS.uk} Ltd` }, { purpose: "fuel", entity: ENTITY.IE, name: `${PROVIDERS.ie} Ltd` },
+  ]) {
+    const ie = s.entity === ENTITY.IE;
+    t.posting_suppliers.push({ purpose: s.purpose, entity_id: s.entity, organisation_id: organisation(s.name, newNumber(ie), ie ? "IE" : "GB", "supplier", setupAt) });
+  }
 
   t.registry_events.push(...events.sort((a, b) => (a.occurred_at as Date).getTime() - (b.occurred_at as Date).getTime()));
 }

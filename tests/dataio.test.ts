@@ -43,7 +43,7 @@ describe("seeded Data IO", () => {
   it("has six months of statements per provider, each uploaded by one person and approved by another, balanced in the books", async () => {
     const rows = await q(`SELECT import_type, count(*)::int n, bool_and(uploaded_by <> decided_by) two FROM import_batches WHERE import_type LIKE 'fuel%' GROUP BY 1 ORDER BY 1`);
     expect(rows).toEqual([{ import_type: "fuel_card_ie", n: 6, two: true }, { import_type: "fuel_card_uk", n: 6, two: true }]);
-    const [l] = await q(`SELECT sum(debit) FILTER (WHERE account_code = '5300')::numeric fuel, sum(debit - credit)::numeric bal FROM ledger_entries`);
+    const [l] = await q(`SELECT sum(debit) FILTER (WHERE seg2 = '6410')::numeric fuel, sum(debit - credit)::numeric bal FROM ledger_entries`);
     const [t] = await q("SELECT sum(net)::numeric net FROM fuel_card_transactions");
     expect(Number(l.bal)).toBe(0);
     expect(Number(l.fuel)).toBeCloseTo(Number(t.net), 2);
@@ -105,7 +105,7 @@ describe("a UK fuel card statement", () => {
   });
 
   it("loads the good rows when someone else approves, posting them to the UK books", async () => {
-    const [before] = await q(`SELECT coalesce(sum(debit), 0)::numeric fuel FROM ledger_entries WHERE account_code = '5300'`);
+    const [before] = await q(`SELECT coalesce(sum(debit), 0)::numeric fuel FROM ledger_entries WHERE seg2 = '6410'`);
     const r = await post(`/api/imports/${id}/approve`, { actingUserId: people["Gareth Milburn"] });
     expect(r.statusCode).toBe(200);
     expect(r.json()).toMatchObject({ loaded: checked.ok + checked.warnings, rejected: 4 });
@@ -114,7 +114,7 @@ describe("a UK fuel card statement", () => {
     expect(t.uk).toBe(true);
     const [after] = await q(`SELECT sum(debit - credit)::numeric bal FROM ledger_entries`);
     expect(Number(after.bal)).toBe(0);
-    const [fuel] = await q(`SELECT sum(debit)::numeric fuel FROM ledger_entries WHERE account_code = '5300'`);
+    const [fuel] = await q(`SELECT sum(debit)::numeric fuel FROM ledger_entries WHERE seg2 = '6410'`);
     expect(Number(fuel.fuel) - Number(before.fuel)).toBeCloseTo(Number(t.net), 2);
     const rows = await q("SELECT outcome, loaded FROM import_rows WHERE batch_id = $1", [id]);
     expect(rows.every((x) => x.loaded === (x.outcome !== "error"))).toBe(true);

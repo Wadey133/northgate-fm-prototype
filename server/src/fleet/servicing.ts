@@ -13,6 +13,7 @@
 //
 // Van history (van_events) and job history (job_events) are append-only: this code only INSERTs into them.
 
+import { ACCOUNT, COST_CENTRE, post, supplierCode } from "../ledger/post.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
@@ -329,19 +330,22 @@ export async function bookWorkOrder(pool: pg.Pool, me: Actor, id: string, option
  */
 export async function completeWorkOrder(pool: pg.Pool, me: Actor, id: string, actualCost?: number) {
   return tx(pool, async (c) => {
-    const w = (await c.query("SELECT w.*, v.status AS van_status, v.registration FROM fm.fleet_work_orders w JOIN fm.vans v ON v.id = w.van_id WHERE w.id = $1 FOR UPDATE OF w", [id])).rows[0];
+    const w = (await c.query("SELECT w.*, v.status AS van_status, v.registration, fm.depot_location(v.depot) AS location, sv.code AS van_code, fs.organisation_id AS supplier_org FROM fm.fleet_work_orders w JOIN fm.vans v ON v.id = w.van_id LEFT JOIN fm.seg6_values sv ON sv.van_id = v.id LEFT JOIN fm.fleet_suppliers fs ON fs.id = w.supplier_id WHERE w.id = $1 FOR UPDATE OF w", [id])).rows[0];
     if (!w) throw new JourneyError("Work order not found", 404);
     if (w.status !== "booked") throw new JourneyError(`${w.reference} is ${w.status}: only a booked work order can be completed`, 409);
     const cost = actualCost !== undefined && Number.isFinite(actualCost) && actualCost >= 0 ? r2(actualCost) : Number(w.est_cost);
     const vat = r2(cost * Number((await c.query("SELECT vat_rate FROM fm.legal_entities WHERE id = $1", [w.entity_id])).rows[0].vat_rate));
     await c.query("UPDATE fm.fleet_work_orders SET status = 'done', actual_cost = $2, completed_at = now(), completed_by = $3, updated_at = now(), updated_device = $4 WHERE id = $1", [id, cost, me.id, me.device]);
-    const group = randomUUID();
-    for (const [account, debit, credit] of [["5200", cost, 0], ["1400", vat, 0], ["2100", 0, r2(cost + vat)]] as const) {
-      await c.query(
-        `INSERT INTO fm.ledger_entries (entry_group, account_code, debit, credit, reason, posted_at, user_id, device_id, idempotency_key, entity_id)
-         VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9)`,
-        [group, account, debit.toFixed(2), credit.toFixed(2), `${w.reference} ${w.title}, van ${w.registration}`, me.id, me.device, `${me.device}:${randomUUID()}`, w.entity_id]);
-    }
+    const supplier = await supplierCode(c, { organisationId: w.supplier_org as string | null });
+    if (!supplier) throw new JourneyError("This supplier is not linked to an organisation in the registry", 409);
+    await post(c, {
+      reason: `${w.reference} ${w.title}, van ${w.registration}`, userId: me.id, deviceId: me.device, entityId: w.entity_id as string,
+      lines: [
+        { account: ACCOUNT.vehicleMaintenance, debit: cost, costCentre: COST_CENTRE.fleet, location: w.location as string, subAnalysis: w.van_code as string },
+        { account: ACCOUNT.vatInput, debit: vat },
+        { account: ACCOUNT.creditors, credit: r2(cost + vat), subAnalysis: supplier },
+      ],
+    });
     await vanEvent(c, { van_id: w.van_id, event_type: "work_completed", occurred_at: new Date(), user_id: me.id, device_id: me.device, idempotency_key: `${me.device}:${randomUUID()}`,
       payload: JSON.stringify({ work_order: w.reference, cost, currency: w.currency }) });
     if (w.source_event_id) {

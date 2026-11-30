@@ -131,7 +131,7 @@ export function seedFleetMisuse(ctx: SeedContext) {
       next = start;
     }
   }
-  t.van_mileage_days.push(...mileage.reverse());
+  for (const m of mileage.reverse()) t.van_mileage_days.push(m); // one by one: over 100,000 rows is too many to spread into one call
 
   // ------------------------------------------------------------ door events and camera clips
   const events: Row[] = [];

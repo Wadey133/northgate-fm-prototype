@@ -20,6 +20,7 @@ import { seedFleetInspections } from "./fleet-inspections.js";
 import { seedAccess } from "./access.js";
 import { seedRegistry } from "./registry.js";
 import { seedSegments } from "./segments.js";
+import { seedLedger } from "./ledger.js";
 import { isoFromDay, type Day } from "./util.js";
 import type { SeedContext, SeedResult } from "./model.js";
 
@@ -39,6 +40,7 @@ export const SEED_STEPS: { module: string; run: (ctx: SeedContext) => void }[] =
   { module: "access", run: seedAccess }, // roles and capabilities, every person's roles, Superusers and the access log (after everyone else's people)
   { module: "registry", run: seedRegistry }, // master data registry: source copies, organisations, exceptions (after every module's records)
   { module: "segments", run: seedSegments }, // part 3a: a project and a retired service line (the lists and the codes come from the database)
+  { module: "ledger", run: seedLedger }, // part 3b: re-codes every ledger row to its segments (last: it reads every module's postings)
 ];
 
 /** opts.skip leaves steps out (tests use it to prove a new step changes no existing data). */

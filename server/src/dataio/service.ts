@@ -1,5 +1,6 @@
 // Data IO: upload, stage and check, then a second person approves (the good rows are loaded) or rejects. Every step
 // is in the append-only, hash-chained import log (import_events). The file is kept exactly as received.
+import { ACCOUNT, COST_CENTRE, post, supplierCode } from "../ledger/post.js";
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
@@ -119,15 +120,20 @@ export async function approveImport(pool: pg.Pool, actor: ImportActor, batchId: 
         net += Number(m.net); vat += Number(m.vat); gross += Number(m.gross);
       }
       if (rows.length) {
-        const group = randomUUID();
         const t = importType(b.import_type);
-        for (const [account, debit, credit] of [["5300", net, 0], ["1400", vat, 0], ["2100", 0, gross]] as const) {
-          await c.query(
-            `INSERT INTO fm.ledger_entries (entry_group, account_code, debit, credit, reason, posted_at, user_id, device_id, idempotency_key, entity_id)
-             VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9)`,
-            [group, account, (Math.round(debit * 100) / 100).toFixed(2), (Math.round(credit * 100) / 100).toFixed(2),
-              `Fuel card statement ${b.reference} (${t?.provider ?? "provider"}, ${rows.length} transactions)`, actor.id, actor.device, `${actor.device}:${randomUUID()}`, b.entity_id]);
-        }
+        // Fuel is a cost of each van's depot; the whole statement is owed to the card provider.
+        const supplier = await supplierCode(c, { purpose: "fuel", entityId: b.entity_id as string });
+        if (!supplier) throw new JourneyError("The fuel card provider is not linked to an organisation in the registry", 409);
+        const byDepot = (await c.query(
+          "SELECT fm.depot_location(v.depot) AS location, sum(f.net) AS net FROM fm.fuel_card_transactions f JOIN fm.vans v ON v.id = f.van_id WHERE f.import_batch_id = $1 GROUP BY 1 ORDER BY 1", [batchId])).rows;
+        await post(c, {
+          reason: `Fuel card statement ${b.reference} (${t?.provider ?? "provider"}, ${rows.length} transactions)`, userId: actor.id, deviceId: actor.device, entityId: b.entity_id as string,
+          lines: [
+            ...byDepot.map((x) => ({ account: ACCOUNT.fuel, debit: x.net as string, costCentre: COST_CENTRE.fleet, location: x.location as string })),
+            { account: ACCOUNT.vatInput, debit: vat },
+            { account: ACCOUNT.creditors, credit: gross, subAnalysis: supplier },
+          ],
+        });
       }
     }
     await c.query("UPDATE fm.import_rows SET loaded = true WHERE batch_id = $1 AND outcome <> 'error'", [batchId]);

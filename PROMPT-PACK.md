@@ -53,7 +53,8 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 16 | People and access: roles and capabilities (finance, data, users and master data, part 1) | Laptop |
 | 17 | Master data registry (finance, data, users and master data, part 2) | Laptop |
 | 18a | Segments, values and account rules (finance, data, users and master data, part 3a) | Laptop |
-| 18b to 22 | Segmented ledger; Data IO version 3; balances, sunburst charts and segment rules (20a to 20c); fleet F3c AI damage detection; wireframe van view (next) | Both |
+| 18b | The segmented ledger (finance, data, users and master data, part 3b) | Laptop |
+| 19 to 22 | Data IO version 3; balances, sunburst charts and segment rules (20a to 20c); fleet F3c AI damage detection; wireframe van view (next) | Both |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -472,13 +473,33 @@ Decisions made when it was built: contracts use K, which the document left witho
 
 Fixed straight after (30 November 2026), two faults in the demo data that showed only on some dates: one of the four drivers whose scores drop could be somebody who was not driving a van (the coaching list then had three), and the false time claim's invoice could still be a draft, so the auditor had no evidence to show. Dates that were already right are unchanged (27 November 2026 is identical; on 25 November only driving_scores and coaching_notes differ). The modules test's baseline does not move.
 
+## Prompt 18b: The segmented ledger
+
+Part 3b of *Finance, Data, Users and Master Data* (Part 1 of it). Built 30 November 2026.
+
+```text
+Code the ledger with the eight segments.
+
+- ledger_entries and invoice_lines: seg1 to seg8, each a foreign key to its values table; the dotted code is derived. New rows have seg2 and no account_code. Never rewrite an existing row: version the fingerprint (3), and read old rows through ledger_account_map in one view, ledger_lines, used by everything that reads the ledger.
+- A trigger fills what the job, invoice and site answer (company, customer, job, location, cost centre, service line) and refuses a line that breaks its account's rules. A reversal names the group it reverses, keeps its segments, and is allowed even if a value has been retired.
+- One posting function in the app, replacing the separate inserts (invoice approval and withdrawal, trade counter, materials on a job, fuel statements, van repairs).
+- Accounts: 1100 to 2210, 1200 to 2510 or 2520 (euro), 1300 to 2110, 1400 to 2420, 2100 to 3110, 2200 to 3310, 4000 to 5120, 4010 to 5110, 5100 to 6210, 5200 to 6430, 5300 to 6410.
+- sites.location_code: the nearest operating area. Creditor lines name a supplier: a made-up parts merchant and the fuel card providers become organisations.
+- Seed: own step, run last, re-coding the earlier steps' postings; split monthly creditor lines by supplier and fleet costs by depot.
+- Auditor: trial balance by natural account per company, drill-down by any other segment, the dotted code on every posting.
+- Prove that every company and account total is the same before and after, in the seed and when upgrading a live database.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: Midlands, South and Wales use cost centre Engineering South, North and Scotland Engineering North, Ireland its own; fleet costs use Fleet management; van stock sits at the depot of the job engineer's van; every job is MEC for now; lines written before the upgrade keep blank segments; after an upgrade without a reset, suppliers must be linked before parts, fuel and repairs can be posted. Found on the way: from January 2027 the demo reset would have crashed adding more than 100,000 mileage rows in one call; fixed. Seed fingerprint: only ledger_entries (re-coded and split, 3,657 rows to 4,684 on 30 November 2026, totals unchanged) and the four new supplier organisations change.
+
 ---
 
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 18b: segmented ledger** (Part 1; the values, rules, codes and employee numbers were built in 18a). Agreed: an upgrade reads old rows through a mapping, and the demo reset generates them re-coded; creditor lines name a supplier (a made-up parts merchant, and the fuel card providers as organisations); seg7 holds the job; totals proved equal before and after. Original wording: Eight segments seg1 (Company) to seg8 (Intercompany) on ledger entries and invoice lines, one values table per segment with parents and posting flags, posting rules per natural account (required, optional, not used; customer or supplier), automatic E, S, C, V, P and J codes, employee numbers; the chart of accounts adopted and history re-coded; a versioned hash fingerprint (no reset); the trial balance by natural account per company with drill-down.
 - **Prompt 19: Data IO version 3** (Part 2, Option 3). A separate manual load by batch number or load reference by the Master data or Transaction loader; new subjects (segment values, master data, journals, sales and purchase invoices); reversal batches; logged exports; purchase invoices numbered NGP-; archive or purge after a load. The ODBC worker stays planned.
 - **Prompt 20a: the balances table** (Part 1). account_balances: one row per month, journal type and segment combination, kept by a database trigger, with a check in Verify integrity that proves it matches the ledger.
 - **Prompt 20b: sunburst charts.** One segment and one account type at a time, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together. Needs 18 and 20a.

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { ACCOUNT, post, supplierCode } from "../ledger/post.js";
 import type pg from "pg";
 import { distanceM, etaMinutes, type Point } from "../geo.js";
 import { buildDraftInvoice } from "../billing/build.js";
@@ -300,13 +301,15 @@ export async function recordEvent(db: pg.Pool, actor: Actor, jobId: string, devi
              ON CONFLICT (van_id, part_id) DO UPDATE SET quantity = fm.van_stock.quantity + EXCLUDED.quantity`,
             [actor.vanId, part.id, qty]);
           const cost = (Number(part.unit_cost) * qty).toFixed(2);
-          const group = randomUUID();
-          for (const [account, debit, credit] of [["1300", cost, "0"], ["2100", "0", cost]] as const) {
-            await client.query(
-              `INSERT INTO fm.ledger_entries (entry_group, account_code, debit, credit, job_id, reason, posted_at, user_id, device_id, idempotency_key)
-               VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8, $9)`,
-              [group, account, debit, credit, jobId, `Trade counter collection, van ${actor.vanRegistration}`, actor.userId, deviceId, `${key}:ledger:${account}`]);
-          }
+          const at = (await client.query(
+            `SELECT c.entity_id, fm.depot_location(v.depot) AS location FROM fm.jobs j JOIN fm.sites s ON s.id = j.site_id JOIN fm.customers c ON c.id = s.customer_id, fm.vans v WHERE j.id = $1 AND v.id = $2`,
+            [jobId, actor.vanId])).rows[0];
+          const supplier = await supplierCode(client, { purpose: "parts", entityId: at.entity_id as string });
+          if (!supplier) throw new JourneyError("The parts merchant is not linked to an organisation in the registry", 409);
+          await post(client, {
+            reason: `Trade counter collection, van ${actor.vanRegistration}`, userId: actor.userId, deviceId, jobId, key,
+            lines: [{ account: ACCOUNT.vanStock, debit: cost, location: at.location as string }, { account: ACCOUNT.creditors, credit: cost, subAnalysis: supplier }],
+          });
           Object.assign(payload, { stock_movement_id: movementId, catalogue_code: code, quantity: qty });
         }
         break;
@@ -353,13 +356,10 @@ export async function recordEvent(db: pg.Pool, actor: Actor, jobId: string, devi
           const cost = (await client.query(
             "SELECT coalesce(sum(quantity * unit_cost), 0)::numeric(12,2) AS c FROM fm.stock_movements WHERE job_id = $1 AND to_type = 'site'", [jobId])).rows[0].c;
           if (Number(cost) > 0) {
-            const group = randomUUID();
-            for (const [account, debit, credit] of [["5100", cost, "0"], ["1300", "0", cost]] as const) {
-              await client.query(
-                `INSERT INTO fm.ledger_entries (entry_group, account_code, debit, credit, job_id, reason, posted_at, user_id, device_id, idempotency_key)
-                 VALUES ($1, $2, $3, $4, $5, 'Materials used on job', now(), $6, $7, $8)`,
-                [group, account, debit, credit, jobId, actor.userId, deviceId, `${key}:ledger:${account}`]);
-            }
+            await post(client, {
+              reason: "Materials used on job", userId: actor.userId, deviceId, jobId, key,
+              lines: [{ account: ACCOUNT.partsUsed, debit: cost }, { account: ACCOUNT.vanStock, credit: cost }],
+            });
           }
           // Same transaction: the draft invoice (from events, stock movements and contract rates) and the certificate.
           await buildDraftInvoice(client, jobId, "platform-core");

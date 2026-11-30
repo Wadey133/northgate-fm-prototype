@@ -70,7 +70,7 @@ describe("seeded companies", () => {
   it("keeps the ledger hash chain valid with the company on every row", async () => {
     const [v] = await q("SELECT * FROM verify_chain('ledger_entries')");
     expect(v.valid).toBe(true);
-    const [r] = await q("SELECT count(*) FILTER (WHERE hash_version = 2)::int v2, count(*)::int n FROM ledger_entries");
+    const [r] = await q("SELECT count(*) FILTER (WHERE hash_version = 3)::int v2, count(*)::int n FROM ledger_entries");
     expect(r.v2).toBe(r.n);
   });
 });
@@ -86,8 +86,8 @@ describe("database rules across companies", () => {
   it("refuses a ledger posting for a different company from its invoice", async () => {
     const [inv] = await q("SELECT id FROM invoices WHERE currency = 'EUR' LIMIT 1");
     await expect(db.app.query(`
-      INSERT INTO ledger_entries (entry_group, account_code, debit, invoice_id, reason, posted_at, user_id, device_id, idempotency_key, entity_id)
-      VALUES (gen_random_uuid(), '1200', 1, $1, 'test', now(), $2, 'test-device', 'test:' || gen_random_uuid(), $3)`,
+      INSERT INTO ledger_entries (entry_group, seg2, debit, invoice_id, reason, posted_at, user_id, device_id, idempotency_key, entity_id)
+      VALUES (gen_random_uuid(), '2510', 1, $1, 'test', now(), $2, 'test-device', 'test:' || gen_random_uuid(), $3)`,
       [inv.id, users["Gareth Milburn"], entity["NGFM-UK"]])).rejects.toThrow(/different company/);
   });
 
@@ -97,8 +97,8 @@ describe("database rules across companies", () => {
       await c.query("BEGIN");
       const g = (await c.query("SELECT gen_random_uuid() AS g")).rows[0].g;
       const ins = (code: string, debit: number, credit: number) => c.query(
-        `INSERT INTO ledger_entries (entry_group, account_code, debit, credit, reason, posted_at, user_id, device_id, idempotency_key, entity_id)
-         VALUES ($1, '1200', $2, $3, 'test', now(), $4, 'test-device', 'test:' || gen_random_uuid(), $5)`, [g, debit, credit, users["Gareth Milburn"], entity[code]]);
+        `INSERT INTO ledger_entries (entry_group, seg2, debit, credit, reason, posted_at, user_id, device_id, idempotency_key, entity_id)
+         VALUES ($1, '2510', $2, $3, 'test', now(), $4, 'test-device', 'test:' || gen_random_uuid(), $5)`, [g, debit, credit, users["Gareth Milburn"], entity[code]]);
       await ins("NGFM-UK", 10, 0);
       await ins("NGFM-IE", 0, 10);
       await expect(c.query("COMMIT")).rejects.toThrow(/mixes companies/);
@@ -151,9 +151,9 @@ describe("client managers and finance by company", () => {
     const r = await server.inject({ method: "POST", url: `/api/manager/invoices/${inv.id}/approve`, headers: as("Declan Moran"), payload: {} });
     expect(r.statusCode).toBe(200);
     expect(r.json().status).toBe("approved");
-    const posted = await q(`SELECT e.code, l.account_code, l.debit::text d FROM ledger_entries l JOIN legal_entities e ON e.id = l.entity_id
-                              WHERE l.invoice_id = $1 AND l.account_code = '1100'`, [inv.id]);
-    expect(posted).toEqual([{ code: "NGFM-IE", account_code: "1100", d: inv.g }]);
+    const posted = await q(`SELECT e.code, l.seg2, l.debit::text d FROM ledger_entries l JOIN legal_entities e ON e.id = l.entity_id
+                              WHERE l.invoice_id = $1 AND l.seg2 = '2210'`, [inv.id]);
+    expect(posted).toEqual([{ code: "NGFM-IE", seg2: "2210", d: inv.g }]);
   });
 });
 
