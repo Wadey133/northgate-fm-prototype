@@ -74,7 +74,7 @@ export function boardRoutes(app: FastifyInstance, deps: BoardDeps) {
 async function jobRecord(read: pg.Pool, ref: string) {
   const j = (await read.query(
     `SELECT bj.*, a.make, a.model, a.name AS asset_name, a.condition_grade, l.building_name, l.street, l.town, l.postcode
-       FROM board.jobs bj JOIN fm.assets a ON a.id = bj.asset_id JOIN fm.sites s ON s.id = bj.site_id JOIN fm.site_address_lookup l ON l.uprn = s.uprn
+       FROM board.jobs bj JOIN fm.assets a ON a.id = bj.asset_id JOIN fm.sites s ON s.id = bj.site_id LEFT JOIN fm.site_address_lookup l ON l.uprn = s.uprn
       WHERE bj.job_reference = $1`, [ref])).rows[0];
   if (!j) return null;
   const [events, attachments, documents, invoices, movements] = await Promise.all([

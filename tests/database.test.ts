@@ -52,9 +52,9 @@ describe("seed data", () => {
       (SELECT count(DISTINCT van_id)::int FROM van_stock) vans_with_stock,
       (SELECT count(*)::int FROM jobs WHERE status = 'completed') completed,
       (SELECT min(reported_at)::date - $1::date FROM jobs) earliest_offset`, [TODAY]);
-    // UK: 6 customers, 15 sites, 8 demo engineers. Ireland: 2 customers, 4 sites, 3 engineers. The Fleet module's
+    // UK: 6 customers, 15 sites and one held by a registry exception, 8 demo engineers. Ireland: 2 customers, 4 sites, 3 engineers. The Fleet module's
     // drivers make 500 vans in all (15 spare, so 485 engineers); only the demo engineers' vans carry tracked stock.
-    expect(r).toMatchObject({ customers: 8, sites: 19, engineers: 485, vans: 500, no_van: 0, vans_with_stock: 11 });
+    expect(r).toMatchObject({ customers: 8, sites: 20, engineers: 485, vans: 500, no_van: 0, vans_with_stock: 11 });
     expect(r.completed).toBeGreaterThan(300);
     expect(r.earliest_offset).toBeLessThanOrEqual(-330);
   });
@@ -228,8 +228,8 @@ describe("other constraints", () => {
   });
 
   it("blocks duplicate company numbers", async () => {
-    await expect(app.query("INSERT INTO customers (organisation_name, company_number, sector, client_manager_id, billing_email, entity_id) SELECT 'Another name', company_number, sector, client_manager_id, billing_email, entity_id FROM customers LIMIT 1"))
-      .rejects.toThrow(/duplicate key/);
+    await expect(app.query("INSERT INTO customers (organisation_name, company_number, sector, client_manager_id, billing_email, entity_id, organisation_id) SELECT 'Another name', company_number, sector, client_manager_id, billing_email, entity_id, (SELECT organisation_id FROM fleet_suppliers LIMIT 1) FROM customers LIMIT 1"))
+      .rejects.toThrow(/customers_company_number_key/);
   });
 });
 

@@ -23,6 +23,16 @@ These parts are working software, not mock-ups:
 
 ---
 
+## Master data registry
+
+| What you see | What is simulated | How it works today | In production |
+|---|---|---|---|
+| The four sources (address gazetteer, company register, parts catalogue, certification registers) | Invented entries, held as local copies. | Real tables with versions; the resolver and the database rules are real. | Licensed or official sources, with the licence terms checked. |
+| Refresh source | The "published" entries were prepared by the seed. | The refresh, the re-match and their log entries are real; only the feed is prepared. Each source has one prepared set until the demo is reset. | A scheduled job per source, with an owner. |
+| Suppliers' company numbers | Generated at random. | One organisation per number. | The company register. |
+| "Acting as" on the registry | No sign-in. | The server and database check the chosen person's capabilities. | SSO. |
+| Map pin for an exception | Typed, or this device's location; no map to click. | Stored on the exception and in the log. | A map. |
+
 ## People and access
 
 | What you see | What is mocked | How it works in the demo | In production |
@@ -64,7 +74,7 @@ These controls exist only when `DEMO_MODE=true`. They sit behind the settings ic
 | "Sam is on the way" | No message is sent. | Shown on screen as what the customer would see. | SMS, email or portal notification from the `travel_start` event. |
 | Access point photos | No real site photos. | An illustrated placeholder. | Photos captured on site. |
 | Three-word labels | Made up, in the style of what3words. | Stored with each access point. | A licensed what3words integration, or similar. |
-| Address lookup | 15 invented addresses in a UPRN-style gazetteer. | The `site_address_lookup` table is seeded. | Licensed address data such as OS AddressBase. |
+| Address lookup | 22 invented addresses in a UPRN-style gazetteer. | The `site_address_lookup` table is seeded. | Licensed address data such as OS AddressBase. |
 | Engineer readings | Typed in. | Recorded as `reading_recorded` events. | Bluetooth instruments (analyser, manometer) where possible. |
 | Trade counter collection | No supplier system. | "Collected" writes a supplier-to-van stock movement and a ledger entry at catalogue cost. | A supplier account or EDI feed, with goods-received matching. |
 | Photo and signature storage | Kept in PostgreSQL. | `job_attachments` (bytea) with SHA-256, linked to the recording event; append-only. | Object storage, with the same metadata and checksum kept in PostgreSQL. |

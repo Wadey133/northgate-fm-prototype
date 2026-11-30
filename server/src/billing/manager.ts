@@ -81,6 +81,7 @@ interface InvoiceRow {
   client_manager_id: string;
   approved_by: string | null;
   schedulers: string[] | null;
+  site_block: string | null;
   scheduler_names: string[] | null;
   job_refs: string[] | null;
 }
@@ -92,6 +93,7 @@ export function approvalCheck(inv: InvoiceRow, actor: Approver): { allowed: bool
   if (actor.entityId !== inv.entity_id) return { allowed: false, reason: "This invoice belongs to another company in the group.", outcome: null };
   if (!canManage(actor, inv)) return { allowed: false, reason: "This customer is managed by another client manager.", outcome: null };
   if (inv.status === "approved" || inv.status === "sent") return { allowed: false, reason: `Already ${inv.status}.`, outcome: null };
+  if (inv.site_block) return { allowed: false, reason: inv.site_block, outcome: null };
   if (isScheduler) return { allowed: false, reason: `You scheduled ${(inv.job_refs ?? []).join(", ")}, so someone else must approve this invoice.`, outcome: null };
   if (inv.status === "pending_second_approval") {
     if (inv.approved_by === actor.id) return { allowed: false, reason: "You gave the first approval. A different person must give the second.", outcome: null };
@@ -104,7 +106,7 @@ export function approvalCheck(inv: InvoiceRow, actor: Approver): { allowed: bool
 }
 
 const INVOICE_SELECT = `
-  SELECT i.*, c.organisation_name AS customer, c.client_manager_id, s.name AS site_name, s.id AS site_id,
+  SELECT i.*, fm.site_invoice_block(i.site_id) AS site_block, c.organisation_name AS customer, c.client_manager_id, s.name AS site_name, s.id AS site_id,
          le.code AS entity_code, le.name AS entity_name, le.approval_limit AS entity_limit, le.vat_note,
          ct.reference AS contract_ref, ct.hourly_rate, ct.callout_fee, ct.parts_markup_pct, ct.payment_terms_days,
          ua.display_name AS approved_by_name, us.display_name AS second_approved_by_name,
@@ -457,9 +459,9 @@ export async function withdraw(pool: pg.Pool, actor: Approver, invoiceId: string
 
 export async function siteRecord(db: Db, siteId: string, actor: Approver) {
   const site = (await db.query(
-    `SELECT s.id, s.name, s.site_type, s.uprn, s.latitude, s.longitude, c.organisation_name AS customer, c.client_manager_id, c.entity_id,
+    `SELECT s.id, s.name, s.site_type, s.uprn, (SELECT x.reference FROM fm.registry_exceptions x WHERE x.id = s.exception_id AND s.uprn IS NULL) AS exception_ref, s.latitude, s.longitude, c.organisation_name AS customer, c.client_manager_id, c.entity_id,
             l.building_name, l.street, l.locality, l.town, l.county, l.postcode
-       FROM fm.sites s JOIN fm.customers c ON c.id = s.customer_id JOIN fm.site_address_lookup l ON l.uprn = s.uprn WHERE s.id = $1`, [siteId])).rows[0];
+       FROM fm.sites s JOIN fm.customers c ON c.id = s.customer_id LEFT JOIN fm.site_address_lookup l ON l.uprn = s.uprn WHERE s.id = $1`, [siteId])).rows[0];
   if (!site) throw new ManagerError("Site not found", 404);
   if (!canManage(actor, site)) throw new ManagerError("This site belongs to another client manager's customer", 403);
   const [documents, assets, jobs, aps] = await Promise.all([
@@ -474,7 +476,7 @@ export async function siteRecord(db: Db, siteId: string, actor: Approver) {
     db.query("SELECT label, three_word_label, instructions FROM fm.access_points WHERE site_id = $1 ORDER BY is_primary DESC", [siteId]),
   ]);
   return {
-    site: { id: site.id, name: site.name, type: site.site_type, customer: site.customer, uprn: site.uprn, address: [site.building_name, site.street, site.locality, site.town, site.county, site.postcode].filter(Boolean).join(", ") },
+    site: { id: site.id, name: site.name, type: site.site_type, customer: site.customer, uprn: site.uprn ?? `not verified (${site.exception_ref})`, address: site.uprn ? [site.building_name, site.street, site.locality, site.town, site.county, site.postcode].filter(Boolean).join(", ") : "Address not verified yet: use the map pin" },
     accessPoints: aps.rows, documents: documents.rows, assets: assets.rows, jobs: jobs.rows,
   };
 }

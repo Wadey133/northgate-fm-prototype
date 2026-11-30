@@ -45,7 +45,7 @@ export async function fileCertificate(client: pg.PoolClient, jobId: string, sour
             a.tag, a.name AS asset_name, a.asset_type, a.make, a.model, a.serial_number, a.install_date, a.condition_grade, a.location AS asset_location,
             u.display_name AS engineer, e.id AS engineer_id
        FROM fm.jobs j JOIN fm.sites s ON s.id = j.site_id JOIN fm.customers c ON c.id = s.customer_id
-       JOIN fm.site_address_lookup l ON l.uprn = s.uprn JOIN fm.assets a ON a.id = j.asset_id
+       LEFT JOIN fm.site_address_lookup l ON l.uprn = s.uprn JOIN fm.assets a ON a.id = j.asset_id
        JOIN fm.engineers e ON e.id = j.scheduled_engineer_id JOIN fm.users u ON u.id = e.user_id
       WHERE j.id = $1`, [jobId])).rows[0];
   if (!j) throw new Error("Job not found for certificate");
@@ -91,7 +91,7 @@ export async function fileCertificate(client: pg.PoolClient, jobId: string, sour
     section("Site");
     rows([
       ["Site", j.site_name], ["Customer", j.customer],
-      ["Address", [j.building_name, j.street, j.locality, j.town, j.postcode].filter(Boolean).join(", ")], ["UPRN", j.uprn],
+      ["Address", [j.building_name, j.street, j.locality, j.town, j.postcode].filter(Boolean).join(", ") || "Not verified yet (recorded by map pin)"], ["UPRN", j.uprn ?? "Not verified yet"],
     ]);
     section("Asset");
     rows([

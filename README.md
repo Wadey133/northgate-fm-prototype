@@ -219,6 +219,18 @@ Who may do what is held as data (`/data/access`, the **People and access** butto
 - **Enforced so far:** invoice approvals (in the database: `fm.can()`), staging and approving Data IO files, and who can be named reviewer on an alert. The rest of the matrix is enforced as each area is built (see the prompt pack).
 - **Demo:** act as Fiona Ashworth; the waiting request (Jordan Pennington, Data IO operator) can't be approved by her as she asked for it. Switch to Nikhil Brar and approve: the role appears on Jordan's row and both steps are in the access log.
 
+## Master data registry
+
+One record of each address, company, part and certification (`/data/registry`, the **Registry** button on the Data page), from the colleagues' document *Finance, Data, Users and Master Data* (Part 4, Option 2). It is part of the shared base and always on.
+
+- **Sources:** our own copy of each authoritative source (address gazetteer, company register, parts catalogue, certification registers), with its version. All made up.
+- **One resolver** (`server/src/registry/resolver.ts`) for every module: find a record by its key, create it from the lookup, or hold it as an exception. Nothing is created from typed text.
+- **Organisations:** one record per company number, with the roles customer, supplier or both. Customers and fleet suppliers link to it.
+- **Exceptions:** something with no key yet is held with a reason, and for an address a map pin. A client manager or data steward raises it; a data steward decides; nobody decides their own (the database checks all of this). Work can go ahead at an unverified site, but the database refuses to approve its invoices until the exception is approved or matched.
+- **Re-match:** refreshing a source takes its published entries and matches exceptions waiting for exactly that key. A key another record already uses is left for a person. There is no matching by likeness.
+- **Registry log:** every change is in `registry_events`, append-only and hash-chained (the seventh chain on the Data page).
+- **Demo:** act as Paul Ormerod (Data steward). EXC-000002 is a new Calder Logistics unit whose reference the gazetteer had not published, raised by Hannah. Either approve it, or press **Refresh source** on the address gazetteer and watch it match itself.
+
 ## Data IO: importing files
 
 Outside data (fuel card statements, exchange rates) comes in through one safe route at `/data/imports` (the **Imports** button on the Data page). It is a module, switchable in the settings panel.
@@ -309,13 +321,15 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `014_data_io.sql` | Data IO: `import_batches` (each import; the uploader can't be the approver), write-once `import_files` (the file as received, SHA-256 checked), `import_rows` (each row with its checks), the append-only, hash-chained `import_events` (the fifth chain), `fuel_cards` (last four digits only) and write-once `fuel_card_transactions`; `fx_rates.import_batch_id` |
 | `011_fleet_record.sql` | Fleet slice F1: `vehicle_models`, `fleet_batches` (purchase or lease, with the lease's shared mileage allowance), new `vans` columns (model, batch, VIN, first registered, status), `van_assignments` (driver history and private-use allowance), `van_due_dates` (MOT, tax, insurance, service), the append-only, hash-chained `van_events`, write-once `van_attachments` (defect photos), and the `fleet_manager` role |
 
+| `018_master_data_registry.sql` | Master data registry: `registry_sources` and the local copies `registry_companies`, `registry_parts`, `registry_certifications` (`site_address_lookup` gains `source_version`), `registry_source_updates`, `registry_organisations`, `organisation_roles`, `registry_exceptions`, the append-only, hash-chained `registry_events` (the seventh chain); `customers` and `fleet_suppliers` gain `organisation_id`; `sites.uprn` may be empty only with an `exception_id`; `fm.holds_level()`, `fm.site_invoice_block()` and a trigger that refuses to approve an invoice for an unverified site |
+
 ### Integrity rules enforced by the database
 
-- **Append-only.** `job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events` and `access_events` (and the write-once `import_files`, `fuel_card_transactions`, `stock_counts`, `stock_count_lines`, `van_camera_clips`, `van_handovers`, `van_inspections`, `van_photos`, `driving_scores` and `coaching_notes`) reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. Ledger rows carry `hash_version`: `fm.hash_input()` says which columns each row's fingerprint covers. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
+- **Append-only.** `job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events` and `registry_events` (and the write-once `import_files`, `fuel_card_transactions`, `stock_counts`, `stock_count_lines`, `van_camera_clips`, `van_handovers`, `van_inspections`, `van_photos`, `driving_scores` and `coaching_notes`) reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. Ledger rows carry `hash_version`: `fm.hash_input()` says which columns each row's fingerprint covers. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
 - **Hash chain.** On insert, the database assigns `seq` and `prev_hash`, and sets `hash` to the SHA-256 of the row's canonical JSON. Hashes are never taken from the app. A locked chain-head row serialises inserts, so chain order is the commit order. `SELECT * FROM fm.verify_chain('job_events')` recomputes the chain from the first row and reports the first altered, missing or truncated row.
 - **Double entry.** Rows in `ledger_entries` that share an `entry_group` must balance. This is checked at commit by a deferred constraint trigger.
 - **Evidence.** Every `invoice_lines` row must cite a `job_event` (time or call-out) or a `stock_movement` (parts).
-- **Lookups, not free text.** A site can only be created from a UPRN in `site_address_lookup`, and its coordinates are copied from the lookup by trigger. Access points carry lat/long plus a made-up three-word label. Duplicates are blocked by unique keys (company number, UPRN, serial, QR code, idempotency keys).
+- **Lookups, not free text.** A site can only be created from a UPRN in `site_address_lookup`, and its coordinates are copied from the lookup by trigger. The one exception is a site held by a registry exception, whose coordinates come from the exception's map pin. Access points carry lat/long plus a made-up three-word label. Duplicates are blocked by unique keys (company number, UPRN, serial, QR code, idempotency keys).
 - **Who, when, device and where.** History rows carry `user_id`, `device_id`, `occurred_at`, lat/long and `idempotency_key`. Mutable tables are stamped with `updated_at`, `updated_by` and `updated_device` from the `app.user_id` and `app.device_id` session settings.
 - **Asset on site.** Composite foreign keys make sure a job's asset, and both ends of a pipe connection, belong to the same site.
 

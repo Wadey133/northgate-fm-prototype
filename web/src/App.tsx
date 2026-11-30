@@ -5,6 +5,7 @@ import { Today } from "./engineer/Today";
 import { DataBrowser } from "./pages/DataBrowser";
 import { ImportDetail, Imports } from "./dataio/Imports";
 import { Access } from "./access/Access";
+import { Registry } from "./registry/Registry";
 import { ManagerHome } from "./manager/Home";
 import { InvoiceView } from "./manager/InvoiceView";
 import { SiteRecord } from "./manager/SiteRecord";
@@ -117,6 +118,7 @@ function Screens() {
         <Route path="/fleet/vans/:id" element={<ModuleGate module="fleet"><VanPage /></ModuleGate>} />
         <Route path="/data" element={<DataBrowser />} />
         <Route path="/data/access" element={<Access />} />
+        <Route path="/data/registry" element={<Registry />} />
         <Route path="/data/imports" element={<ModuleGate module="dataio"><Imports /></ModuleGate>} />
         <Route path="/data/imports/:id" element={<ModuleGate module="dataio"><ImportDetail /></ModuleGate>} />
         <Route path="/brand" element={<BrandPage />} />

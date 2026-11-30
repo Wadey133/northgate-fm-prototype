@@ -46,7 +46,7 @@ const HOT = new Set(["heating_flow", "dhw_primary_flow"]);
 async function building(read: pg.Pool, siteId: string) {
   const site = (await read.query(
     `SELECT s.id, s.name, s.site_type, c.organisation_name AS customer, l.building_name, l.street, l.town, l.postcode
-       FROM fm.sites s JOIN fm.customers c ON c.id = s.customer_id JOIN fm.site_address_lookup l ON l.uprn = s.uprn WHERE s.id = $1`, [siteId])).rows[0];
+       FROM fm.sites s JOIN fm.customers c ON c.id = s.customer_id LEFT JOIN fm.site_address_lookup l ON l.uprn = s.uprn WHERE s.id = $1`, [siteId])).rows[0];
   if (!site) throw new BuildingError("Site not found", 404);
   const [assets, conns, readings, faults, jobs] = await Promise.all([
     read.query("SELECT id, tag, name, asset_type, system, asset_class, condition_grade, location, make, model FROM fm.assets WHERE site_id = $1 ORDER BY tag", [siteId]),
@@ -137,8 +137,8 @@ export function buildingRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Po
     try {
       const v = await viewer(read, req, req.query.as);
       const r = await read.query(
-        `SELECT s.id, s.name, s.site_type, c.organisation_name AS customer, l.town FROM fm.sites s JOIN fm.customers c ON c.id = s.customer_id
-           JOIN fm.site_address_lookup l ON l.uprn = s.uprn ORDER BY c.organisation_name, s.name`);
+        `SELECT s.id, s.name, s.site_type, c.organisation_name AS customer, coalesce(l.town, 'Address not verified') AS town FROM fm.sites s JOIN fm.customers c ON c.id = s.customer_id
+           LEFT JOIN fm.site_address_lookup l ON l.uprn = s.uprn ORDER BY c.organisation_name, s.name`);
       const allowed = [];
       for (const s of r.rows) if (await v.siteAllowed(s.id)) allowed.push({ id: s.id, name: s.name, type: s.site_type, customer: s.customer, town: s.town });
       return { sites: allowed };

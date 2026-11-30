@@ -51,7 +51,8 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 14 | Fleet F3a: misuse checks | Both |
 | 15 | Fleet F3b: inspections and driving style | Both |
 | 16 | People and access: roles and capabilities (finance, data, users and master data, part 1) | Laptop |
-| 17 to 22 | Master data registry; segmented ledger; Data IO version 3; balances and segment rules; fleet F3c AI damage detection; wireframe van view (next) | Both |
+| 17 | Master data registry (finance, data, users and master data, part 2) | Laptop |
+| 18 to 22 | Segmented ledger; Data IO version 3; balances, sunburst charts and segment rules (20a to 20c); fleet F3c AI damage detection; wireframe van view (next) | Both |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -425,24 +426,46 @@ Give me a short plan first, with the tables you will add.
 
 Decisions made when it was built: the matrix is generated from the document's table into `server/src/access/matrix.ts`; `users.role` stays as each person's main role for the "Acting as" pickers; approvals follow the matrix, so the client manager approves first and the Finance director second (the seeded waiting invoices were the other way round, a deliberate data change recorded with the seed fingerprint); the Superusers are the two Board members, who approve nothing (a Platform admin may not grant roles); grants run from and to a moment, not a date, so a removal is immediate; the Board's alert buttons are unchanged for now, although the matrix gives the Board read-only access (to settle when alerts are reworked); the external auditor's sample, service mode, the training gate and row-level security are planned, not built.
 
+## Prompt 17: Master data registry
+
+Part 2 of *Finance, Data, Users and Master Data* (Part 4 of it, Option 2). Built 30 November 2026.
+
+```text
+Build one registry for reference data, in the core schema, always on.
+
+- Sources: address gazetteer (the existing site_address_lookup), company register, parts catalogue, certification registers. registry_sources holds each copy's version; registry_source_updates the entries a source has published that we have not taken.
+- Organisations: registry_organisations, one per company number, and organisation_roles (customer, supplier). customers and fleet_suppliers link to it. Give the suppliers made-up numbers; the inspection lanes are branches of one operator per country; Calder Logistics is both.
+- One resolver used by every module: find by key, create from a lookup, or hold as an exception. Use the capabilities master_record.manage (a client manager's own customers), supplier.request and exception.decide (W raises, A decides). A dissolved company is refused.
+- Exceptions (EXC-000001 on): reason, expected key if known, and for an address a customer and map pin. An address exception creates the site at once, unverified (sites.uprn empty, exception_id set, location from the pin). The database checks who raises and who decides, that nobody decides their own, that a decision stands, and refuses to approve an invoice for an unverified site until it is approved or matched.
+- Refresh a source: take the published entries, then match exceptions by exact key only; a key already in use stays open for a person. A data steward can link by hand. A renamed company updates its organisation and is logged with both names.
+- registry_events: append-only, hash-chained (the seventh chain), in Verify integrity.
+- Screen /data/registry: acting as, exceptions waiting, find or create, hold, sources with Refresh, organisations, past exceptions, the sealed log.
+- Seed: own step and stream, run last; one exception matched, one waiting (a new Calder Logistics unit), and published entries for each source.
+
+Give me a short plan first, with the tables you will add.
+```
+
+Decisions made when it was built: local synthetic copies, not live lookups; suppliers share the company record; no matching by likeness (the document's Option 3 match step stays for legacy loads); the certification key includes the employee number, because made-up references can repeat; approving an exception lifts the invoice block while it still waits for its key; a rejected one stays blocked. The seed fingerprint's earlier tables are unchanged except that customers, fleet suppliers and sites gain the new link columns, and one site, its access point and three spare addresses are added. Part and certification exceptions can be raised through the API but not yet from the screen. No job or invoice is seeded at the unverified site, so the invoice block is shown by the tests rather than in the demo.
+
 ---
 
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 17: master data registry** (document Part 4, Option 2). One reference area in the core schema with a resolver used by every module (find by key, create from a lookup, or hold as an exception with a reason); the controlled exception route (unverified flag, reason, map pin, second-person approval); suppliers on the same company register record as customers; a re-match when a source refreshes; registry changes as hash-chained events.
 - **Prompt 18: segmented ledger** (Part 1). Eight segments seg1 (Company) to seg8 (Intercompany) on ledger entries and invoice lines, one values table per segment with parents and posting flags, posting rules per natural account (required, optional, not used; customer or supplier), automatic E, S, C, V, P and J codes, employee numbers; the chart of accounts adopted and history re-coded; a versioned hash fingerprint (no reset); the trial balance by natural account per company with drill-down.
 - **Prompt 19: Data IO version 3** (Part 2, Option 3). A separate manual load by batch number or load reference by the Master data or Transaction loader; new subjects (segment values, master data, journals, sales and purchase invoices); reversal batches; logged exports; purchase invoices numbered NGP-; archive or purge after a load. The ODBC worker stays planned.
-- **Prompt 20: balances and segment rules** (Part 1). account_balances kept by trigger and checked against the ledger in Verify integrity; sunburst charts by segment; left and right rules between neighbouring segments, loaded through Data IO.
+- **Prompt 20a: the balances table** (Part 1). account_balances: one row per month, journal type and segment combination, kept by a database trigger, with a check in Verify integrity that proves it matches the ledger.
+- **Prompt 20b: sunburst charts.** One segment and one account type at a time, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together. Needs 18 and 20a.
+- **Prompt 20c: left and right segment rules** between neighbouring segments, checked at posting and loaded through Data IO.
 
-- **Prompt 21: Fleet F3c, AI damage detection and recovery** (after Prompts 17 to 20, unless brought forward for the investor story). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:
+- **Prompt 21: Fleet F3c, AI damage detection and recovery** (after Prompts 18 to 20, unless brought forward for the investor story). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:
   - **AI damage detection on phone photos:** Claude's vision (the official SDK, the existing `ANTHROPIC_API_KEY`) looks at the six handover photos or a walk-round photo and marks likely damage by panel, with its confidence. The engineer confirms or corrects before anything is saved: a person always decides, and the AI never writes to the database. Without a key, the screen says so and works by hand.
   - **Before and after:** new damage since the last handover or inspection is flagged automatically, with the two photos side by side.
   - **Recovery:** each confirmed new damage gets who and when (the driver between the two checks) and a recovery record (internal recharge, insurance claim or third party), with an evidence pack like the auditor's, through the existing review process.
   - **Gate provider connection point:** inspection-lane results arrive through one documented interface (a signed webhook or Data IO), so the simulated lane becomes "results from your gate provider", ready for a real one.
 
-- **Prompt 22: Fleet van view, the wireframe display** (the sponsor's request; can come before Prompts 17 to 21). Inspired by the style of a car maker's service-mode screen: inspiration only, not their vehicle or their screens (real companies stay out of the demo).
+- **Prompt 22: Fleet van view, the wireframe display** (the sponsor's request; can come before Prompts 18 to 21). Inspired by the style of a car maker's service-mode screen: inspiration only, not their vehicle or their screens (real companies stay out of the demo).
   - **A 3D wireframe of our own van** (the made-up Pennick Tradesman shape), glowing teal lines on the dark slate theme, using three.js: drag to turn it, slow rotation when idle, parts that light up.
   - **Callout lines from each part to its live details:** each tyre (pressure now, tread from the last inspection), battery or fuel (level, range for electric vans), dashboard (mileage, service, MOT and tax due), body panels (damage from walk-round defects, handovers and inspections, pinned where it is), load area (parts counted, tagged tools on board), rear doors (door and alarm events, the camera), cab (driver, paired phone, private-mile position). Amber or rose when something needs attention; click a part to open its detail.
   - **Live,** through the existing feed: the **Van fault** demo control turns the front-left tyre amber on screen in real time, with the booked repair beside it.

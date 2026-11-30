@@ -72,9 +72,9 @@ interface TodayRow {
 async function todayRows(db: pg.Pool | pg.PoolClient, actor: Actor): Promise<TodayRow[]> {
   const r = await db.query<TodayRow>(
     `SELECT j.id, j.reference, j.title, j.description, j.priority, j.job_type, j.status, j.scheduled_start, j.scheduled_end,
-            s.name AS site_name, l.town, a.tag AS asset_tag, a.name AS asset_name, a.asset_type,
+            s.name AS site_name, coalesce(l.town, 'Address not verified') AS town, a.tag AS asset_tag, a.name AS asset_name, a.asset_type,
             ap.latitude AS ap_lat, ap.longitude AS ap_lng
-       FROM fm.jobs j JOIN fm.sites s ON s.id = j.site_id JOIN fm.site_address_lookup l ON l.uprn = s.uprn
+       FROM fm.jobs j JOIN fm.sites s ON s.id = j.site_id LEFT JOIN fm.site_address_lookup l ON l.uprn = s.uprn
        JOIN fm.assets a ON a.id = j.asset_id JOIN fm.access_points ap ON ap.site_id = s.id AND ap.is_primary
       WHERE j.scheduled_engineer_id = $1 AND j.scheduled_start::date = current_date AND j.status <> 'cancelled'
       ORDER BY j.scheduled_start`, [actor.engineerId]);
@@ -116,7 +116,7 @@ export async function jobDetail(db: pg.Pool, actor: Actor, jobId: string) {
             a.location AS asset_location, a.qr_code,
             ap.id AS ap_id, ap.label AS ap_label, ap.latitude AS ap_lat, ap.longitude AS ap_lng, ap.three_word_label, ap.instructions, ap.photo_url
        FROM fm.jobs j JOIN fm.sites s ON s.id = j.site_id JOIN fm.customers c ON c.id = s.customer_id
-       JOIN fm.site_address_lookup l ON l.uprn = s.uprn JOIN fm.assets a ON a.id = j.asset_id
+       LEFT JOIN fm.site_address_lookup l ON l.uprn = s.uprn JOIN fm.assets a ON a.id = j.asset_id
        JOIN fm.access_points ap ON ap.site_id = s.id AND ap.is_primary
       WHERE j.id = $1`, [jobId]);
   const j = jr.rows[0];
@@ -163,7 +163,7 @@ export async function jobDetail(db: pg.Pool, actor: Actor, jobId: string) {
 
   return {
     job: { id: j.id, reference: j.reference, title: j.title, description: j.description, priority: j.priority, jobType: j.job_type, status: j.status, windowStart: j.scheduled_start, windowEnd: j.scheduled_end, reportedAt: j.reported_at },
-    site: { id: j.site_id, name: j.site_name, customer: j.customer, uprn: j.uprn, address: [j.building_name, j.street, j.locality, j.town, j.postcode].filter(Boolean).join(", ") },
+    site: { id: j.site_id, name: j.site_name, customer: j.customer, uprn: j.uprn ?? "not verified yet", address: [j.building_name, j.street, j.locality, j.town, j.postcode].filter(Boolean).join(", ") || "Address not verified yet: use the map pin" },
     accessPoint: { id: j.ap_id, label: j.ap_label, ...accessPoint, threeWords: j.three_word_label, instructions: j.instructions, photoUrl: j.photo_url },
     asset: {
       tag: j.tag, name: j.asset_name, type: j.asset_type, make: j.make, model: j.model, serial: j.serial_number, installDate: j.install_date,
