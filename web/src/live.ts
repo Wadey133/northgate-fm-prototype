@@ -55,6 +55,40 @@ function ensure() {
 }
 
 /** Calls onChange with each batch of database changes. An empty batch means "a lot changed; reload everything". */
+/**
+ * A browser allows only six connections to one site, and a live stream holds one for as long as it is open. Browsers keep
+ * a page you have left (for the Back button) with its stream still open, so a few pages or tabs could use all six and the
+ * next page would wait for ever. So the stream is let go when the page is left, and when its tab has been hidden for a
+ * while; coming back reopens it and refreshes the screen, so nothing missed is left showing.
+ */
+const HIDDEN_MS = 20_000;
+let paused = false;
+let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+
+function pause() {
+  if (!source) return;
+  paused = true;
+  source.close();
+  source = null;
+  listening.clear();
+  setConnected(false);
+}
+function resume() {
+  if (hiddenTimer) { clearTimeout(hiddenTimer); hiddenTimer = null; }
+  if (!paused) return;
+  paused = false;
+  ensure();
+  for (const fn of changeListeners) fn([]); // "something changed": every screen reloads its data
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", pause);
+  window.addEventListener("pageshow", (e) => { if (e.persisted && !document.hidden) resume(); });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) resume();
+    else hiddenTimer ??= setTimeout(() => { hiddenTimer = null; if (document.hidden) pause(); }, HIDDEN_MS);
+  });
+}
+
 export function useLive(onChange: (changes: LiveChange[]) => void): boolean {
   const [isConnected, setIsConnected] = useState(connected);
   const handler = useRef(onChange);

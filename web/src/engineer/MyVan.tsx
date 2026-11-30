@@ -8,6 +8,7 @@ import { Card, ErrorNote, PageSkeleton, PrimaryAction } from "../ui/kit";
 import { getFix, getLocationMode, imageToDataUrl } from "./device";
 import { pairWithVan, repairLine, timeOf } from "./VanCard";
 import { MyDriving } from "./MyDriving";
+import { VanView } from "../fleet/van3d/VanView";
 import { dayLabel, miles, plateClass, policyText, VAN_EVENT_LABEL, whenDue, type MyRecordData, type MyVanData } from "../fleet/types";
 
 export function MyVan() {
@@ -88,6 +89,7 @@ export function MyVan() {
       {error && <div className="mb-4"><ErrorNote message={error} /></div>}
 
       <div className="space-y-4">
+        <VanView url="/api/fleet/my-van/parts" compact />
         <Card title="Today">
           {v.paired ? (
             <p className="text-sm">Paired at {timeOf(v.paired.at)} · {miles(v.paired.odometer)} · {v.paired.hasLocation ? "location recorded" : "no location recorded"}</p>

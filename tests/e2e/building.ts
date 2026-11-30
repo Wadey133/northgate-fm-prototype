@@ -118,6 +118,8 @@ async function main() {
     await laptop.bringToFront();
     const approvers = (await (await fetch(`${ORIGIN}/api/manager/approvers`)).json()) as { approvers: { id: string; name: string }[] };
     const priya = approvers.approvers.find((a) => a.name === "Priya Raman")!.id;
+    // Leave Riverside first: a live update there after the switch would rightly be refused (it isn't Priya's site).
+    await laptop.goto(`${ORIGIN}/data`, { waitUntil: "domcontentloaded" });
     await laptop.evaluate((id) => localStorage.setItem("ngfm.actingUser", id), priya);
     const sites = (await (await fetch(`${ORIGIN}/api/sites`, { headers: { "x-acting-user": priya } })).json()) as { sites: { id: string; name: string }[] };
     const nlc = sites.sites.find((s) => s.name === "Northcliffe Lodge Care Home")!;

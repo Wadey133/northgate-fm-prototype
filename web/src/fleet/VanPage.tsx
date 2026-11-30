@@ -1,5 +1,6 @@
 // One van's record: details, mileage, due dates, open defects (the fleet manager can mark them fixed), driver and
 // private-use policy, and its tamper-evident history.
+import { VanView } from "./van3d/VanView";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, getJson, postEvent } from "../api";
@@ -93,6 +94,8 @@ export function VanPage() {
       </header>
       {error && <div className="mb-4"><ErrorNote message={error} /></div>}
       {v.status === "off_road" && v.statusReason && <p className="mb-4 rounded-xl bg-rose-400/10 px-4 py-3 text-sm text-rose-400">{v.statusReason}</p>}
+
+      <div className="mb-4"><VanView url={`/api/fleet/vans/${v.id}/parts`} /></div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">

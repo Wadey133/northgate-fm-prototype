@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { vanParts } from "./parts.js";
 import type pg from "pg";
 import { demoEngineer, JourneyError } from "../engineer/service.js";
 import { bookWorkOrder, completeWorkOrder } from "./servicing.js";
@@ -48,6 +49,16 @@ export function fleetRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
     if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Van not found" });
     try {
       return await vanDetail(read, req.params.id);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  // The van view: what each part shows (Prompt 22).
+  app.get<{ Params: { id: string } }>("/api/fleet/vans/:id/parts", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Van not found" });
+    try {
+      return await vanParts(read, req.params.id, "fleet");
     } catch (err) {
       return handle(reply, err);
     }
@@ -137,6 +148,15 @@ export function fleetRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
   app.get("/api/fleet/my-van", async (_req, reply) => {
     try {
       return await myVan(read, await demoEngineer(read, DEMO_ENGINEER));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  // The engineer's own van only, with only what My van already shows.
+  app.get("/api/fleet/my-van/parts", async (_req, reply) => {
+    try {
+      return await vanParts(read, (await demoEngineer(read, DEMO_ENGINEER)).vanId, "engineer");
     } catch (err) {
       return handle(reply, err);
     }

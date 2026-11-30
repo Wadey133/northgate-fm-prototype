@@ -33,6 +33,14 @@ These parts are working software, not mock-ups:
 | "Acting as" on the registry | No sign-in. | The server and database check the chosen person's capabilities. | SSO. |
 | Map pin for an exception | Typed, or this device's location; no map to click. | Stored on the exception and in the log. | A map. |
 
+## Van view
+
+| What you see | What is simulated | How it works today | In production |
+|---|---|---|---|
+| The 3D van | A made-up shape in four sizes, not a manufacturer's model. | Drawn in code with three.js. | The maker's own drawings, if licensed. |
+| Live readings on the parts | The tablet readings, inspections and door events are the fleet module's simulated ones. | Read from the same records as the rest of the van's page. | Real telemetry. |
+| Damage marks | The records hold six areas, so a mark sits in the middle of a panel. | From the latest inspection, the latest handover and open defects. | Exact positions, from a scanner or photo. |
+
 ## Segments
 
 | What you see | What is simulated | How it works today | In production |

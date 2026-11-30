@@ -54,7 +54,8 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 17 | Master data registry (finance, data, users and master data, part 2) | Laptop |
 | 18a | Segments, values and account rules (finance, data, users and master data, part 3a) | Laptop |
 | 18b | The segmented ledger (finance, data, users and master data, part 3b) | Laptop |
-| 19 to 22 | Data IO version 3; balances, sunburst charts and segment rules (20a to 20c); fleet F3c AI damage detection; wireframe van view (next) | Both |
+| 22 | Fleet van view, the wireframe display (built before 19 to 21 for the sponsor) | Both |
+| 19 to 21 | Data IO version 3; balances, sunburst charts and segment rules (20a to 20c); fleet F3c AI damage detection; wireframe van view (next) | Both |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -494,6 +495,24 @@ Give me a short plan first.
 
 Decisions made when it was built: Midlands, South and Wales use cost centre Engineering South, North and Scotland Engineering North, Ireland its own; fleet costs use Fleet management; van stock sits at the depot of the job engineer's van; every job is MEC for now; lines written before the upgrade keep blank segments; after an upgrade without a reset, suppliers must be linked before parts, fuel and repairs can be posted. Found on the way: from January 2027 the demo reset would have crashed adding more than 100,000 mileage rows in one call; fixed. Seed fingerprint: only ledger_entries (re-coded and split, 3,657 rows to 4,684 on 30 November 2026, totals unchanged) and the four new supplier organisations change.
 
+## Prompt 22: Fleet van view, the wireframe display
+
+The sponsor's request, built 30 November 2026 ahead of Prompts 19 to 21. Inspired by the style of a car maker's service screen: inspiration only.
+
+```text
+Add a van view: a glowing wireframe of our own made-up van on dark slate, with lines out to live details.
+
+- Server: one read (GET /api/fleet/vans/:id/parts) that gathers ten parts from existing records: four tyres (pressure, tread), battery or fuel, dashboard (mileage, due dates), cab (driver, pairing, private miles), load area (count, tagged tools), rear doors (door and alarm events, camera still) and body (damage by panel). Each has a headline, a tone (ok, amber, rose), detail lines and open repairs. No location, no driving scores, no schema change.
+- GET /api/fleet/my-van/parts for the engineer: their own van, with only what My van already shows. Never claim there is no damage in it.
+- The shape is lines in code, in four sizes, shared by the 3D scene (three.js, loaded only when a van view opens) and a flat SVG drawing.
+- Laptop: labels either side with leader lines that follow the van as it turns. Phone and narrow screens: the drawing with large buttons under it. Drag, or arrow keys, to turn; turns slowly when idle; draws nothing when off screen or hidden; flat drawing if WebGL is missing or lost, or reduced motion is on. Always dark, in both themes.
+- Live through the existing feed: Van fault turns the front left tyre amber with its repair beside it.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: damage marks sit in the middle of a panel, because the records hold six areas and no exact spot; a tyre repair or defect that names no tyre shows on all four; handover damage the latest inspection also found on that panel is counted once; the width check uses reduced motion, so it sees the flat drawing, and e2e:van-view covers the 3D. Found and fixed with it: each page's live stream holds one of the browser's six connections to a site, and pages you had left kept theirs, so a few pages or tabs could make the next one wait for ever. The stream is now let go when a page is left or its tab has been hidden for 20 seconds, and reopened, with a refresh, on return (e2e:streams).
+
 ---
 
 ## Next prompts
@@ -510,13 +529,6 @@ Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each
   - **Before and after:** new damage since the last handover or inspection is flagged automatically, with the two photos side by side.
   - **Recovery:** each confirmed new damage gets who and when (the driver between the two checks) and a recovery record (internal recharge, insurance claim or third party), with an evidence pack like the auditor's, through the existing review process.
   - **Gate provider connection point:** inspection-lane results arrive through one documented interface (a signed webhook or Data IO), so the simulated lane becomes "results from your gate provider", ready for a real one.
-
-- **Prompt 22: Fleet van view, the wireframe display** (the sponsor's request; can come before Prompts 18 to 21). Inspired by the style of a car maker's service-mode screen: inspiration only, not their vehicle or their screens (real companies stay out of the demo).
-  - **A 3D wireframe of our own van** (the made-up Pennick Tradesman shape), glowing teal lines on the dark slate theme, using three.js: drag to turn it, slow rotation when idle, parts that light up.
-  - **Callout lines from each part to its live details:** each tyre (pressure now, tread from the last inspection), battery or fuel (level, range for electric vans), dashboard (mileage, service, MOT and tax due), body panels (damage from walk-round defects, handovers and inspections, pinned where it is), load area (parts counted, tagged tools on board), rear doors (door and alarm events, the camera), cab (driver, paired phone, private-mile position). Amber or rose when something needs attention; click a part to open its detail.
-  - **Live,** through the existing feed: the **Van fault** demo control turns the front-left tyre amber on screen in real time, with the booked repair beside it.
-  - **Where:** the Fleet van page (laptop, full); the engineer's My van (phone, lighter). A flat SVG drawing when WebGL is unavailable or reduced motion is set. No overflow, readable callouts and 44 px touch targets at 390 px.
-  - Uses only data that already exists (F1 to F3); no schema change.
 
 The seven modules from the original module map not yet built (contracts and SLAs, procurement, gross pay and time, HR record, resource scheduling, sales and bids, customer portal) are on hold.
 

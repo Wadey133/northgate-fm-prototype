@@ -127,7 +127,7 @@ async function main() {
     { name: "segments", url: "/data/segments", ready: "[data-testid=segment-log]" },
     { name: "brand", url: "/brand" },
     { name: "fleet", url: "/fleet", ready: "[data-testid=misuse-alerts]" },
-    { name: "fleet-van", url: `/fleet/vans/${offRoadVan.id}`, ready: "[data-testid=van-page]" },
+    { name: "fleet-van", url: `/fleet/vans/${offRoadVan.id}`, ready: "[data-testid=van-view]" },
     { name: "engineer-my-van", url: "/engineer/van", ready: "[data-testid=my-van]" },
     { name: "engineer-van-check", url: "/engineer/van/check", ready: "[data-testid=van-check]" },
     { name: "engineer-handover", url: "/engineer/van/handover", ready: "[data-testid=handover]" },
@@ -164,7 +164,8 @@ async function main() {
           try {
             await page.goto(`${ORIGIN}${s.url}`, { waitUntil: "domcontentloaded" });
           } catch (err) {
-            // A page load stalled twice on 30 November 2026 and the cause was not found. Say what was stuck; never retry.
+            // Page loads stalled on 30 November 2026 when old pages held all six connections (fixed in web/src/live.ts; e2e:streams).
+            // If one ever stalls again, say what was stuck; never retry.
             const t0 = Date.now();
             const probe = await fetch(`${ORIGIN}${s.url}`, { signal: AbortSignal.timeout(5000) }).then((r) => `${r.status} in ${Date.now() - t0} ms`, (e: unknown) => `failed: ${String(e)}`);
             const connections = await new Promise((r) => server.server.getConnections((_e, n) => r(n)));
