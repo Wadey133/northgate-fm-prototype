@@ -12,6 +12,7 @@ export const TABLE_ORDER = [
   "van_assignments", "van_due_dates", "van_events", "van_attachments", "van_readings", "fleet_fault_rules", "fleet_suppliers", "fuel_stations", "fuel_cards", "fuel_card_transactions", "tools", "van_mileage_days", "van_camera_clips", "van_camera_clip_media", "van_handovers", "van_inspections", "van_photos", "driving_scores", "coaching_notes", "engineer_certifications", "registry_events", "checklist_templates", "library_documents", "ledger_accounts", "fx_rates",
   "jobs", "job_parts_required", "sensor_faults", "checklist_responses", "job_events", "stock_movements", "van_stock", "stock_counts", "stock_count_lines", "invoices",
   "invoice_lines", "invoice_adjustments", "ledger_entries", "sensor_readings", "alerts", "fleet_work_orders",
+  "seg5_values", "seg6_values", "segment_events",
 ] as const;
 export type TableName = (typeof TABLE_ORDER)[number];
 export type Tables = Record<TableName, Row[]>;

@@ -124,6 +124,7 @@ async function main() {
     { name: "data-browser", url: "/data" },
     { name: "access", url: "/data/access", ready: "[data-testid=access-matrix]" },
     { name: "registry", url: "/data/registry", ready: "[data-testid=registry-log]" },
+    { name: "segments", url: "/data/segments", ready: "[data-testid=segment-log]" },
     { name: "brand", url: "/brand" },
     { name: "fleet", url: "/fleet", ready: "[data-testid=misuse-alerts]" },
     { name: "fleet-van", url: `/fleet/vans/${offRoadVan.id}`, ready: "[data-testid=van-page]" },

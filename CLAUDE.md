@@ -19,13 +19,14 @@ The demo runs on two devices: an engineer completes a job on a phone, and the cl
 ## Data rules
 
 - Use proper relational tables with primary keys, foreign keys, constraints and transactions.
-- Ledger and event tables (`job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events`, `registry_events`) are **append-only**:
+- Ledger and event tables (`job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events`, `registry_events`, `segment_events`) are **append-only**:
   - The application code never runs `UPDATE` or `DELETE` on them. A correction is a new row with a reason.
   - Enforce this in the database as well: add a trigger that rejects UPDATE/DELETE, and revoke those privileges from the app's database role.
 - Every ledger and event row stores a SHA-256 hash of its contents plus the previous row's hash, forming a chain that can be verified. If a migration adds a column to one of these tables, version the fingerprint (as `ledger_entries.hash_version` and `fm.hash_input()` do) so existing rows still verify without being rewritten.
 - Attachments and documents (photos, signatures, certificates, defect photos) are write-once, with their SHA-256 stored.
 - Every write records who, when, the device and, where relevant, the location.
 - Reference data (addresses, companies, parts, certifications) lives in the master data registry. Modules get a record only through the resolver (`server/src/registry/resolver.ts`: find by key, create from a lookup, or hold as an exception) and never own a lookup table. A customer or supplier is a role on one organisation.
+- Account codes are eight segments (seg1 to seg8) joined by dots, a blank as an empty slot. Values live in `seg1_values` to `seg8_values`: never deleted, re-coded or reused, only renamed or retired. Customer, supplier, employee, van, project, contract and job codes are made by the database. `fm.segment_problem()` says why a combination cannot be posted.
 - Addresses are never typed freely. Sites are picked from a seeded lookup keyed on a UPRN-style reference. Access points are stored as latitude/longitude plus a what3words-style three-word label (a made-up label, not the real what3words service).
 - All data is synthetic and realistic for the UK and Ireland. Never use real people, companies (including real product makers, such as van manufacturers) or addresses. Never use 'Test' or placeholder names. Generated names must not combine into a well-known person's name.
 - Two companies, each with its own books in its own currency: Northgate FM Ltd (UK, GBP) and Northgate FM Ireland Ltd (Dublin, EUR), in `legal_entities`. Every financial record belongs to one company; one ledger posting group never mixes companies; approvers approve only their own company's invoices. Show money in its own currency, and never add pounds and euros together: group figures are in pounds, converting each amount at its day's rate from `fx_rates`.
@@ -61,7 +62,7 @@ The product is built as modules (`server/src/modules.ts`), each switchable on an
 ## Checks after every change
 
 1. The database is still PostgreSQL. Search the code for `firestore`, `firebase` and `sqlite`: there must be no matches.
-2. Search the code for `UPDATE` or `DELETE` against `job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events` or `registry_events`: nothing outside the deliberate demo-tamper tool (`server/src/demo/tamper.ts`, active only when `DEMO_MODE=true`) and tests that prove the triggers reject such changes. The database trigger must still reject such changes.
+2. Search the code for `UPDATE` or `DELETE` against `job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events`, `registry_events` or `segment_events`: nothing outside the deliberate demo-tamper tool (`server/src/demo/tamper.ts`, active only when `DEMO_MODE=true`) and tests that prove the triggers reject such changes. The database trigger must still reject such changes.
 3. Type-check and build both frontend and backend without errors. Run the tests.
 4. Open new screens in the browser at 390px and 1440px wide: no overflow, no tiny touch targets.
 5. Re-run the engineer journey for Sam Patel end to end, and confirm earlier features still work.

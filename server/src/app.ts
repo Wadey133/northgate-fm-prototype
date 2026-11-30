@@ -8,8 +8,9 @@ import { demoControlRoutes } from "./demo/controls.js";
 import { registerModules, type AppDeps } from "./modules.js";
 import { accessRoutes } from "./access/routes.js";
 import { registryRoutes } from "./registry/routes.js";
+import { segmentRoutes } from "./segments/routes.js";
 
-const APPEND_ONLY = new Set(["job_events", "ledger_entries", "stock_movements", "van_events", "van_attachments", "import_events", "import_files", "fuel_card_transactions", "stock_counts", "stock_count_lines", "van_camera_clips", "van_handovers", "van_inspections", "van_photos", "driving_scores", "coaching_notes", "access_events", "role_capabilities", "registry_events", "organisation_roles"]);
+const APPEND_ONLY = new Set(["job_events", "ledger_entries", "stock_movements", "van_events", "van_attachments", "import_events", "import_files", "fuel_card_transactions", "stock_counts", "stock_count_lines", "van_camera_clips", "van_handovers", "van_inspections", "van_photos", "driving_scores", "coaching_notes", "access_events", "role_capabilities", "registry_events", "organisation_roles", "segment_events", "segment_definitions", "account_rules"]);
 
 const GROUPS: [string, string[]][] = [
   ["Customers and sites", ["customers", "contracts", "site_address_lookup", "sites", "site_addresses", "access_points"]],
@@ -17,6 +18,7 @@ const GROUPS: [string, string[]][] = [
   ["People and stock", ["users", "engineers", "engineer_certifications", "van_stock", "parts", "stock_movements", "van_stock_reconciliation"]],
   ["People and access", ["roles", "capabilities", "role_capabilities", "role_capabilities_current", "person_roles", "superusers", "role_requests", "access_events"]],
   ["Master data registry", ["registry_sources", "registry_companies", "registry_parts", "registry_certifications", "registry_source_updates", "registry_organisations", "organisation_roles", "registry_exceptions", "registry_events"]],
+  ["Segments", ["segment_definitions", "segment_values", "account_rules", "seg1_values", "seg2_values", "seg3_values", "seg4_values", "seg5_values", "seg6_values", "seg7_values", "seg8_values", "segment_sequences", "segment_events"]],
   ["Data IO", ["import_batches", "import_rows", "import_files", "import_events", "fuel_cards", "fuel_card_transactions"]],
   ["Fleet", ["vans", "vehicle_models", "fleet_batches", "van_assignments", "van_due_dates", "van_events", "van_attachments", "van_readings", "fleet_work_orders", "fleet_suppliers", "fleet_fault_rules", "van_mileage_days", "van_private_miles", "fuel_stations", "tools", "stock_counts", "stock_count_lines", "van_camera_clips", "van_camera_clip_media", "van_handovers", "van_inspections", "van_photos", "driving_scores", "coaching_notes"]],
   ["Jobs", ["jobs", "job_parts_required", "job_events", "job_time_on_site", "checklist_templates", "checklist_responses"]],
@@ -39,6 +41,7 @@ export function buildApp(pools: AppDeps): FastifyInstance {
   registerModules(app, pools);
   accessRoutes(app, pools.read, pools.write); // always on: access control is part of the shared base
   registryRoutes(app, pools.read, pools.write); // always on: reference data is part of the shared base
+  segmentRoutes(app, pools.read, pools.write); // always on: the ledger is coded with them
   if (pools.demoOwner) {
     demoRoutes(app, pools.demoOwner);
     demoControlRoutes(app, { read: pools.read, write: pools.write, owner: pools.demoOwner, live: pools.live, detector: pools.detector, simulator: pools.simulator });
@@ -116,7 +119,7 @@ export function buildApp(pools: AppDeps): FastifyInstance {
 
   app.get("/api/integrity", async () => {
     const res = await db.query(
-      `SELECT * FROM fm.verify_chain('job_events') UNION ALL SELECT * FROM fm.verify_chain('ledger_entries') UNION ALL SELECT * FROM fm.verify_chain('stock_movements') UNION ALL SELECT * FROM fm.verify_chain('van_events') UNION ALL SELECT * FROM fm.verify_chain('import_events') UNION ALL SELECT * FROM fm.verify_chain('access_events') UNION ALL SELECT * FROM fm.verify_chain('registry_events')`,
+      `SELECT * FROM fm.verify_chain('job_events') UNION ALL SELECT * FROM fm.verify_chain('ledger_entries') UNION ALL SELECT * FROM fm.verify_chain('stock_movements') UNION ALL SELECT * FROM fm.verify_chain('van_events') UNION ALL SELECT * FROM fm.verify_chain('import_events') UNION ALL SELECT * FROM fm.verify_chain('access_events') UNION ALL SELECT * FROM fm.verify_chain('registry_events') UNION ALL SELECT * FROM fm.verify_chain('segment_events')`,
     );
     return { checkedAt: new Date().toISOString(), chains: res.rows };
   });

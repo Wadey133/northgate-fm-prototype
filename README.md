@@ -231,6 +231,16 @@ One record of each address, company, part and certification (`/data/registry`, t
 - **Registry log:** every change is in `registry_events`, append-only and hash-chained (the seventh chain on the Data page).
 - **Demo:** act as Paul Ormerod (Data steward). EXC-000002 is a new Calder Logistics unit whose reference the gazetteer had not published, raised by Hannah. Either approve it, or press **Refresh source** on the address gazetteer and watch it match itself.
 
+## Segments
+
+The eight nominal segments, their values and the account rules (`/data/segments`, the **Segments** button on the Data page), from Part 1 of the colleagues' document. Always on. **The ledger is not coded with them yet** (part 3b): today it still uses its four-digit accounts.
+
+- **Segments:** Company, Natural account, Cost centre, Location, Service line, Sub-analysis, Contract or job, Intercompany. One values table each, as a tree: summary values group, posting values are used.
+- **Chart of accounts:** the document's 64 posting accounts with, for each, whether segments 3 to 8 are required, optional or not used, and whether sub-analysis must be a customer or a supplier.
+- **Automatic codes:** employees (E), suppliers (S), customers (C), vans (V), projects (P) and contracts (K) plus 8 digits, jobs J- plus 9. Each runs from 1 and is made by the database with its record. A job sits under its customer's contract. Everyone but the System identity has an employee number; engineers keep their NG numbers.
+- **Values** are never deleted, re-coded or reused. The Data steward adds, renames and retires list values and projects; each change is in `segment_events`, append-only and hash-chained (the eighth chain).
+- **Check an account code** on the screen says whether a dotted code can be posted and, if not, why.
+
 ## Data IO: importing files
 
 Outside data (fuel card statements, exchange rates) comes in through one safe route at `/data/imports` (the **Imports** button on the Data page). It is a module, switchable in the settings panel.
@@ -323,9 +333,11 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 
 | `018_master_data_registry.sql` | Master data registry: `registry_sources` and the local copies `registry_companies`, `registry_parts`, `registry_certifications` (`site_address_lookup` gains `source_version`), `registry_source_updates`, `registry_organisations`, `organisation_roles`, `registry_exceptions`, the append-only, hash-chained `registry_events` (the seventh chain); `customers` and `fleet_suppliers` gain `organisation_id`; `sites.uprn` may be empty only with an `exception_id`; `fm.holds_level()`, `fm.site_invoice_block()` and a trigger that refuses to approve an invoice for an unverified site |
 
+| `019_segments.sql` | Segments (part 3a): `segment_definitions`, `seg1_values` to `seg8_values` (with the `segment_values` view), `account_rules`, `segment_sequences`, `users.employee_no`, the triggers that code each new record, the append-only, hash-chained `segment_events` (the eighth chain); `fm.account_code()` and `fm.segment_problem()`. `ledger_entries` is unchanged |
+
 ### Integrity rules enforced by the database
 
-- **Append-only.** `job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events` and `registry_events` (and the write-once `import_files`, `fuel_card_transactions`, `stock_counts`, `stock_count_lines`, `van_camera_clips`, `van_handovers`, `van_inspections`, `van_photos`, `driving_scores` and `coaching_notes`) reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. Ledger rows carry `hash_version`: `fm.hash_input()` says which columns each row's fingerprint covers. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
+- **Append-only.** `job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events`, `registry_events` and `segment_events` (and the write-once `import_files`, `fuel_card_transactions`, `stock_counts`, `stock_count_lines`, `van_camera_clips`, `van_handovers`, `van_inspections`, `van_photos`, `driving_scores` and `coaching_notes`) reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. Ledger rows carry `hash_version`: `fm.hash_input()` says which columns each row's fingerprint covers. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
 - **Hash chain.** On insert, the database assigns `seq` and `prev_hash`, and sets `hash` to the SHA-256 of the row's canonical JSON. Hashes are never taken from the app. A locked chain-head row serialises inserts, so chain order is the commit order. `SELECT * FROM fm.verify_chain('job_events')` recomputes the chain from the first row and reports the first altered, missing or truncated row.
 - **Double entry.** Rows in `ledger_entries` that share an `entry_group` must balance. This is checked at commit by a deferred constraint trigger.
 - **Evidence.** Every `invoice_lines` row must cite a `job_event` (time or call-out) or a `stock_movement` (parts).

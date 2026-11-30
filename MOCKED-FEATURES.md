@@ -33,6 +33,14 @@ These parts are working software, not mock-ups:
 | "Acting as" on the registry | No sign-in. | The server and database check the chosen person's capabilities. | SSO. |
 | Map pin for an exception | Typed, or this device's location; no map to click. | Stored on the exception and in the log. | A map. |
 
+## Segments
+
+| What you see | What is simulated | How it works today | In production |
+|---|---|---|---|
+| Chart of accounts and account rules | The colleagues' illustrative chart, not reviewed by an accountant. | Real tables; the rules are checked by the database function behind "Check an account code". | A chart agreed with the finance director and auditors. |
+| Cost centres, locations and service lines | The document's lists, with locations extended to our made-up depots. | Real lists the data steward can change. | The client's own lists. |
+| "Acting as" on Segments | No sign-in. | The server checks the chosen person's capability. | SSO. |
+
 ## People and access
 
 | What you see | What is mocked | How it works in the demo | In production |

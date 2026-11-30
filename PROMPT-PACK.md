@@ -52,7 +52,8 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 15 | Fleet F3b: inspections and driving style | Both |
 | 16 | People and access: roles and capabilities (finance, data, users and master data, part 1) | Laptop |
 | 17 | Master data registry (finance, data, users and master data, part 2) | Laptop |
-| 18 to 22 | Segmented ledger; Data IO version 3; balances, sunburst charts and segment rules (20a to 20c); fleet F3c AI damage detection; wireframe van view (next) | Both |
+| 18a | Segments, values and account rules (finance, data, users and master data, part 3a) | Laptop |
+| 18b to 22 | Segmented ledger; Data IO version 3; balances, sunburst charts and segment rules (20a to 20c); fleet F3c AI damage detection; wireframe van view (next) | Both |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -447,13 +448,35 @@ Give me a short plan first, with the tables you will add.
 
 Decisions made when it was built: local synthetic copies, not live lookups; suppliers share the company record; no matching by likeness (the document's Option 3 match step stays for legacy loads); the certification key includes the employee number, because made-up references can repeat; approving an exception lifts the invoice block while it still waits for its key; a rejected one stays blocked. The seed fingerprint's earlier tables are unchanged except that customers, fleet suppliers and sites gain the new link columns, and one site, its access point and three spare addresses are added. Part and certification exceptions can be raised through the API but not yet from the screen. No job or invoice is seeded at the unverified site, so the invoice block is shown by the tests rather than in the demo.
 
+## Prompt 18a: Segments, values and account rules
+
+Part 3a of *Finance, Data, Users and Master Data* (Part 1 of it). Built 30 November 2026. Prompt 18 was split in two so that only 18b touches the ledger.
+
+```text
+Add the eight nominal segments. Do not change the ledger.
+
+- segment_definitions: seg1 Company, seg2 Natural account, seg3 Cost centre, seg4 Location, seg5 Service line, seg6 Sub-analysis, seg7 Contract or job, seg8 Intercompany.
+- seg1_values to seg8_values, one table each (code varchar(50), no dots, capitals): name, parent, posting or summary, retired. Never deleted, re-coded or reused; only renamed or retired, enforced by the database.
+- seg2: the document's chart, 64 posting accounts and their summary levels. account_rules: for each, seg3 to seg8 required, optional or not used, with customer (C) or supplier (S) for seg6 (384 rules).
+- Cost centres and service lines from the document; locations extended to every depot. Use none of the document's sample company names.
+- Codes made by the database with their records: E, S, C, V, P and K plus 8 digits, J- plus 9, each from 1. One C per customer, not per site. A job's parent is its customer's contract. users.employee_no for everyone but System; engineers keep their NG numbers. Names follow their records.
+- segment_events: append-only, hash-chained (the eighth chain), for values a person adds, renames or retires.
+- fm.account_code() (a blank is an empty slot) and fm.segment_problem() (why a combination cannot be posted).
+- Screen /data/segments: check a code, browse each segment, an account's rules, add, rename and retire (segment_value.manage), the sealed log.
+- The migration must code existing records when upgrading, and leave every ledger row's hash unchanged.
+
+Give me a short plan first, with the tables you will add.
+```
+
+Decisions made when it was built: contracts use K, which the document left without a type code; a new natural account copies its type and rules from an existing one; account rules cannot be changed yet (20c); automatic codes are not written to the segment log, because their records already say who and when; project codes are the only sub-analysis codes a person can add; the seed fingerprint's existing tables are all unchanged.
+
 ---
 
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 18: segmented ledger** (Part 1). Eight segments seg1 (Company) to seg8 (Intercompany) on ledger entries and invoice lines, one values table per segment with parents and posting flags, posting rules per natural account (required, optional, not used; customer or supplier), automatic E, S, C, V, P and J codes, employee numbers; the chart of accounts adopted and history re-coded; a versioned hash fingerprint (no reset); the trial balance by natural account per company with drill-down.
+- **Prompt 18b: segmented ledger** (Part 1; the values, rules, codes and employee numbers were built in 18a). Agreed: an upgrade reads old rows through a mapping, and the demo reset generates them re-coded; creditor lines name a supplier (a made-up parts merchant, and the fuel card providers as organisations); seg7 holds the job; totals proved equal before and after. Original wording: Eight segments seg1 (Company) to seg8 (Intercompany) on ledger entries and invoice lines, one values table per segment with parents and posting flags, posting rules per natural account (required, optional, not used; customer or supplier), automatic E, S, C, V, P and J codes, employee numbers; the chart of accounts adopted and history re-coded; a versioned hash fingerprint (no reset); the trial balance by natural account per company with drill-down.
 - **Prompt 19: Data IO version 3** (Part 2, Option 3). A separate manual load by batch number or load reference by the Master data or Transaction loader; new subjects (segment values, master data, journals, sales and purchase invoices); reversal batches; logged exports; purchase invoices numbered NGP-; archive or purge after a load. The ODBC worker stays planned.
 - **Prompt 20a: the balances table** (Part 1). account_balances: one row per month, journal type and segment combination, kept by a database trigger, with a check in Verify integrity that proves it matches the ledger.
 - **Prompt 20b: sunburst charts.** One segment and one account type at a time, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together. Needs 18 and 20a.

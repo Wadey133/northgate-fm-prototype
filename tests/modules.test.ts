@@ -82,7 +82,7 @@ const PRE_FLEET_TABLES = ["users", "settings", "customers", "contracts", "site_a
 
 describe("seed split", () => {
   it("generates exactly the data it did before modules were split out (fingerprint for 2026-11-25, without the Ireland, fleet, Data IO, fleet F3 and access steps)", () => {
-    const data = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["ireland", "fleet", "dataio", "fleet_misuse", "fleet_inspections", "access", "registry"] });
+    const data = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["ireland", "fleet", "dataio", "fleet_misuse", "fleet_inspections", "access", "registry", "segments"] });
     const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
     const lines = PRE_FLEET_TABLES.map((t) => `${t.padEnd(26)} ${String(data.tables[t].length).padStart(7)}  ${sha(data.tables[t]).slice(0, 16)}`);
     lines.push(`${"facts".padEnd(26)} ${"".padStart(7)}  ${sha(data.facts).slice(0, 16)}`);
@@ -96,7 +96,7 @@ describe("seed split", () => {
   });
 
   it("the Ireland, fleet, Data IO, fleet F3 and access steps only add rows: every earlier row is unchanged in the full data", () => {
-    const without = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["ireland", "fleet", "dataio", "fleet_misuse", "fleet_inspections", "access", "registry"] });
+    const without = generate(dayFromIso("2026-11-25"), 20261124, { skip: ["ireland", "fleet", "dataio", "fleet_misuse", "fleet_inspections", "access", "registry", "segments"] });
     const full = generate(dayFromIso("2026-11-25"));
     const keyOf = (r: Record<string, unknown>) => String(r.id ?? r.key ?? r.uprn ?? r.code ?? JSON.stringify(r));
     for (const t of PRE_FLEET_TABLES) {
