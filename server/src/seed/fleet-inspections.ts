@@ -153,8 +153,16 @@ export function seedFleetInspections(ctx: SeedContext) {
   // ------------------------------------------------------------ 90 days of driving-style scores
   const engineersWithVans = t.engineers.filter((e) => e.van_id);
   const ukOthers = engineersWithVans.filter((e) => !demoVans.has(String(e.van_id)) && batchEntity.get(String(vanById.get(String(e.van_id))?.batch_id)) !== ENTITY.IE);
+  // The four must have been driving their van for all eight weeks the coaching list compares, whatever today's date.
+  const drove = (e: Row) => {
+    for (let day = today - 57; day < today; day++) if (driverOn(String(e.van_id), day)?.eng !== String(e.id)) return false;
+    return true;
+  };
   const falling = new Set<string>();
-  while (falling.size < 4) falling.add(String(rng.pick(ukOthers).id));
+  while (falling.size < 4) {
+    const pick = rng.pick(ukOthers);
+    if (drove(pick)) falling.add(String(pick.id));
+  }
   const coached = [...falling][0]!;
   for (const e of engineersWithVans) {
     const engId = String(e.id);

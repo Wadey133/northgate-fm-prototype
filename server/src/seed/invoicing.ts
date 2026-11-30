@@ -76,6 +76,8 @@ export function billJobs(k: BillingKit): string {
     let approveDay = signedDay + rng.int(2, 6);
     while (!isWorkingDay(approveDay)) approveDay++;
     if (job.special === "approval_limit") approveDay = nextWorkingDay(signedDay + 2);
+    // The false time claim must already be billed, or the auditor's evidence has nothing to show.
+    if (job.special === "fake_arrival" && approveDay >= Math.floor(now.getTime() / 86_400_000)) approveDay = nextWorkingDay(signedDay + 2);
     const approvedAt = londonInstant(approveDay, rng.int(9 * 60, 16 * 60 + 30));
     if (job.special === "approval_limit") limitInvoiceNumber = number;
     const logAction = (action: string, user: string, at: Date) =>

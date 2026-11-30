@@ -161,7 +161,17 @@ async function main() {
           if (s.storage) await page.evaluate((kv) => { for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, v); }, s.storage);
           process.stdout.write(`    ${s.name}…`);
           const tGo = Date.now();
-          await page.goto(`${ORIGIN}${s.url}`, { waitUntil: "domcontentloaded" });
+          try {
+            await page.goto(`${ORIGIN}${s.url}`, { waitUntil: "domcontentloaded" });
+          } catch (err) {
+            // A page load stalled twice on 30 November 2026 and the cause was not found. Say what was stuck; never retry.
+            const t0 = Date.now();
+            const probe = await fetch(`${ORIGIN}${s.url}`, { signal: AbortSignal.timeout(5000) }).then((r) => `${r.status} in ${Date.now() - t0} ms`, (e: unknown) => `failed: ${String(e)}`);
+            const connections = await new Promise((r) => server.server.getConnections((_e, n) => r(n)));
+            console.log(`
+STALL ${theme} ${vp.name} ${s.name}, started ${new Date(tGo).toISOString()}: server answered directly ${probe}; ${String(connections)} connections, ${live.size} live streams`);
+            throw err;
+          }
           process.stdout.write(` ${Date.now() - tGo} ms
 `);
           try {

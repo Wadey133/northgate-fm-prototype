@@ -470,6 +470,8 @@ Give me a short plan first, with the tables you will add.
 
 Decisions made when it was built: contracts use K, which the document left without a type code; a new natural account copies its type and rules from an existing one; account rules cannot be changed yet (20c); automatic codes are not written to the segment log, because their records already say who and when; project codes are the only sub-analysis codes a person can add; the seed fingerprint's existing tables are all unchanged.
 
+Fixed straight after (30 November 2026), two faults in the demo data that showed only on some dates: one of the four drivers whose scores drop could be somebody who was not driving a van (the coaching list then had three), and the false time claim's invoice could still be a draft, so the auditor had no evidence to show. Dates that were already right are unchanged (27 November 2026 is identical; on 25 November only driving_scores and coaching_notes differ). The modules test's baseline does not move.
+
 ---
 
 ## Next prompts
