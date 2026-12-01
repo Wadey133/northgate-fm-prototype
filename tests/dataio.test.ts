@@ -59,7 +59,7 @@ describe("seeded Data IO", () => {
 
   it("keeps each file exactly as received", async () => {
     const [r] = await q(`SELECT count(*)::int n, bool_and(encode(sha256(f.content), 'hex') = b.file_sha256) ok FROM import_files f JOIN import_batches b ON b.id = f.batch_id`);
-    expect(r.n).toBe(14);
+    expect(r.n).toBe(15);
     expect(r.ok).toBe(true);
   });
 });

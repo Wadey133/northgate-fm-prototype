@@ -9,7 +9,7 @@ import { JourneyError } from "../engineer/service.js";
 export type Kind = "address" | "company" | "part" | "certification";
 export const KINDS: Kind[] = ["address", "company", "part", "certification"];
 
-export interface RegistryActor { id: string; name: string; device: string; manage: "all" | "own" | null; raise: boolean; decide: boolean; requestSupplier: boolean }
+export interface RegistryActor { id: string; name: string; device: string; manage: "all" | "own" | null; raise: boolean; decide: boolean; requestSupplier: boolean; /** set when the change comes from a Data IO batch: named in the log */ via?: { batch: string; approved_by?: string } }
 
 export interface Hold { name: string; reason: string; expectedKey?: string | null; latitude?: number | null; longitude?: number | null; siteType?: string | null }
 
@@ -60,7 +60,7 @@ export async function logEvent(c: pg.PoolClient, actor: RegistryActor, e: { type
   await c.query(
     `INSERT INTO fm.registry_events (event_type, kind, subject, record_id, exception_id, occurred_at, user_id, device_id, latitude, longitude, idempotency_key, payload)
      VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9, $10, $11)`,
-    [e.type, e.kind, e.subject, e.record ?? null, e.exception ?? null, actor.id, actor.device, e.lat ?? null, e.lng ?? null, `${actor.device}:${randomUUID()}`, JSON.stringify(e.payload ?? {})]);
+    [e.type, e.kind, e.subject, e.record ?? null, e.exception ?? null, actor.id, actor.device, e.lat ?? null, e.lng ?? null, `${actor.device}:${randomUUID()}`, JSON.stringify({ ...(e.payload ?? {}), ...(actor.via ?? {}) })]);
 }
 
 const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);

@@ -2,7 +2,7 @@
 // account's rules, a checker for a dotted account code, and the sealed segment log. A data steward adds, renames and
 // retires list values and projects; every other code is made by the database. Always on.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
 import { Card, ErrorNote, Lock, PageSkeleton, Pill } from "../ui/kit";
@@ -50,9 +50,10 @@ function tree(values: Value[]): (Value & { depth: number })[] {
 
 export function Segments() {
   const [d, setD] = useState<Overview | null>(null);
-  const [slot, setSlot] = useState(2);
+  const [params] = useSearchParams(); // a Data IO row links here: ?slot=3&q=2600
+  const [slot, setSlot] = useState(() => { const n = Number(params.get("slot")); return n >= 1 && n <= 8 ? n : 2; });
   const [data, setData] = useState<Values | null>(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(params.get("q") ?? "");
   const [type, setType] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [actorId, setActorId] = useState<string | null>(() => { try { return localStorage.getItem(KEY); } catch { return null; } });

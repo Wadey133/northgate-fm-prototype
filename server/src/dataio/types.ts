@@ -4,18 +4,25 @@
 //    the card's van, or the mileage typed goes backwards)
 // Fuel providers and their formats are made up. Card numbers arrive masked; only the last four digits are used.
 import type pg from "pg";
+import { masterTypes, type Applied, type MasterCode, type MasterWho } from "./master.js";
 
 export type Outcome = "ok" | "warning" | "error";
 export interface StagedRow { rowNo: number; raw: Record<string, string>; mapped: Record<string, unknown> | null; outcome: Outcome; messages: string[] }
 
 export interface ImportType {
-  code: "fuel_card_uk" | "fuel_card_ie" | "fx_rates";
+  code: "fuel_card_uk" | "fuel_card_ie" | "fx_rates" | MasterCode;
+  /** which half of the access matrix stages, approves and loads it */
+  subject: "transaction" | "master";
   label: string;
   description: string;
   entityCode: string | null;
   provider: string | null;
   headers: string[];
-  stage(db: pg.Pool | pg.PoolClient, rows: Record<string, string>[]): Promise<StagedRow[]>;
+  stage(db: pg.Pool | pg.PoolClient, rows: Record<string, string>[], who?: MasterWho): Promise<StagedRow[]>;
+  /** master data: carry out one row, inside the load's transaction */
+  apply?(c: pg.PoolClient, who: MasterWho, raw: Record<string, string>): Promise<Applied>;
+  /** master data: a made-up file from the live data */
+  sample?(db: pg.Pool): Promise<string>;
 }
 
 // ------------------------------------------------------------------ CSV
@@ -82,7 +89,7 @@ interface FuelLayout {
 function fuelType(code: "fuel_card_uk" | "fuel_card_ie", label: string, provider: string, entityCode: string, currency: string, L: FuelLayout, description: string): ImportType {
   const headers = [L.card, L.date, L.time, L.site, L.postcode, L.product, L.quantity, L.unitPrice, L.net, L.vat, L.gross, L.reg, L.odometer, L.ref];
   return {
-    code, label, description, entityCode, provider, headers,
+    code, label, description, subject: "transaction", entityCode, provider, headers,
     async stage(db, rows) {
       const cards = new Map((await db.query(
         `SELECT c.id, c.card_last4, c.status, c.van_id, v.registration FROM fm.fuel_cards c JOIN fm.vans v ON v.id = c.van_id WHERE c.provider = $1`, [provider])).rows
@@ -145,7 +152,7 @@ export const PROVIDERS = { uk: "Northway Fuel Services", ie: "Lirra Fuel Cards" 
 
 // ------------------------------------------------------------------ exchange rates
 const fxType: ImportType = {
-  code: "fx_rates", label: "Exchange rates (EUR to GBP)", entityCode: null, provider: null,
+  code: "fx_rates", label: "Exchange rates (EUR to GBP)", subject: "transaction", entityCode: null, provider: null,
   description: "Daily reference rates, one row per day: Date (yyyy-mm-dd), Base (EUR), Quote (GBP), Rate.",
   headers: ["Date", "Base", "Quote", "Rate"],
   async stage(db, rows) {
@@ -174,5 +181,6 @@ export const IMPORT_TYPES: ImportType[] = [
   fuelType("fuel_card_uk", "Fuel card transactions (UK)", PROVIDERS.uk, "NGFM-UK", "GBP", FUEL_UK_LAYOUT, `${PROVIDERS.uk} statement, in pounds: one row per transaction. Dates dd/mm/yyyy.`),
   fuelType("fuel_card_ie", "Fuel card transactions (Ireland)", PROVIDERS.ie, "NGFM-IE", "EUR", FUEL_IE_LAYOUT, `${PROVIDERS.ie} statement, in euro: one row per transaction. Dates yyyy-mm-dd.`),
   fxType,
+  ...masterTypes(),
 ];
 export const importType = (code: string) => IMPORT_TYPES.find((t) => t.code === code);

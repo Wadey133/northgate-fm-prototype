@@ -256,7 +256,7 @@ Every ledger posting and invoice line carries the eight segments; the account co
 
 ## Data IO: importing files
 
-Outside data (fuel card statements, exchange rates) comes in through one safe route at `/data/imports` (the **Imports** button on the Data page). It is a module, switchable in the settings panel.
+Outside data (fuel card statements, exchange rates) and master data files come in through one safe route at `/data/imports` (the **Imports** button on the Data page). It is a module, switchable in the settings panel.
 
 1. **Upload.** Choose the kind of file (UK fuel cards from Northway Fuel Services, Irish fuel cards from Lirra Fuel Cards, or EUR to GBP exchange rates) and upload a CSV. **Download a sample** gives a made-up file built from the live data, with a few bad rows to show the checks.
 2. **Checks.** The file is kept exactly as received (with its SHA-256) and every row is mapped and checked: missing fields, an unknown or stopped card, a bad or future date, an unknown product, totals that don't add up, and a transaction already imported or repeated in the file are **errors** (not loaded). A registration that doesn't match the card's van, or a mileage lower than last time, are **warnings** (loaded, kept with the row). Nothing reaches the live tables yet.
@@ -265,7 +265,19 @@ Outside data (fuel card statements, exchange rates) comes in through one safe ro
 5. **Books.** A loaded fuel batch posts its total to the company's books in its currency, under the loader's name: fuel to 6410 (by each van's depot), reclaimable VAT to 2420, owed to the provider in 3110.
 6. **Record.** Each step (uploaded, excluded, approved, loaded with what the loader typed, rejected, failed) is in the import log, append-only and hash-chained like the job history (`import_events`, shown with the other chains on the Data page). Loaded fuel transactions and the files can't be changed: a correction comes in as a new import. Entries from before migration 021 keep their original fingerprint and still verify.
 
-Seeded: a fuel card for every van (only the last four digits are stored), up to six monthly statements per provider already loaded (about 1,500 UK transactions a month, loaded by their approver from before loading was its own step), the exchange rates as import IMP-000000, and one interim UK statement, staged by Joanne Kettlewell and approved by Helen Ackroyd, waiting to load as **NORTHWAY-INTERIM**.
+Seeded: a fuel card for every van (only the last four digits are stored), up to six monthly statements per provider already loaded (about 1,500 UK transactions a month, loaded by their approver from before loading was its own step), the exchange rates as import IMP-000000, and one interim UK statement, staged by Joanne Kettlewell and approved by Helen Ackroyd, waiting to load as **NORTHWAY-INTERIM**. A segment values file, staged by Joanne, waits for the data steward's approval as **SEGMENTS-NEXT-YEAR**.
+
+### Master data files
+
+The same steps, for segment values, customers and suppliers, sites, parts and certifications (up to 500 rows a file, group-wide). Data IO operators and data stewards stage; a data steward (Paul Ormerod) approves, but not a file they staged; the **Master data loader** (Rebecca Lund) loads. Finance staff cannot approve these, and master data staff cannot handle fuel or rates.
+
+- **Segment values:** add, rename or retire natural accounts, cost centres, locations, service lines and projects. A heading can come before its values in the same file. A new natural account copies another's rules. A project's code is made by the database.
+- **Everything else** is found by its key in its source (company register, gazetteer, parts catalogue, certification registers) through the registry resolver. A key that is not there is a failed row: exceptions are raised on the Registry screen, never from a file. Something already held is a warning and changes nothing.
+- Each row is checked by doing it and undoing it, so the page can say what loading would change. Once loaded, each row links to what it made, and the registry and segment logs name the loader, the batch and its approver.
+
+To try it: act as Paul Ormerod, open SEGMENTS-NEXT-YEAR, exclude the failed row and approve; then act as Rebecca Lund and load it.
+
+### Trying a transaction file
 
 To try it: open `/data/imports`, act as Daniel Ibbotson, look up NORTHWAY-INTERIM and load it. Then the whole route: act as Joanne Kettlewell, download the UK sample and upload it with a load reference; switch to Helen Ackroyd, exclude the four failed rows with a reason and approve; switch to Daniel and load it. After an upgrade without a reset there is no seeded batch waiting.
 
@@ -352,6 +364,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 
 | `020_segmented_ledger.sql` | The segmented ledger (part 3b): `seg1` to `seg8` on `ledger_entries` and `invoice_lines`, `ledger_entries.reverses_group`, fingerprint version 3, `ledger_account_map` and the `ledger_lines` view, `location_points` and `sites.location_code`, `posting_suppliers`; `fm.derive_segments()` and the trigger that fills and checks every posting; `invoice_balances` and the Board's ledger views read `ledger_lines` |
 | `021_data_io_load.sql` | Data IO load step (19a): `import_batches` gains the load reference, the loader (who, when, device, what they typed), the failure reason and the statuses approved and failed; `import_rows` gains who excluded a row, when and why; triggers enforce the order of the steps and who may take each; `import_events` gains new entries and `lookup_term`, with a versioned fingerprint so earlier entries verify unchanged |
+| `022_data_io_master.sql` | Data IO master data (19b): five more file types on `import_batches`; `import_rows` gains what each row did and the record it made (set once, at the load); `fm.import_subject()` lists every type by name and refuses an unknown one |
 
 ### Integrity rules enforced by the database
 

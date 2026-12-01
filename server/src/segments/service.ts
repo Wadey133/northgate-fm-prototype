@@ -7,7 +7,7 @@ import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
 import { inTx } from "../registry/resolver.js";
 
-export interface SegmentActor { id: string; name: string; device: string }
+export interface SegmentActor { id: string; name: string; device: string; /** set when the change comes from a Data IO batch: named in the log */ via?: { batch: string; approved_by?: string } }
 const LIST_SLOTS = [2, 3, 4, 5];
 
 export async function segmentActor(db: pg.Pool, userId: unknown, device: string): Promise<SegmentActor> {
@@ -65,67 +65,71 @@ export async function checkCode(db: pg.Pool, code: string) {
 
 async function log(c: pg.PoolClient, a: SegmentActor, type: string, slot: number, code: string, payload: Record<string, unknown>) {
   await c.query("INSERT INTO fm.segment_events (event_type, slot, code, occurred_at, user_id, device_id, idempotency_key, payload) VALUES ($1, $2, $3, now(), $4, $5, $6, $7)",
-    [type, slot, code, a.id, a.device, `${a.device}:${randomUUID()}`, JSON.stringify(payload)]);
+    [type, slot, code, a.id, a.device, `${a.device}:${randomUUID()}`, JSON.stringify({ ...payload, ...(a.via ?? {}) })]);
 }
 
-export interface AddInput { code?: string; name?: string; parent?: string | null; like?: string | null }
+export interface AddInput { code?: string; name?: string; parent?: string | null; like?: string | null; /** a summary value that others sit under (files only) */ heading?: boolean }
 
 /** Add a list value, or a project. A new natural account takes its type, control and rules from an existing one. */
-export async function addValue(db: pg.Pool, a: SegmentActor, slot: number, input: AddInput) {
+export const addValue = (db: pg.Pool, a: SegmentActor, slot: number, input: AddInput) => inTx(db, (c) => addValueIn(c, a, slot, { ...input, heading: false }));
+
+/** The same, inside the caller's transaction (the screen, or a Data IO load). */
+export async function addValueIn(c: pg.PoolClient, a: SegmentActor, slot: number, input: AddInput): Promise<{ slot: number; code: string }> {
   const name = String(input.name ?? "").trim().slice(0, 120);
   const code = String(input.code ?? "").trim();
   if (name.length < 2) throw new JourneyError("Give it a name", 422);
   if (slot !== 6 && !LIST_SLOTS.includes(slot)) throw new JourneyError("These codes are made automatically from their records", 409);
-  return inTx(db, async (c) => {
-    if (slot === 6) {
-      // Only projects are added by hand; the database gives the code.
-      const r = await c.query("INSERT INTO fm.seg6_values (code, name, parent_code, sub_type, created_by, created_device) VALUES ('P99999999', $1, 'P00000000', 'P', $2, $3) RETURNING code", [name, a.id, a.device]);
-      const made = r.rows[0].code as string;
-      await log(c, a, "value_added", 6, made, { name });
-      return { slot, code: made };
-    }
-    if (!/^[A-Z0-9][A-Z0-9-]{0,49}$/.test(code)) throw new JourneyError("A code is capital letters, digits and hyphens, with no dots", 422);
-    const t = `fm.seg${slot}_values`;
-    const old = (await c.query(`SELECT retired_at FROM ${t} WHERE code = $1`, [code])).rows[0];
-    if (old) throw new JourneyError(old.retired_at ? `${code} was used before and is retired: codes are never reused` : `${code} already exists`, 409);
-    const parent = input.parent ? String(input.parent) : null;
-    if (!parent) throw new JourneyError("Choose the value it sits under", 422);
-    const p = (await c.query(`SELECT posting, retired_at FROM ${t} WHERE code = $1`, [parent])).rows[0];
-    if (!p || p.posting || p.retired_at) throw new JourneyError("Choose a live summary value for it to sit under", 422);
-    if (slot === 2) {
-      const like = (await c.query("SELECT account_type, control FROM fm.seg2_values WHERE code = $1 AND posting", [String(input.like ?? "")])).rows[0];
-      if (!like) throw new JourneyError("Choose an account to copy the type and rules from", 422);
-      await c.query("INSERT INTO fm.seg2_values (code, name, parent_code, account_type, control, created_by, created_device) VALUES ($1, $2, $3, $4, $5, $6, $7)", [code, name, parent, like.account_type, like.control, a.id, a.device]);
-      await c.query("INSERT INTO fm.account_rules (account_code, slot, rule, limit_type) SELECT $1, slot, rule, limit_type FROM fm.account_rules WHERE account_code = $2", [code, input.like]);
-    } else {
-      await c.query(`INSERT INTO ${t} (code, name, parent_code, created_by, created_device) VALUES ($1, $2, $3, $4, $5)`, [code, name, parent, a.id, a.device]);
-    }
-    await log(c, a, "value_added", slot, code, { name, parent, ...(slot === 2 ? { rules_from: input.like } : {}) });
-    return { slot, code };
-  });
+  if (slot === 6) {
+    // Only projects are added by hand; the database gives the code.
+    const r = await c.query("INSERT INTO fm.seg6_values (code, name, parent_code, sub_type, created_by, created_device) VALUES ('P99999999', $1, 'P00000000', 'P', $2, $3) RETURNING code", [name, a.id, a.device]);
+    const made = r.rows[0].code as string;
+    await log(c, a, "value_added", 6, made, { name });
+    return { slot, code: made };
+  }
+  if (!/^[A-Z0-9][A-Z0-9-]{0,49}$/.test(code)) throw new JourneyError("A code is capital letters, digits and hyphens, with no dots", 422);
+  const t = `fm.seg${slot}_values`;
+  const old = (await c.query(`SELECT retired_at FROM ${t} WHERE code = $1`, [code])).rows[0];
+  if (old) throw new JourneyError(old.retired_at ? `${code} was used before and is retired: codes are never reused` : `${code} already exists`, 409);
+  const parent = input.parent ? String(input.parent) : null;
+  if (!parent) throw new JourneyError("Choose the value it sits under", 422);
+  const p = (await c.query(`SELECT posting, retired_at FROM ${t} WHERE code = $1`, [parent])).rows[0];
+  if (!p || p.posting || p.retired_at) throw new JourneyError("Choose a live summary value for it to sit under", 422);
+  if (input.heading) {
+    await c.query(`INSERT INTO ${t} (code, name, parent_code, posting, created_by, created_device) VALUES ($1, $2, $3, false, $4, $5)`, [code, name, parent, a.id, a.device]);
+  } else if (slot === 2) {
+    const like = (await c.query("SELECT account_type, control FROM fm.seg2_values WHERE code = $1 AND posting", [String(input.like ?? "")])).rows[0];
+    if (!like) throw new JourneyError("Choose an account to copy the type and rules from", 422);
+    await c.query("INSERT INTO fm.seg2_values (code, name, parent_code, account_type, control, created_by, created_device) VALUES ($1, $2, $3, $4, $5, $6, $7)", [code, name, parent, like.account_type, like.control, a.id, a.device]);
+    await c.query("INSERT INTO fm.account_rules (account_code, slot, rule, limit_type) SELECT $1, slot, rule, limit_type FROM fm.account_rules WHERE account_code = $2", [code, input.like]);
+  } else {
+    await c.query(`INSERT INTO ${t} (code, name, parent_code, created_by, created_device) VALUES ($1, $2, $3, $4, $5)`, [code, name, parent, a.id, a.device]);
+  }
+  await log(c, a, "value_added", slot, code, { name, parent, ...(input.heading ? { heading: true } : slot === 2 ? { rules_from: input.like } : {}) });
+  return { slot, code };
 }
 
+interface Change { name?: string; retire?: boolean; reason?: string }
 /** Rename or retire a list value or a project. A summary value with live values under it can't be retired. */
-export async function changeValue(db: pg.Pool, a: SegmentActor, slot: number, code: string, change: { name?: string; retire?: boolean; reason?: string }) {
+export const changeValue = (db: pg.Pool, a: SegmentActor, slot: number, code: string, change: Change) => inTx(db, (c) => changeValueIn(c, a, slot, code, change));
+
+export async function changeValueIn(c: pg.PoolClient, a: SegmentActor, slot: number, code: string, change: Change) {
   if (slot !== 6 && !LIST_SLOTS.includes(slot)) throw new JourneyError("These values follow their records", 409);
-  return inTx(db, async (c) => {
-    const t = `fm.seg${slot}_values`;
-    const v = (await c.query(`SELECT * FROM ${t} WHERE code = $1 FOR UPDATE`, [code])).rows[0];
-    if (!v) throw new JourneyError("Value not found", 404);
-    if (slot === 6 && (v.sub_type !== "P" || !v.posting)) throw new JourneyError("This value follows its record", 409);
-    if (v.retired_at) throw new JourneyError(`${code} is already retired`, 409);
-    if (change.retire) {
-      const reason = String(change.reason ?? "").trim().slice(0, 300);
-      if (reason.length < 5) throw new JourneyError("Say why it is retired", 422);
-      if ((await c.query(`SELECT 1 FROM ${t} WHERE parent_code = $1 AND retired_at IS NULL LIMIT 1`, [code])).rowCount) throw new JourneyError("Retire the values under it first", 409);
-      await c.query(`UPDATE ${t} SET retired_at = now(), retired_by = $2 WHERE code = $1`, [code, a.id]);
-      await log(c, a, "value_retired", slot, code, { name: v.name, reason });
-      return { slot, code, status: "retired" };
-    }
-    const name = String(change.name ?? "").trim().slice(0, 120);
-    if (name.length < 2 || name === v.name) throw new JourneyError("Give it a new name", 422);
-    await c.query(`UPDATE ${t} SET name = $2 WHERE code = $1`, [code, name]);
-    await log(c, a, "value_renamed", slot, code, { from: v.name, to: name });
-    return { slot, code, status: "renamed" };
-  });
+  const t = `fm.seg${slot}_values`;
+  const v = (await c.query(`SELECT * FROM ${t} WHERE code = $1 FOR UPDATE`, [code])).rows[0];
+  if (!v) throw new JourneyError("Value not found", 404);
+  if (slot === 6 && (v.sub_type !== "P" || !v.posting)) throw new JourneyError("This value follows its record", 409);
+  if (v.retired_at) throw new JourneyError(`${code} is already retired`, 409);
+  if (change.retire) {
+    const reason = String(change.reason ?? "").trim().slice(0, 300);
+    if (reason.length < 5) throw new JourneyError("Say why it is retired", 422);
+    if ((await c.query(`SELECT 1 FROM ${t} WHERE parent_code = $1 AND retired_at IS NULL LIMIT 1`, [code])).rowCount) throw new JourneyError("Retire the values under it first", 409);
+    await c.query(`UPDATE ${t} SET retired_at = now(), retired_by = $2 WHERE code = $1`, [code, a.id]);
+    await log(c, a, "value_retired", slot, code, { name: v.name, reason });
+    return { slot, code, status: "retired" };
+  }
+  const name = String(change.name ?? "").trim().slice(0, 120);
+  if (name.length < 2 || name === v.name) throw new JourneyError("Give it a new name", 422);
+  await c.query(`UPDATE ${t} SET name = $2 WHERE code = $1`, [code, name]);
+  await log(c, a, "value_renamed", slot, code, { from: v.name, to: name });
+  return { slot, code, status: "renamed" };
 }

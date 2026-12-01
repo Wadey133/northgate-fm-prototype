@@ -104,6 +104,8 @@ async function main() {
   const staged = await server.inject({ method: "POST", url: "/api/imports", headers: { "x-device-id": "desktop-helpdesk-02" }, payload: { type: "fuel_card_uk", fileName: "northway-statement.csv", content: sampleCsv, actingUserId: joanne.id } });
   if (staged.statusCode !== 201) throw new Error(`Import upload failed: ${staged.body}`);
   const waitingImport = await q("SELECT id FROM import_batches WHERE status = 'approved' LIMIT 1");
+  const masterImport = await q("SELECT id FROM import_batches WHERE import_type = 'segment_values' LIMIT 1");
+  const paul = await q("SELECT id FROM users WHERE display_name = 'Paul Ormerod'");
   const seededImport = await q("SELECT id FROM import_batches WHERE import_type = 'fuel_card_uk' AND status = 'loaded' ORDER BY uploaded_at DESC LIMIT 1");
 
   // storage: set in the browser before the screen loads (the company switcher and "Acting as" live there).
@@ -138,6 +140,7 @@ async function main() {
     { name: "import-staged", url: `/data/imports/${staged.json().id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": gareth.id } },
     { name: "import-staged-own", url: `/data/imports/${staged.json().id}`, ready: "[data-testid=own-import]", storage: { "ngfm.importUser": joanne.id } },
     { name: "import-waiting", url: `/data/imports/${waitingImport.id}`, ready: "[data-testid=import-reference]" },
+    { name: "import-master", url: `/data/imports/${masterImport.id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": paul.id } },
     { name: "import-loaded", url: `/data/imports/${seededImport.id}`, ready: "[data-testid=import-reference]" },
     // Slice 8: the Irish company. Last, because they change the stored company and acting user.
     { name: "record-invoice-ie", url: `/records/invoices/${irishInvoice.invoice_number}` },

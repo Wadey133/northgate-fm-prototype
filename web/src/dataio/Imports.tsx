@@ -8,20 +8,26 @@ import { useLive } from "../live";
 import { Card, ErrorNote, Lock, PageSkeleton, Pill } from "../ui/kit";
 import { ago, dateTime } from "../manager/format";
 
-interface Person { id: string; name: string; role: string; entityCode: string | null; canStage?: boolean; canApprove?: boolean; canLoad?: boolean }
-interface ImportType { code: string; label: string; description: string; headers: string[]; entityCode: string | null }
+type Subject = "transaction" | "master";
+interface Person { id: string; name: string; role: string; entityCode: string | null; stages: Subject[]; approves: Subject[]; loads: Subject[] }
+interface ImportType { code: string; label: string; description: string; headers: string[]; entityCode: string | null; subject: Subject }
 interface Batch {
-  id: string; reference: string; type: string; typeLabel: string; entityCode: string | null; fileName: string; fileSha256: string; status: "staged" | "approved" | "loaded" | "rejected" | "failed";
+  id: string; reference: string; type: string; typeLabel: string; subject: Subject; entityCode: string | null; fileName: string; fileSha256: string; status: "staged" | "approved" | "loaded" | "rejected" | "failed";
   rows: number; ok: number; warnings: number; errors: number; loaded: number | null; uploadedBy: string; uploadedById: string; uploadedAt: string;
   decidedBy: string | null; decidedAt: string | null; decisionNote: string | null;
   loadReference: string | null; excluded: number; failureReason: string | null; loadedBy: string | null; loadedAt: string | null; lookupTerm: string | null;
 }
-interface Found { import: Batch; toLoad: number; excluded: number; net: number | null; vat: number | null; gross: number | null; currency: "GBP" | "EUR" | null }
-interface Row { rowNo: number; raw: Record<string, string>; outcome: "ok" | "warning" | "error"; messages: string[]; loaded: boolean; excludedReason: string | null; excludedBy: string | null }
-interface Detail { import: Batch; headers: string[]; rows: Row[]; totalRows: number; log: { seq: number; type: string; at: string; who: string; device: string; lookupTerm: string | null; payload: Record<string, unknown>; hash: string }[] }
+interface Change { effect: string; n: number }
+interface Found { import: Batch; changes: Change[]; toLoad: number; excluded: number; net: number | null; vat: number | null; gross: number | null; currency: "GBP" | "EUR" | null }
+interface Row { rowNo: number; raw: Record<string, string>; outcome: "ok" | "warning" | "error"; messages: string[]; loaded: boolean; label: string | null; effect: string | null; recordType: string | null; recordKey: string | null; excludedReason: string | null; excludedBy: string | null }
+interface Detail { import: Batch; changes: Change[]; headers: string[]; rows: Row[]; totalRows: number; log: { seq: number; type: string; at: string; who: string; device: string; lookupTerm: string | null; payload: Record<string, unknown>; hash: string }[] }
 
 const KEY = "ngfm.importUser";
-const ROLE: Record<string, string> = { scheduler: "Helpdesk", finance: "Finance director", fleet_manager: "Fleet manager", ap_clerk: "AP clerk", ar_clerk: "AR clerk", gl_clerk: "GL clerk", finance_supervisor: "Finance supervisor", dataio_operator: "Data IO operator", transaction_loader: "Transaction loader" };
+const ROLE: Record<string, string> = { scheduler: "Helpdesk", finance: "Finance director", fleet_manager: "Fleet manager", ap_clerk: "AP clerk", ar_clerk: "AR clerk", gl_clerk: "GL clerk", finance_supervisor: "Finance supervisor", dataio_operator: "Data IO operator", transaction_loader: "Transaction loader", data_steward: "Data steward", master_data_loader: "Master data loader" };
+const APPROVER: Record<Subject, string> = { transaction: "a Finance supervisor or director", master: "a data steward" };
+const LOADER: Record<Subject, string> = { transaction: "Transaction loader", master: "Master data loader" };
+const EFFECT: Record<string, string> = { added: "added", role_added: "given a new role", renamed: "renamed", retired: "retired", held: "already held" };
+const changeText = (c: Change[]) => c.map((x) => `${x.n} ${EFFECT[x.effect] ?? x.effect}`).join(", ");
 const COMPANY: Record<string, string> = { "NGFM-UK": "UK", "NGFM-IE": "Ireland" };
 const STATUS: Record<string, { label: string; tone: "teal" | "amber" | "rose" | "neutral" }> = {
   staged: { label: "Waiting for approval", tone: "amber" }, approved: { label: "Waiting to load", tone: "amber" }, loaded: { label: "Loaded", tone: "teal" }, rejected: { label: "Rejected", tone: "rose" }, failed: { label: "Failed to load", tone: "rose" },
@@ -123,14 +129,15 @@ function LoadBox({ actor, me, term, setTerm, onDone }: { actor: string | null; m
           <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
             <div><dt className="text-xs text-mist-400">{b.status === "loaded" ? "Rows loaded" : "Rows to load"}</dt><dd>{(b.loaded ?? found.toLoad).toLocaleString("en-GB")}</dd></div>
             <div><dt className="text-xs text-mist-400">Excluded</dt><dd>{found.excluded}</dd></div>
+            {found.changes.length > 0 && <div className="col-span-2"><dt className="text-xs text-mist-400">What changes</dt><dd data-testid="load-changes">{changeText(found.changes)}</dd></div>}
             {found.gross !== null && found.currency && <div><dt className="text-xs text-mist-400">Total with VAT</dt><dd>{money(found.gross, found.currency)}</dd></div>}
             <div><dt className="text-xs text-mist-400">Approved by</dt><dd>{b.decidedBy}</dd></div>
           </dl>
           {b.warnings > 0 && <p className="mt-2 text-xs text-amber-400">{b.warnings} row{b.warnings > 1 ? "s have" : " has"} a warning, kept with it.</p>}
           {b.status === "loaded" ? <p className="mt-3 text-sm text-mist-300">Already loaded{b.loadedBy ? ` by ${b.loadedBy} ${dateTime(b.loadedAt)}` : ""}. Nothing to do.</p> : (
             <>
-              {me && !me.canLoad && <p className="mt-3 text-sm text-amber-400" data-testid="cannot-load">{me.name} can't load: a Transaction loader does. Choose them under "Acting as".</p>}
-              <button onClick={() => void load()} disabled={busy || !me?.canLoad} className="mt-3 min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="load-confirm">{busy ? "Loading…" : `Load ${b.reference}`}</button>
+              {me && !me.loads.includes(b.subject) && <p className="mt-3 text-sm text-amber-400" data-testid="cannot-load">{me.name} can't load this: a {LOADER[b.subject]} does. Choose them under "Acting as".</p>}
+              <button onClick={() => void load()} disabled={busy || !me?.loads.includes(b.subject)} className="mt-3 min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="load-confirm">{busy ? "Loading…" : `Load ${b.reference}`}</button>
             </>
           )}
           <Link to={`/data/imports/${b.id}`} className="ml-2 inline-flex min-h-11 items-center rounded-full px-3 text-sm text-teal-400">See the batch</Link>
@@ -179,7 +186,9 @@ export function Imports() {
 
   if (error && !data) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /></div>;
   if (!data) return <PageSkeleton variant="list" label="Loading imports" />;
-  const t = data.types.find((x) => x.code === type);
+  const mine = data.people.find((p) => p.id === actor);
+  const types = data.types.filter((x) => !mine?.stages.length || mine.stages.includes(x.subject));
+  const t = types.find((x) => x.code === type) ?? types[0];
 
   const upload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -188,7 +197,7 @@ export function Imports() {
     setBusy(true);
     setError(null);
     try {
-      const r = await postJson<{ id: string }>("/api/imports", { type, fileName: file.name, content: await file.text(), loadReference: loadRef, actingUserId: actor });
+      const r = await postJson<{ id: string }>("/api/imports", { type: t?.code, fileName: file.name, content: await file.text(), loadReference: loadRef, actingUserId: actor });
       navigate(`/data/imports/${r.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not upload the file");
@@ -211,9 +220,12 @@ export function Imports() {
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
           <div>
             <label className="text-sm text-mist-300" htmlFor="import-type">What kind of file is it?</label>
-            <select id="import-type" value={type} onChange={(e) => setType(e.target.value)} data-testid="import-type"
+            <select id="import-type" value={t?.code} onChange={(e) => setType(e.target.value)} data-testid="import-type"
               className="mt-1.5 block min-h-11 w-full rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm">
-              {data.types.map((x) => <option key={x.code} value={x.code}>{x.label}</option>)}
+              {((["transaction", "master"]) as Subject[]).map((s) => {
+                const list = types.filter((x) => x.subject === s);
+                return list.length > 0 && <optgroup key={s} label={s === "master" ? "Master data" : "Transactions"}>{list.map((x) => <option key={x.code} value={x.code}>{x.label}</option>)}</optgroup>;
+              })}
             </select>
             {t && <p className="mt-2 text-xs text-mist-400">{t.description} Columns: {t.headers.join(", ")}.</p>}
             <p className="mt-2 text-xs text-mist-400">Nothing is loaded until a second person approves it and a loader loads it. The person who uploads a file can't approve it.</p>
@@ -223,11 +235,11 @@ export function Imports() {
             </label>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <a href={`/api/imports/samples/${type}`} className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-teal-400" data-testid="sample-link">Download a sample</a>
-            <label className={`inline-flex min-h-11 cursor-pointer items-center rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 ${busy ? "opacity-60" : ""}`}>
+            <a href={`/api/imports/samples/${t?.code}`} className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-teal-400" data-testid="sample-link">Download a sample</a>
+            {mine && !mine.stages.length ? <p className="max-w-60 text-sm text-amber-400" data-testid="cannot-stage">{mine.name} doesn't stage files.</p> : <label className={`inline-flex min-h-11 cursor-pointer items-center rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 ${busy ? "opacity-60" : ""}`}>
               <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => void upload(e)} disabled={busy} data-testid="import-file" />
               {busy ? "Checking…" : "Upload CSV"}
-            </label>
+            </label>}
           </div>
         </div>
         {error && <div className="mt-3"><ErrorNote message={error} /></div>}
@@ -268,7 +280,7 @@ export function ImportDetail() {
   const st = STATUS[b.status] ?? STATUS.staged!;
   const mine = actor === b.uploadedById;
   const me = people.find((p) => p.id === actor);
-  const cannot = !mine && me !== undefined && me.canApprove === false;
+  const cannot = !mine && me !== undefined && !me.approves.includes(b.subject);
   const open = b.errors - b.excluded;
   const decide = async (kind: "approve" | "reject" | "exclude", body: Record<string, unknown> = {}) => {
     setBusy(kind);
@@ -309,13 +321,14 @@ export function ImportDetail() {
         </Card>
         <Card title={heading}>
           {(b.status === "staged" || b.status === "approved") && mine && <p className="mb-2 text-sm text-amber-400" data-testid="own-import">You uploaded this file, so someone else must approve or reject it. Choose another person under "Acting as".</p>}
-          {b.status === "staged" && cannot && <p className="mb-2 text-sm text-amber-400" data-testid="cannot-approve">{me?.name} can't approve: a Finance supervisor or director decides. Choose them under "Acting as".</p>}
+          {b.status === "staged" && cannot && <p className="mb-2 text-sm text-amber-400" data-testid="cannot-approve">{me?.name} can't approve this: {APPROVER[b.subject]} decides. Choose them under "Acting as".</p>}
           {b.status === "staged" && (
             <>
               <p className="text-sm text-mist-300" data-testid="decision-text">{open > 0
                 ? `${open} failed row${open > 1 ? "s" : ""} to settle first: a batch loads whole, so each failed row is excluded with a reason, or the batch is rejected and fixed in a new one.`
                 : b.ok + b.warnings === 0 ? "There are no good rows to load: reject the batch."
                 : `Approving passes ${(b.ok + b.warnings).toLocaleString("en-GB")} rows to a loader${b.warnings ? " (warnings are kept with them)" : ""}${b.excluded ? `, with ${b.excluded} excluded` : ""}. Nothing is loaded yet.`}</p>
+              {d.changes.length > 0 && <p className="mt-2 text-sm" data-testid="changes">Loading would make these changes: {changeText(d.changes)}.</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 {open > 0
                   ? <button onClick={() => setAsk({ kind: "exclude", rows: "all" })} disabled={blocked} className="min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="exclude-all">{open === 1 ? "Exclude the failed row" : `Exclude all ${open} failed rows`}</button>
@@ -326,10 +339,10 @@ export function ImportDetail() {
           )}
           {b.status === "approved" && (
             <>
-              <p className="text-sm text-mist-300">Approved by {b.decidedBy}. {(b.ok + b.warnings).toLocaleString("en-GB")} rows wait for a Transaction loader, who enters <span className="font-mono">{b.reference}</span>{b.loadReference ? <> or <span className="font-mono">{b.loadReference}</span></> : null} on the Imports page.</p>
+              <p className="text-sm text-mist-300">Approved by {b.decidedBy}. {(b.ok + b.warnings).toLocaleString("en-GB")} rows wait for a {LOADER[b.subject]}, who enters <span className="font-mono">{b.reference}</span>{b.loadReference ? <> or <span className="font-mono">{b.loadReference}</span></> : null} on the Imports page.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Link to="/data/imports" className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-5 text-sm text-teal-400">Go to Load a batch</Link>
-                {me?.canApprove && !mine && <button onClick={() => setAsk({ kind: "reject", rows: "all" })} disabled={busy !== null} className="min-h-11 rounded-full border border-ink-600 px-5 text-sm disabled:opacity-40" data-testid="reject-import">Reject</button>}
+                {me?.approves.includes(b.subject) && !mine && <button onClick={() => setAsk({ kind: "reject", rows: "all" })} disabled={busy !== null} className="min-h-11 rounded-full border border-ink-600 px-5 text-sm disabled:opacity-40" data-testid="reject-import">Reject</button>}
               </div>
             </>
           )}
@@ -365,11 +378,21 @@ export function ImportDetail() {
               <Pill tone={OUTCOME[r.outcome]!.tone}>{OUTCOME[r.outcome]!.label}</Pill>
               <span className="min-w-0 flex-1 basis-64">
                 <span className="block truncate text-xs text-mist-400">{show.map((h) => r.raw[h]).filter(Boolean).join(" · ")}</span>
+                {r.label && r.outcome === "ok" && b.type !== "segment_values" && <span className="block">{r.label}</span>}
                 {r.messages.map((m) => <span key={m} className={`block ${r.outcome === "error" ? "text-rose-400" : "text-amber-400"}`}>{m}</span>)}
               </span>
               {r.excludedBy && <span className="text-xs text-mist-300">Excluded by {r.excludedBy}: {r.excludedReason}</span>}
               {r.outcome === "error" && !r.excludedBy && b.status === "staged" && !mine && !cannot && <button onClick={() => setAsk({ kind: "exclude", rows: [r.rowNo] })} disabled={busy !== null} className="min-h-11 rounded-full border border-ink-600 px-4 text-xs disabled:opacity-40" data-testid="exclude-row">Exclude</button>}
-              {r.loaded && <span className="text-xs text-teal-400">loaded</span>}
+              {r.effect && (
+                <span className="text-xs text-mist-300">{r.loaded || r.effect === "held" ? EFFECT[r.effect] ?? r.effect : b.status === "rejected" || b.status === "failed" ? "not loaded" : `will be ${EFFECT[r.effect] ?? r.effect}`}
+                  {r.loaded && r.recordKey && (r.recordType === "site"
+                    ? <Link to={`/sites/${r.recordKey}`} className="ml-2 inline-flex min-h-11 items-center px-2 text-teal-400">Open the site</Link>
+                    : r.recordType === "segment"
+                      ? <Link to={`/data/segments?slot=${r.recordKey.split(":")[0]}&q=${encodeURIComponent(r.recordKey.split(":")[1] ?? "")}`} className="ml-2 inline-flex min-h-11 items-center px-2 font-mono text-teal-400">{r.recordKey.split(":")[1]}</Link>
+                      : <Link to="/data/registry" className="ml-2 inline-flex min-h-11 items-center px-2 text-teal-400">Open the registry</Link>)}
+                </span>
+              )}
+              {r.loaded && !r.effect && <span className="text-xs text-teal-400">loaded</span>}
             </li>
           ))}
         </ul>
@@ -388,7 +411,7 @@ export function ImportDetail() {
           {d.log.map((e) => (
             <li key={e.seq} className="flex flex-wrap items-baseline gap-x-3 px-5 py-3 text-sm">
               <span className="w-40 shrink-0 font-mono text-xs text-mist-400">{dateTime(e.at)}</span>
-              <span className="min-w-0 flex-1">{LOG[e.type] ?? e.type}{e.type === "row_excluded" && Array.isArray(e.payload.rows) ? ` ${e.payload.rows.length === 1 ? "row" : "rows"} ${(e.payload.rows as number[]).join(", ")}: ${String(e.payload.reason ?? "")}` : ""}{e.lookupTerm && <> as <span className="font-mono">{e.lookupTerm}</span></>}{e.type === "failed" || e.type === "rejected" ? `: ${String(e.payload.reason ?? "")}` : ""} <span className="text-mist-400">by {e.who} · {e.device}</span></span>
+              <span className="min-w-0 flex-1 basis-60">{LOG[e.type] ?? e.type}{e.type === "row_excluded" && Array.isArray(e.payload.rows) ? ` ${e.payload.rows.length === 1 ? "row" : "rows"} ${(e.payload.rows as number[]).join(", ")}: ${String(e.payload.reason ?? "")}` : ""}{e.lookupTerm && <> as <span className="font-mono">{e.lookupTerm}</span></>}{e.type === "failed" || e.type === "rejected" ? `: ${String(e.payload.reason ?? "")}` : ""} <span className="text-mist-400">by {e.who} · {e.device}</span></span>
               <span className="font-mono text-[11px] text-mist-400">#{e.seq} · {e.hash.slice(0, 10)}</span>
             </li>
           ))}

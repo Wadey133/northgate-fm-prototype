@@ -535,14 +535,33 @@ Decisions made when it was built: batch numbers stay IMP-; a batch can be reject
 
 Fixed with it, found by a run on 1 December 2026 (the same checks failed on the code before 19a): (1) the planted fuel cases were counted back from last month, whose statement is not imported until the 3rd or later, so early in a month five were missing; they now count back from the latest statement imported. (2) An ordinary driver could by chance pass the private-miles allowance (1,122 on 1 December); only the planted drivers can now. (3) The Board's first-time fix rate was empty on the 1st; until the month's first reactive visit is completed it shows last month's figure, labelled. Seed fingerprint: for 24 November 2026 no table changes; for 25 November only van_mileage_days; for 1 December van_mileage_days, fuel_card_transactions, ledger_entries (same number of rows), the import tables, and fx_rates (the import's id).
 
+## Prompt 19b: Data IO version 3, master data and segment values
+
+Built 1 December 2026, the second of four steps.
+
+```text
+Bring master data through the same stage, approve and load steps.
+
+- Five file types: segment values (add, rename, retire; natural account, cost centre, location, service line, project), organisations (company number and role), sites (address reference and customer code), parts (catalogue code), certifications (scheme, reference, engineer).
+- Every row goes through the existing resolver or segment code. Files never raise exceptions and never create a record from typed text. A key not in its source is a failed row; something already held is a warning and changes nothing.
+- Check a row by doing it inside a savepoint and undoing it, in file order, so a heading can come before its values; checking must use up no codes and write no log entry. Check again at load. At most 500 rows.
+- batch.stage_master, approve_master and load_master; group-wide, no company check. The database uses fm.import_subject(), which names every type and refuses an unknown one.
+- import_rows records what each row did and the record it made, once, at the load. The registry and segment logs record the loader and name the batch and approver in their payload (no change to a hash-chained table).
+- Screens: file types by what the person may stage; what loading would change, before approval and before loading; rows link to what they made.
+- Seed, own step and stream: one segment values file waiting for approval, with one failed row.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: registry files only add (changes and closures come from the sources); account rules wait for 20c; organisation files create the shared company record and role, not contracts or bank details; headings can be added by file but not on the screen; the Master data loader needs no registry or segment capability of their own, because the authority is the approved batch. Seed fingerprint: only import_batches, import_files, import_rows and import_events change (one batch and file, six rows, one log entry). There is one data steward, so a file Paul stages himself cannot be approved.
+
 ---
 
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 19b: Data IO, master data and segment values** (migration 022). New file types for the registry and the segment value lists, staged, approved and loaded with the master data capabilities (the Master data loader loads). Add each type to `fm.import_subject()`.
-- **Prompt 19c: Data IO, journals and purchase invoices** (023), purchase invoices numbered NGP-. Imported **sales** invoices are left out until the owner decides, because every invoice line must cite a job event or stock movement.
+- **Prompt 19c: Data IO, journals and purchase invoices** (023; add each type to `fm.import_subject()`), purchase invoices numbered NGP-. Imported **sales** invoices are left out until the owner decides, because every invoice line must cite a job event or stock movement.
 - **Prompt 19d: Data IO, reversals, exports and archive** (024). Reversal batches where the data allows; logged exports (`export_jobs`, and `export_events` as the ninth chain); archive hides a batch and purges nothing (new capability `batch.archive`). The ODBC worker stays planned.
 - **Prompt 20a: the balances table** (Part 1). account_balances: one row per month, journal type and segment combination, kept by a database trigger, with a check in Verify integrity that proves it matches the ledger.
 - **Prompt 20b: sunburst charts.** One segment and one account type at a time, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together. Needs 18 and 20a.
