@@ -13,6 +13,7 @@ import { InvoiceView } from "./manager/InvoiceView";
 import { SiteRecord } from "./manager/SiteRecord";
 import { Board } from "./board/Board";
 import { InvoiceRecord, JobRecord } from "./records/Records";
+import { Balances } from "./ledger/Balances";
 import { FinanceRecord } from "./records/FinanceRecord";
 import { Auditor } from "./auditor/Auditor";
 import { EvidencePack } from "./auditor/Pack";
@@ -125,6 +126,7 @@ function Screens() {
         <Route path="/fleet/vans/:id" element={<ModuleGate module="fleet"><VanPage /></ModuleGate>} />
         <Route path="/data" element={<DataBrowser />} />
         <Route path="/data/access" element={<Access />} />
+        <Route path="/data/balances" element={<Balances />} />
         <Route path="/data/registry" element={<Registry />} />
         <Route path="/data/segments" element={<Segments />} />
         <Route path="/data/imports" element={<ModuleGate module="dataio"><Imports /></ModuleGate>} />

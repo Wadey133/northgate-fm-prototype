@@ -251,6 +251,8 @@ export async function loadBatch(pool: pg.Pool, actor: ImportActor, input: string
   let failing: { id: string; reference: string; term: string } | null = null;
   try {
     return await inTx(pool, async (c) => {
+      // One load at a time: the check below then sees everything an earlier load added.
+      await c.query("SELECT pg_advisory_xact_lock(hashtext('fm.import_load'))");
       const { batch: b, term } = await findBatch(c, input, true);
       checkLoader(actor, b);
       if (b.status === "loaded") return { id: b.id, reference: b.reference, loaded: Number(b.loaded_rows), already: true };
@@ -268,12 +270,15 @@ export async function loadBatch(pool: pg.Pool, actor: ImportActor, input: string
     });
   } catch (err) {
     const f = failing as { id: string; reference: string; term: string } | null;
-    if (!(err instanceof LoadFailed) || !f) throw err;
+    // Entered some other way while this was loading: the database's own "once" rule refused it.
+    const clash = (err as { code?: string }).code === "23505";
+    if (!f || !(err instanceof LoadFailed || clash)) throw err;
+    const reason = (clash ? "Something in it was entered at the same moment" : (err as Error).message).slice(0, 500);
     await inTx(pool, async (c) => {
-      await c.query("UPDATE fm.import_batches SET status = 'failed', failure_reason = $2 WHERE id = $1 AND status = 'approved'", [f.id, err.message.slice(0, 500)]);
-      await logEvent(c, f.id, "failed", actor, { reason: err.message.slice(0, 500) }, f.term);
+      await c.query("UPDATE fm.import_batches SET status = 'failed', failure_reason = $2 WHERE id = $1 AND status = 'approved'", [f.id, reason]);
+      await logEvent(c, f.id, "failed", actor, { reason }, f.term);
     });
-    throw new JourneyError(`${f.reference} was not loaded. ${err.message}. Fix it in a new batch.`, 409);
+    throw new JourneyError(`${f.reference} was not loaded. ${reason}. Fix it in a new batch.`, 409);
   }
 }
 
@@ -325,7 +330,7 @@ async function writeRows(c: pg.PoolClient, actor: ImportActor, b: Record<string,
   const byDepot = (await c.query(
     "SELECT fm.depot_location(v.depot) AS location, sum(f.net) AS net FROM fm.fuel_card_transactions f JOIN fm.vans v ON v.id = f.van_id WHERE f.import_batch_id = $1 GROUP BY 1 ORDER BY 1", [b.id])).rows;
   const posted = await post(c, {
-    reason: `Fuel card statement ${b.reference} (${importType(String(b.import_type))?.provider ?? "provider"}, ${rows.length} transactions)`, userId: actor.id, deviceId: actor.device, entityId: b.entity_id as string,
+    type: "FUE", reason: `Fuel card statement ${b.reference} (${importType(String(b.import_type))?.provider ?? "provider"}, ${rows.length} transactions)`, userId: actor.id, deviceId: actor.device, entityId: b.entity_id as string,
     lines: [
       ...byDepot.map((x) => ({ account: ACCOUNT.fuel, debit: x.net as string, costCentre: COST_CENTRE.fleet, location: x.location as string })),
       { account: ACCOUNT.vatInput, debit: vat },

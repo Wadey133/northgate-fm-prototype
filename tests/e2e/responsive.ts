@@ -156,6 +156,7 @@ async function main() {
     { name: "record-purchase-invoice", url: "/records/purchase-invoices/NGP-000001", ready: "[data-testid=finance-record]" },
     { name: "import-reversal", url: `/data/imports/${back.json().id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": helen.id } },
     { name: "import-reversible", url: `/data/imports/${boughtBatch.id}?reverse=NGP-000001`, ready: "[data-testid=reversible]", storage: { "ngfm.importUser": maya.id } },
+    { name: "balances", url: "/data/balances", ready: "[data-testid=balance-accounts]" },
     { name: "exports", url: "/data/exports", ready: "[data-testid=export-log]" },
     { name: "import-loaded", url: `/data/imports/${seededImport.id}`, ready: "[data-testid=import-reference]" },
     // Slice 8: the Irish company. Last, because they change the stored company and acting user.

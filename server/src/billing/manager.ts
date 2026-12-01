@@ -350,7 +350,7 @@ async function postApproval(c: pg.PoolClient, inv: Record<string, unknown>, acto
   const totals = (await c.query("SELECT net_total, vat_total, gross_total FROM fm.invoices WHERE id = $1", [inv.id])).rows[0];
   const first = (byJob[0]?.job_id as string | undefined) ?? null;
   await post(c, {
-    reason: `Invoice ${String(inv.invoice_number)} approved`, userId: actor.id, deviceId: actor.device, invoiceId: String(inv.id), jobId: first,
+    type: "SAL", reason: `Invoice ${String(inv.invoice_number)} approved`, userId: actor.id, deviceId: actor.device, invoiceId: String(inv.id), jobId: first,
     lines: [
       { account: ACCOUNT.debtors, debit: totals.gross_total },
       ...byJob.map((t) => ({ account: t.job_type === "reactive" ? ACCOUNT.reactiveIncome : ACCOUNT.plannedIncome, credit: t.net as string, jobId: t.job_id as string })),
@@ -443,7 +443,7 @@ export async function withdraw(pool: pg.Pool, actor: Approver, invoiceId: string
       const of = [...new Set(balances.map((b) => b.entry_group as string))];
       if (of.length !== 1) throw new ManagerError("This approval was posted in more than one group and cannot be reversed automatically");
       await post(c, {
-        reason: `Reversal: approval of ${String(inv.invoice_number)} withdrawn (${reason})`, userId: actor.id, deviceId: actor.device, invoiceId, reversesGroup: of[0]!,
+        type: "as reversed", reason: `Reversal: approval of ${String(inv.invoice_number)} withdrawn (${reason})`, userId: actor.id, deviceId: actor.device, invoiceId, reversesGroup: of[0]!,
         lines: balances.map((b) => {
           const bal = Number(b.bal);
           return { account: b.account as string, costCentre: b.seg3, location: b.seg4, serviceLine: b.seg5, subAnalysis: b.seg6, contractOrJob: b.seg7, intercompany: b.seg8, jobId: b.job_id as string | null,

@@ -18,6 +18,16 @@ const DEPOT: Record<string, string> = {
   Leeds: "LE01", Wakefield: "WA01", York: "YO01", Hull: "HU01", Sheffield: "SH01", Newcastle: "NE01", Teesside: "TE01", Manchester: "MA01", Liverpool: "LI01", Birmingham: "BI01", Nottingham: "NO01",
   Leicester: "LC01", "London North": "LO01", "London South": "LO02", Bristol: "BR01", Southampton: "SO01", Norwich: "NR01", Glasgow: "GL01", Edinburgh: "ED01", Cardiff: "CA01", Dublin: "DU01",
 };
+/** The journal type of a seeded posting. Live postings are given theirs by whatever makes them (ledger/post.ts). */
+function journalType(reason: string): string {
+  if (reason.startsWith("Invoice ")) return "SAL";
+  if (reason.startsWith("Payment received for ")) return "REC";
+  if (reason.startsWith("Fuel card statement ")) return "FUE";
+  if (/^Supplier payment|^Fleet suppliers paid| paid: statement IMP-/.test(reason)) return "PAY";
+  if (reason.startsWith("Fleet repairs and servicing ")) return "FLT";
+  if (/^(Materials used on job|Weekly restock,|Opening stock for |Trade counter collection,|Top-up,)/.test(reason)) return "STK";
+  throw new Error(`No journal type for a seeded posting: ${reason}`);
+}
 const pence = (v: unknown) => Math.round(Number(v) * 100);
 const pounds = (p: number) => money(p / 100);
 
@@ -66,7 +76,7 @@ export function seedLedger(ctx: SeedContext) {
     const eur = r.entity_id === ENTITY.IE;
     const seg2 = account_code === "1200" && eur ? "2520" : must(ACCOUNT[String(account_code)], `account ${String(account_code)}`);
     const side = pence(r.debit) > 0 ? "debit" : "credit";
-    const row: Row = { ...rest, seg2, seg3: seg.seg3 ?? null, seg4: seg.seg4 ?? null, seg6: seg.seg6 ?? null };
+    const row: Row = { ...rest, seg2, seg3: seg.seg3 ?? null, seg4: seg.seg4 ?? null, seg6: seg.seg6 ?? null, journal_type: journalType(String(r.reason)) };
     if (amount !== undefined) Object.assign(row, { debit: "0.00", credit: "0.00", [side]: pounds(amount) });
     coded.push(row);
   };

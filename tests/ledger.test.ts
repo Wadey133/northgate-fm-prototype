@@ -31,7 +31,7 @@ const get = async (url: string) => (await server.inject({ method: "GET", url }))
 const act = (url: string, name: string, payload: Record<string, unknown> = {}) => server.inject({ method: "POST", url, headers: { "x-device-id": "laptop-ledger-01", "x-acting-user": id[name]! }, payload });
 /** One line posted straight to the table as the app, in a transaction that is rolled back: the reason it is refused, or "ok". */
 async function tryLine(cols: Record<string, unknown>): Promise<string> {
-  const row: Record<string, unknown> = { entry_group: "00000000-0000-4000-8000-00000000abcd", debit: 10, reason: "Direct posting", posted_at: new Date(), user_id: id["Gareth Milburn"], device_id: "laptop-ledger-01", idempotency_key: `direct:${Math.random()}`, entity_id: UK, ...cols };
+  const row: Record<string, unknown> = { entry_group: "00000000-0000-4000-8000-00000000abcd", debit: 10, reason: "Direct posting", posted_at: new Date(), user_id: id["Gareth Milburn"], device_id: "laptop-ledger-01", idempotency_key: `direct:${Math.random()}`, entity_id: UK, journal_type: cols.reverses_group ? null : "JNL", ...cols };
   const keys = Object.keys(row);
   const c = await db.app.connect();
   try {
@@ -67,7 +67,7 @@ describe("re-coding the history", () => {
   });
 
   it("codes every row, within its account's rules, and balances every group", async () => {
-    const [r] = await q(`SELECT count(*)::int n, count(*) FILTER (WHERE hash_version = 3 AND account_code IS NULL)::int coded,
+    const [r] = await q(`SELECT count(*)::int n, count(*) FILTER (WHERE hash_version = 4 AND journal_type IS NOT NULL AND account_code IS NULL)::int coded,
       count(*) FILTER (WHERE fm.segment_problem(ARRAY[seg1,seg2,seg3,seg4,seg5,seg6,seg7,seg8]::text[]) IS NOT NULL)::int broken FROM ledger_entries`);
     expect(r.n).toBeGreaterThan(4000);
     expect([r.coded, r.broken]).toEqual([r.n, 0]);
@@ -107,7 +107,7 @@ describe("posting", () => {
     const c = await db.app.connect();
     try {
       await c.query("BEGIN");
-      const r = await c.query("INSERT INTO fm.ledger_entries (entry_group, seg2, credit, job_id, reason, posted_at, user_id, device_id, idempotency_key) VALUES (gen_random_uuid(), '5120', 10, $1, 'Direct posting', now(), $2, 'laptop-ledger-01', 'direct:fill') RETURNING seg1, seg3, seg4, seg5, seg6, seg7, seg8", [job.id, id["Gareth Milburn"]]);
+      const r = await c.query("INSERT INTO fm.ledger_entries (entry_group, seg2, credit, job_id, reason, posted_at, user_id, device_id, idempotency_key, journal_type) VALUES (gen_random_uuid(), '5120', 10, $1, 'Direct posting', now(), $2, 'laptop-ledger-01', 'direct:fill', 'SAL') RETURNING seg1, seg3, seg4, seg5, seg6, seg7, seg8", [job.id, id["Gareth Milburn"]]);
       expect(r.rows[0]).toEqual({ seg1: "NFMUK", seg3: "1110", seg4: job.location_code, seg5: "MEC", seg6: job.customer, seg7: job.code, seg8: null });
     } finally {
       await c.query("ROLLBACK");

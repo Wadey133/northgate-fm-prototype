@@ -593,14 +593,32 @@ Give me a short plan first, with the tables you will add.
 
 Decisions made when it was built: archiving is an append-only list of actions (`import_archive_actions`) rather than columns on the batch, so a batch never changes after it settles; a fuel statement's posting is recorded on its batch, and found by its batch number for those loaded before; the download of a file as received became a POST, because it is logged; batch.archive came in with the migration as a change to the matrix's design, and its grants take their own random stream so nothing else in the access data moves. Seed fingerprint: capabilities, role_capabilities, import_events and the four new tables change; every other table is the same.
 
+## Prompt 20a: The balances table
+
+Part 1 of *Finance, Data, Users and Master Data*. Built 1 December 2026.
+
+```text
+Keep monthly balances in the database and prove them against the ledger.
+
+- ledger_entries.journal_type (SAL, REC, PUR, PAY, FUE, STK, FLT, JNL), given by whatever makes the posting through ledger/post.ts. Version the fingerprint (4): earlier rows are not rewritten, verify without it, and take their type from their wording in the ledger_lines view. Refuse a new line without a type; one type per posting; a reversal takes the original's.
+- account_balances: one row per month (London), company, journal type and segment combination, in the company's own currency, no pounds. Kept by a trigger as each line is posted. Nobody writes it, the owner included; the owner may rebuild it.
+- fm.verify_balances(): every balance compared with the ledger both ways, in Verify integrity on the Auditor and Data pages, beside the hash chains.
+- A Balances page (ledger.read, own company): accounts between two months, one account by month and by any segment, down to its ledger lines; whether they agree. Also an export.
+- The trial balance, evidence and Board figures keep reading the ledger.
+- Seed: give every posting its type. Prove the upgrade on the running database: every hash the same, balances from old rows agreeing to the penny.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: at today's size the ledger adds up in 4 ms, so the balances are for scale, for the charts (20b) and as a second alarm, not for speed; group figures are not stored, because a rate loaded late would leave stored pounds wrong, so 20b's charts are per company. Found on the way: the Auditor said one record too many verified before an altered one; fixed. Seed fingerprint: only ledger_entries changes (the same rows and amounts, with a type).
+
 ---
 
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 20a: the balances table** (Part 1). account_balances: one row per month, journal type and segment combination, kept by a database trigger, with a check in Verify integrity that proves it matches the ledger. Journals (JNL-) and purchase invoices (NGP-) give the journal types.
-- **Prompt 20b: sunburst charts.** One segment and one account type at a time, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together. Needs 18 and 20a.
+- **Prompt 20b: sunburst charts.** One company, one segment and one account type at a time, from `account_balances`, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together.
 - **Prompt 20c: left and right segment rules** between neighbouring segments, checked at posting and loaded through Data IO.
 
 - **Prompt 21: Fleet F3c, AI damage detection and recovery** (after Prompts 18 to 20, unless brought forward for the investor story). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:

@@ -212,6 +212,42 @@ describe("once unless reversed, when two loads happen at the same moment", () =>
     expect((await q("SELECT count(*)::int n FROM purchase_invoices WHERE supplier_ref = 'TOGETHER'"))[0].n).toBe(1);
   });
 
+  it("again and again: never two, never a server error, and the loser is marked failed", async () => {
+    for (let i = 0; i < 6; i++) {
+      const mk = async () => { const b = await upload("purchase_invoices", [inv(`AGAIN-${i}`, 50)], "Maya Thornton"); await act(`/${b.id}/approve`, "Helen Ackroyd"); return b as { id: string; reference: string }; };
+      const pair = [await mk(), await mk(), await mk()];
+      const codes = (await Promise.all(pair.map((b) => load(b.reference)))).map((r) => r.statusCode).sort();
+      expect(codes).toEqual([200, 409, 409]);
+      expect((await q("SELECT status, count(*)::int n FROM import_batches WHERE id = ANY($1::uuid[]) GROUP BY 1 ORDER BY 1", [pair.map((b) => b.id)]))).toEqual([{ status: "failed", n: 2 }, { status: "loaded", n: 1 }]);
+    }
+  });
+
+  it("a clash with something entered outside a load is refused clearly too", async () => {
+    const b = await upload("purchase_invoices", [inv("OUTSIDE", 50)], "Maya Thornton");
+    await act(`/${b.id}/approve`, "Helen Ackroyd");
+    const before = await books();
+    const c = await db.owner.connect();
+    let r: Awaited<ReturnType<typeof load>>;
+    try {
+      // Another transaction enters the same invoice and has not committed when the load's own check runs.
+      await db.owner.query("ALTER TABLE fm.purchase_invoices DISABLE TRIGGER imported_document_rules");
+      await db.owner.query("ALTER TABLE fm.purchase_invoices DISABLE TRIGGER adds_up");
+      await c.query("BEGIN");
+      await c.query("INSERT INTO fm.purchase_invoices (number, entity_id, organisation_id, supplier_code, supplier_ref, invoice_date, due_date, currency, net, vat, gross, entry_group, batch_id, created_by, created_device) SELECT 'NGP-980001', entity_id, organisation_id, supplier_code, 'OUTSIDE', invoice_date, due_date, currency, net, vat, gross, gen_random_uuid(), batch_id, created_by, 'x' FROM fm.purchase_invoices WHERE supplier_ref = 'WBG-1184' LIMIT 1");
+      const going = load(b.reference);
+      await new Promise((ok) => setTimeout(ok, 600));
+      await c.query("COMMIT");
+      r = await going;
+    } finally {
+      c.release();
+      await db.owner.query("ALTER TABLE fm.purchase_invoices ENABLE TRIGGER imported_document_rules");
+      await db.owner.query("ALTER TABLE fm.purchase_invoices ENABLE TRIGGER adds_up");
+    }
+    expect([r.statusCode, r.json().error]).toEqual([409, expect.stringMatching(/entered at the same moment/)]);
+    expect(await books()).toEqual(before); // nothing posted
+    expect((await get(`/api/imports/${b.id}`)).import).toMatchObject({ status: "failed" });
+  });
+
   it("two reversals of the same invoice, loaded together: one loads", async () => {
     const b = await loaded("purchase_invoices", [inv("REV-RACE", 50)], "Maya Thornton");
     const one = (await act(`/${b.id}/reverse`, "Maya Thornton", { documents: "all", reason: why })).json();

@@ -158,7 +158,7 @@ const purchaseInvoices = (): ImportType => ({
       const sub = (x: Record<string, unknown>) => (x.seg6 as string | null) ?? (x.supplier_sub ? supplier : null);
       const lines: Line[] = list.map((r) => ({ account: r.mapped.account, debit: r.mapped.net, costCentre: r.mapped.seg3, location: r.mapped.seg4, serviceLine: r.mapped.seg5, subAnalysis: sub(r.mapped), contractOrJob: r.mapped.seg7 }));
       const entryGroup = await post(c, {
-        reason: `Purchase invoice ${number}: ${String(m.label)}`, userId: ctx.id, deviceId: ctx.device, entityId: ctx.entityId,
+        type: "PUR", reason: `Purchase invoice ${number}: ${String(m.label)}`, userId: ctx.id, deviceId: ctx.device, entityId: ctx.entityId,
         lines: [...lines, { account: ACCOUNT.vatInput, debit: money(vat) }, { account: ACCOUNT.creditors, credit: money(gross), subAnalysis: supplier }],
       });
       await c.query(
@@ -258,7 +258,7 @@ const journals = (): ImportType => ({
       const m = list[0]!.mapped, number = next();
       const total = list.reduce((t, r) => t + Math.round(Number(r.mapped.debit) * 100), 0);
       const entryGroup = await post(c, {
-        reason: `Journal ${number}: ${String(m.reason)}`, userId: ctx.id, deviceId: ctx.device, entityId: ctx.entityId,
+        type: "JNL", reason: `Journal ${number}: ${String(m.reason)}`, userId: ctx.id, deviceId: ctx.device, entityId: ctx.entityId,
         lines: list.map((r) => ({ account: r.mapped.account, debit: r.mapped.debit, credit: r.mapped.credit, costCentre: r.mapped.seg3, location: r.mapped.seg4, serviceLine: r.mapped.seg5, subAnalysis: r.mapped.seg6, contractOrJob: r.mapped.seg7 })),
       });
       await c.query(

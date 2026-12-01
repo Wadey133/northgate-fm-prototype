@@ -11,6 +11,9 @@ export const ACCOUNT = {
 } as const;
 export const COST_CENTRE = { fleet: "2400" } as const;
 
+/** What kind of posting it is (journal_types in migration 025). */
+export type JournalType = "SAL" | "REC" | "PUR" | "PAY" | "FUE" | "STK" | "FLT" | "JNL";
+
 export interface Line {
   account: string;
   debit?: number | string;
@@ -25,6 +28,8 @@ export interface Line {
 }
 
 export interface Posting {
+  /** "as reversed": a reversal takes the type of what it reverses, filled by the database. */
+  type: JournalType | "as reversed";
   lines: Line[];
   reason: string;
   userId: string;
@@ -49,11 +54,11 @@ export async function post(c: pg.PoolClient, p: Posting): Promise<string> {
     if (Number(debit) === 0 && Number(credit) === 0) continue;
     n++;
     await c.query(
-      `INSERT INTO fm.ledger_entries (entry_group, seg2, seg3, seg4, seg5, seg6, seg7, seg8, debit, credit, job_id, invoice_id, entity_id, reverses_group, reason, posted_at, user_id, device_id, idempotency_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), $16, $17, $18)`,
+      `INSERT INTO fm.ledger_entries (entry_group, seg2, seg3, seg4, seg5, seg6, seg7, seg8, debit, credit, job_id, invoice_id, entity_id, reverses_group, reason, posted_at, user_id, device_id, idempotency_key, journal_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), $16, $17, $18, $19)`,
       [group, l.account, l.costCentre ?? null, l.location ?? null, l.serviceLine ?? null, l.subAnalysis ?? null, l.contractOrJob ?? null, l.intercompany ?? null, debit, credit,
         l.jobId ?? p.jobId ?? null, p.invoiceId ?? null, p.entityId ?? null, p.reversesGroup ?? null, p.reason, p.userId, p.deviceId,
-        p.key ? `${p.key}:ledger:${n}` : `${p.deviceId}:${randomUUID()}`]);
+        p.key ? `${p.key}:ledger:${n}` : `${p.deviceId}:${randomUUID()}`, p.type === "as reversed" ? null : p.type]);
   }
   return group;
 }

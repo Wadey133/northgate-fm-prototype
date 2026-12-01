@@ -57,6 +57,7 @@ export function DataBrowser() {
   const [sort, setSort] = useState<{ col: string; dir: "asc" | "desc" } | null>(null);
   const [filter, setFilter] = useState<{ col: string; val: string } | null>(null);
   const [chains, setChains] = useState<Chain[] | null>(null);
+  const [balances, setBalances] = useState<{ rows: number; valid: boolean; differences: number; problem: string | null } | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -68,7 +69,7 @@ export function DataBrowser() {
 
   const verify = useCallback(() => {
     setChains(null);
-    getJson<{ chains: Chain[] }>("/api/integrity").then((r) => setChains(r.chains)).catch((e: Error) => setError(e.message));
+    getJson<{ chains: Chain[]; balances: { rows: number; valid: boolean; differences: number; problem: string | null } }>("/api/integrity").then((r) => { setChains(r.chains); setBalances(r.balances); }).catch((e: Error) => setError(e.message));
   }, []);
   useEffect(verify, [verify]);
 
@@ -107,6 +108,13 @@ export function DataBrowser() {
                 </span>
               ))
             )}
+            {balances && chains !== null && (
+              <span title={balances.problem ?? `${balances.rows} balances compared with the ledger`} data-testid="balances-chip"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${balances.valid ? "border-teal-400/40 text-teal-400" : "border-rose-400/50 text-rose-400"}`}>
+                balances = ledger {balances.valid ? "✓" : "✗"} <span className="text-mist-400">{balances.rows.toLocaleString("en-GB")}</span>
+              </span>
+            )}
+            <Link to="/data/balances" data-testid="balances-link" className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-mist-100">Balances</Link>
             <Link to="/data/access" data-testid="access-link" className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-mist-100">People and access</Link>
             <Link to="/data/registry" data-testid="registry-link" className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-mist-100">Registry</Link>
             <Link to="/data/segments" data-testid="segments-link" className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-mist-100">Segments</Link>

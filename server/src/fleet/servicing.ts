@@ -339,7 +339,7 @@ export async function completeWorkOrder(pool: pg.Pool, me: Actor, id: string, ac
     const supplier = await supplierCode(c, { organisationId: w.supplier_org as string | null });
     if (!supplier) throw new JourneyError("This supplier is not linked to an organisation in the registry", 409);
     await post(c, {
-      reason: `${w.reference} ${w.title}, van ${w.registration}`, userId: me.id, deviceId: me.device, entityId: w.entity_id as string,
+      type: "FLT", reason: `${w.reference} ${w.title}, van ${w.registration}`, userId: me.id, deviceId: me.device, entityId: w.entity_id as string,
       lines: [
         { account: ACCOUNT.vehicleMaintenance, debit: cost, costCentre: COST_CENTRE.fleet, location: w.location as string, subAnalysis: w.van_code as string },
         { account: ACCOUNT.vatInput, debit: vat },

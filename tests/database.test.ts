@@ -212,8 +212,8 @@ describe("other constraints", () => {
     try {
       const user = (await c.query("SELECT id FROM users LIMIT 1")).rows[0].id;
       await c.query("BEGIN");
-      await c.query(`INSERT INTO ledger_entries (entry_group, seg2, debit, reason, posted_at, user_id, device_id, idempotency_key, entity_id)
-        VALUES (gen_random_uuid(), '2510', 100, 'test', now(), $1, 'test-device', 'test:' || gen_random_uuid(), (SELECT id FROM legal_entities WHERE code = 'NGFM-UK'))`, [user]);
+      await c.query(`INSERT INTO ledger_entries (entry_group, seg2, debit, reason, posted_at, user_id, device_id, idempotency_key, journal_type, entity_id)
+        VALUES (gen_random_uuid(), '2510', 100, 'test', now(), $1, 'test-device', 'test:' || gen_random_uuid(), 'JNL', (SELECT id FROM legal_entities WHERE code = 'NGFM-UK'))`, [user]);
       await expect(c.query("COMMIT")).rejects.toThrow(/does not balance/);
     } finally {
       await c.query("ROLLBACK").catch(() => undefined);

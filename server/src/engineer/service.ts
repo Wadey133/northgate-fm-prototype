@@ -307,7 +307,7 @@ export async function recordEvent(db: pg.Pool, actor: Actor, jobId: string, devi
           const supplier = await supplierCode(client, { purpose: "parts", entityId: at.entity_id as string });
           if (!supplier) throw new JourneyError("The parts merchant is not linked to an organisation in the registry", 409);
           await post(client, {
-            reason: `Trade counter collection, van ${actor.vanRegistration}`, userId: actor.userId, deviceId, jobId, key,
+            type: "STK", reason: `Trade counter collection, van ${actor.vanRegistration}`, userId: actor.userId, deviceId, jobId, key,
             lines: [{ account: ACCOUNT.vanStock, debit: cost, location: at.location as string }, { account: ACCOUNT.creditors, credit: cost, subAnalysis: supplier }],
           });
           Object.assign(payload, { stock_movement_id: movementId, catalogue_code: code, quantity: qty });
@@ -357,7 +357,7 @@ export async function recordEvent(db: pg.Pool, actor: Actor, jobId: string, devi
             "SELECT coalesce(sum(quantity * unit_cost), 0)::numeric(12,2) AS c FROM fm.stock_movements WHERE job_id = $1 AND to_type = 'site'", [jobId])).rows[0].c;
           if (Number(cost) > 0) {
             await post(client, {
-              reason: "Materials used on job", userId: actor.userId, deviceId, jobId, key,
+              type: "STK", reason: "Materials used on job", userId: actor.userId, deviceId, jobId, key,
               lines: [{ account: ACCOUNT.partsUsed, debit: cost }, { account: ACCOUNT.vanStock, credit: cost }],
             });
           }

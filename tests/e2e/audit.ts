@@ -106,6 +106,8 @@ async function main() {
     check("Verification catches the tampered ledger row", /Integrity break in ledger entries at record #\d+/.test(brokenText), brokenText.split("\n")[0]);
     await until(page, `document.body.innerText.includes("Out of balance")`);
     check("Trial balance shows the tampered ledger out of balance", true);
+    const second = await text(page, "[data-testid=balances-broken]");
+    check("The balances raise a second alarm", /no longer equals its balances/.test(second) && /the ledger says/.test(second), second.split("\n")[1]);
     await page.screenshot({ path: path.join(OUT, "05-auditor-tamper-caught.png") });
     await click(page, "[data-testid=demo-restore]");
     await until(page, `!document.querySelector("[data-testid=demo-controls]")?.innerText.includes("→")`);
@@ -127,6 +129,28 @@ async function main() {
     await until(page, `document.querySelector("[data-testid=trial-balance]")?.innerText !== ${JSON.stringify(tbNow)}`);
     check("As-at date changes the trial balance", true);
     await page.screenshot({ path: path.join(OUT, "06-auditor-as-at.png") });
+
+    // Balances: the list, one account by segment, and down to its ledger lines; laptop then phone.
+    const main = page.url();
+    for (const [w, h] of [[1440, 900], [390, 844]] as const) {
+      await page.setViewport({ width: w, height: h });
+      await page.goto(new URL("/data/balances", main).href);
+      await page.waitForSelector("[data-testid=balance-accounts] [data-account='6410']");
+      check(`${w}: balances agree with the ledger`, (await text(page, "[data-testid=balances-check]")).includes("agree with the ledger"));
+      await page.screenshot({ path: path.join(OUT, `balances-${w}.png`), fullPage: true });
+      await click(page, "[data-account='6410']");
+      await page.waitForSelector("[data-testid=balance-parts] li button");
+      await page.select("[data-testid=balances-by]", "4");
+      await until(page, `/LE01/.test(document.querySelector("[data-testid=balance-parts]")?.innerText ?? "")`);
+      await page.$eval("[data-testid=balance-parts] li button", (b) => (b as HTMLElement).click());
+      await until(page, `/line/.test(document.querySelector("[data-testid=balance-lines]")?.innerText ?? "") && !/Loading/.test(document.querySelector("[data-testid=balance-lines]").innerText)`);
+      check(`${w}: a figure drills to its ledger lines`, (await text(page, "[data-testid=balance-lines]")).includes("Fuel card statement"));
+      check(`${w}: balances have no overflow`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({ path: path.join(OUT, `balances-account-${w}.png`), fullPage: true });
+    }
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.goto(main);
+    await page.waitForSelector("[data-testid=sample]");
 
     // Sample and evidence pack
     await page.type("input[aria-label=Seed]", "777");

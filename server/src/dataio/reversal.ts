@@ -63,7 +63,7 @@ export const reversalType = (): ImportType => ({
       if (!d) throw new JourneyError(`${r.raw.Document} cannot be found`, 409);
       const lines = (await c.query("SELECT seg2, seg3, seg4, seg5, seg6, seg7, seg8, job_id, debit, credit FROM fm.ledger_entries WHERE entry_group = $1 ORDER BY seq", [d.group])).rows;
       const entryGroup = await post(c, {
-        reason: `Reversal of ${d.number}: ${r.raw.Reason}`, userId: ctx.id, deviceId: ctx.device, entityId: ctx.entityId, reversesGroup: d.group,
+        type: "as reversed", reason: `Reversal of ${d.number}: ${r.raw.Reason}`, userId: ctx.id, deviceId: ctx.device, entityId: ctx.entityId, reversesGroup: d.group,
         lines: lines.map((l) => ({ account: l.seg2, debit: l.credit, credit: l.debit, costCentre: l.seg3, location: l.seg4, serviceLine: l.seg5, subAnalysis: l.seg6, contractOrJob: l.seg7, intercompany: l.seg8, jobId: l.job_id })),
       });
       await c.query(

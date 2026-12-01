@@ -160,6 +160,7 @@ These controls exist only when `DEMO_MODE=true`. They sit behind the settings ic
 | What you see | What is mocked | How it works in the demo | In production |
 |---|---|---|---|
 | Northgate FM Ireland Ltd, its customers, sites, staff and VAT number | All made up, including Eircodes, company (CRO) numbers and VAT numbers. | The Ireland seed step (`server/src/seed/ireland.ts`) builds a year of history with the same generators as the UK. | The real Irish company's records. |
+| Accounting periods | None. Balances are by calendar month of posting, and no month is closed. | A posting's month is the London month it was posted in. | Periods with opening and closing, and a year end. |
 | EUR to GBP exchange rates | Synthetic: a gentle random walk around 0.85. | One rate a day in `fx_rates`; group figures convert each posting at its day's rate. | A daily reference-rate feed (for example a central bank or the bank's own rates), loaded through Data IO. |
 | Irish euro prices for parts | The UK catalogue price × 1.18. | Irish van stock and purchases are costed in euro. | An Irish price list from Irish suppliers. |
 | Irish VAT | One rate (13.5%) for all repair and maintenance work. | Stored on the company; applied to every Irish invoice. | Rates by supply type, reverse charge rules and Revenue (ROS) returns, set up with an Irish accountant. |

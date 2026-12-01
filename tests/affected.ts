@@ -39,6 +39,7 @@ export const RULES: [RegExp, Affected | "all"][] = [
   [/^server\/src\/demo\//, t("demo-controls fraud-audit building fleet-misuse", "audit building responsive")],
   [/^server\/src\/modules\.ts$/, t("modules", "modules responsive")],
   [/^server\/src\/tools\//, NONE],
+  [/^server\/src\/ledger\/balances\.ts$/, t("balances fraud-audit dataio-export", "audit responsive")],
   // the demo data: each module's own step; the shared steps affect everything
   [/^server\/src\/seed\/dataio-(load|master|finance|export)\.ts$/, t(`${SEEDED} dataio dataio-master dataio-finance dataio-reversal dataio-export`, "data-io responsive")],
   [/^server\/src\/seed\/dataio\.ts$/, t(`${SEEDED} dataio dataio-master ledger fleet-misuse entities`, "data-io responsive")],
@@ -50,6 +51,7 @@ export const RULES: [RegExp, Affected | "all"][] = [
   // web: no unit tests; the browser checks that open those screens, and every screen at each width
   [/^web\/src\/dataio\//, t("", "data-io responsive")],
   [/^web\/src\/(segments|registry)\//, t("", "data-io responsive")],
+  [/^web\/src\/ledger\//, t("", "audit responsive")],
   [/^web\/src\/access\//, t("", "responsive")],
   [/^web\/src\/fleet\//, t("", "van-view engineer responsive")],
   [/^web\/src\/engineer\//, t("", "engineer side-by-side building streams responsive")],

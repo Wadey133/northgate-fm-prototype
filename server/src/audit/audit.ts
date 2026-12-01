@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import type pg from "pg";
 import { invoiceDetail } from "../billing/manager.js";
 import { logExport, safeCsv } from "../dataio/exports.js";
+import { verifyBalances } from "../ledger/balances.js";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const VIEWER = { id: "00000000-0000-0000-0000-000000000000", name: "Auditor (read-only)", role: "finance" as const, approveScope: null, approveSecond: false, device: "", entityId: null, entityCode: null, currency: null };
@@ -232,7 +233,9 @@ export function auditRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool)
       }
       chains.push({ table, rows: v.rows_checked, valid: v.valid, firstBadSeq: v.first_bad_seq, problem: v.problem, broken });
     }
-    return { valid: chains.every((c) => c.valid), total: chains.reduce((s, c) => s + Number(c.rows), 0), chains, checkedAt: new Date().toISOString(), durationMs: Date.now() - t0 };
+    // A second, independent check: the balances the database keeps must equal the ledger as it stands.
+    const balances = await verifyBalances(read);
+    return { valid: chains.every((c) => c.valid) && balances.valid, balances, total: chains.reduce((s, c) => s + Number(c.rows), 0), chains, checkedAt: new Date().toISOString(), durationMs: Date.now() - t0 };
   });
 
   const sample = async (seedRaw: unknown, asAtRaw: unknown) => {

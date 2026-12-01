@@ -18,6 +18,7 @@ interface Overview {
 interface LedgerRow { seq: number; posted_at: string; account_code: string; account_name: string; code: string; debit: number; credit: number; entity_code: string; currency: string; reason: string; posted_by: string; invoice_number: string | null; job_reference: string | null; hash: string }
 interface Verify {
   valid: boolean; total: number; checkedAt: string; durationMs: number;
+  balances: { rows: number; valid: boolean; differences: number; problem: string | null };
   chains: { table: string; rows: number; valid: boolean; firstBadSeq: number | null; problem: string | null; broken: { data: Record<string, unknown>; stored_hash: string; recomputed_hash: string; invoiceNumber: string | null } | null }[];
 }
 interface SampleRow { number: string; customer: string; site: string; status: string; gross: number; issueDate: string; jobs: string[]; result: string; passed: number; failed: number; checks: { name: string; status: string; detail: string }[] }
@@ -144,7 +145,7 @@ export function Auditor() {
       <ErrorNote message={error} />
 
       <div className="mb-6 grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
-        <Section title="Integrity" aside={<span className="text-xs text-mist-400">job events and ledger</span>}>
+        <Section title="Integrity" aside={<span className="text-xs text-mist-400">job events, ledger and balances</span>}>
           {!verify && !verifying && <p className="mb-4 text-sm text-mist-300">Recompute the SHA-256 chain over every job event and ledger entry, from the very first record, and compare it with what was stored.</p>}
           {verifying && <p className="mb-4 flex items-center gap-3 text-sm text-mist-300"><span className="size-4 animate-spin rounded-full border-2 border-ink-600 border-t-teal-400" />Recomputing every hash…</p>}
           {verify?.valid && (
@@ -152,14 +153,20 @@ export function Auditor() {
               <Seal />
               <div>
                 <p className="text-lg font-semibold text-teal-400">All {verify.total.toLocaleString("en-GB")} records verified: complete and unaltered</p>
-                <p className="text-xs text-mist-400">{verify.chains.map((c) => `${c.rows.toLocaleString("en-GB")} ${c.table.replace("_", " ")}`).join(" · ")} · {(verify.durationMs / 1000).toFixed(2)} s · {dateTime(verify.checkedAt)}</p>
+                <p className="text-xs text-mist-400">{verify.chains.map((c) => `${c.rows.toLocaleString("en-GB")} ${c.table.replace("_", " ")}`).join(" · ")} · {verify.balances.rows.toLocaleString("en-GB")} balances agree with the ledger · {(verify.durationMs / 1000).toFixed(2)} s · {dateTime(verify.checkedAt)}</p>
               </div>
+            </div>
+          )}
+          {verify && !verify.balances.valid && (
+            <div className="mb-4 rounded-xl border border-rose-400/50 bg-rose-400/10 p-4 text-sm" data-testid="balances-broken">
+              <p className="text-base font-semibold text-rose-400">The ledger no longer equals its balances</p>
+              <p className="mt-1 break-words text-mist-200">{verify.balances.problem}{verify.balances.differences > 1 ? ` (and ${verify.balances.differences - 1} more)` : ""}. The balances are kept separately as each entry is posted, so this is a second alarm.</p>
             </div>
           )}
           {verify && !verify.valid && verify.chains.filter((c) => !c.valid).map((c) => (
             <div key={c.table} className="mb-4 rounded-xl border border-rose-400/50 bg-rose-400/10 p-4 text-sm" data-testid="verify-broken">
               <p className="text-base font-semibold text-rose-400">Integrity break in {c.table.replace("_", " ")} at record #{c.firstBadSeq}</p>
-              <p className="mt-1 text-mist-200">{c.problem}. The {c.rows.toLocaleString("en-GB")} records before it verify; this one was changed outside the platform.</p>
+              <p className="mt-1 text-mist-200">{c.problem}. The {Math.max(0, (c.firstBadSeq ?? c.rows + 1) - 1).toLocaleString("en-GB")} records before it verify; this one was changed outside the platform.</p>
               {c.broken && (
                 <dl className="mt-3 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
                   {"debit" in c.broken.data && <><dt className="text-mist-400">Row now says</dt><dd>account {String(c.broken.data.seg2 ?? c.broken.data.account_code)} · Dr {money(Number(c.broken.data.debit))} · Cr {money(Number(c.broken.data.credit))} · {String(c.broken.data.reason)}</dd></>}

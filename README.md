@@ -254,6 +254,15 @@ Every ledger posting and invoice line carries the eight segments; the account co
 - **After upgrading without a reset,** link the suppliers first: parts collections, fuel statements and van repairs are refused until their supplier has an organisation. A demo reset does it.
 - **Trial balance** (Auditor): by natural account per company, or the group in pounds. Press an account to drill down by any other segment, and a row to see its postings.
 
+## Account balances
+
+`account_balances` holds one row per month, company, journal type and eight-segment combination: debits, credits and the number of ledger lines, in the company's own currency. A trigger adds each ledger line as it is posted, in the same transaction; nobody else can write it, the app or the owner (the owner can remake it with `fm.rebuild_balances()`).
+
+- **Journal types** (`journal_types`, `ledger_entries.journal_type`): sales invoices SAL, receipts REC, purchase invoices PUR, payments PAY, fuel FUE, parts and stock STK, fleet repairs FLT, journals JNL. Set by whatever makes the posting (`ledger/post.ts`); a new line without one is refused; a posting has one; a reversal takes the original's. Rows from before migration 025 keep their fingerprint and take their type from their wording (`fm.old_journal_type()`).
+- **Proof:** `fm.verify_balances()` compares every balance with the ledger both ways. It is part of Verify integrity (Auditor and Data pages). A row changed directly in the database breaks both the hash chain and the balances: two separate alarms. To see it, use the hidden demo control on the Auditor screen.
+- **Balances page** (`/data/balances`, for `ledger.read`): a company's accounts between two months, one account by month and by any segment, down to its ledger lines. Also an export.
+- Evidence still comes from the ledger itself: the trial balance, packs and Board figures do not read the balances. There is no pounds column, because a monthly total cannot convert each posting at its own day's rate: group figures come from the ledger.
+
 ## Data IO: importing files
 
 Outside data (fuel card statements, exchange rates) and master data files come in through one safe route at `/data/imports` (the **Imports** button on the Data page). It is a module, switchable in the settings panel.
@@ -393,6 +402,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `022_data_io_master.sql` | Data IO master data (19b): five more file types on `import_batches`; `import_rows` gains what each row did and the record it made (set once, at the load); `fm.import_subject()` lists every type by name and refuses an unknown one |
 | `023_data_io_finance.sql` | Data IO finance (19c): write-once `purchase_invoices` (NGP-), `purchase_invoice_lines` and `journals` (JNL-), each naming the posting it made and checked against it at commit; the two file types; approvals above the limit and of journals checked in the database. `ledger_entries` is unchanged |
 | `024_data_io_reversals_exports.sql` | Data IO reversals, exports and archive (19d): write-once `document_reversals`, checked to be the exact opposite at commit; `import_batches.reverses_batch` and `posting_group`; three unique constraints become "once unless reversed" triggers; `fuel_card_live`; append-only `import_archive_actions`; write-once `export_jobs` and `export_files`; the hash-chained `export_events` (the ninth chain); the capability `batch.archive` |
+| `025_account_balances.sql` | Account balances (20a): `journal_types` and `ledger_entries.journal_type` with fingerprint version 4 (earlier rows verify unchanged), `account_balances` kept by a trigger and guarded, `fm.verify_balances()`, `fm.rebuild_balances()`; `ledger_lines` gains `journal_type` |
 
 ### Integrity rules enforced by the database
 
