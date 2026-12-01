@@ -54,10 +54,13 @@ describe("seeded F3a data", () => {
 
   it("raises exactly the planted cases, a few already explained", async () => {
     const rows = await q(`SELECT alert_type, status, count(*)::int n FROM alerts WHERE alert_type IN ('fraud_van_fuel', 'fraud_van_private_miles', 'fraud_van_stock_gap', 'fraud_van_theft') GROUP BY 1, 2 ORDER BY 1, 2`);
-    expect(rows).toEqual([
+    // For the first ten weeks of a tax year nobody has driven enough private miles yet, so that count is not checked then.
+    const [ty] = await q(`SELECT (d - make_date(extract(year FROM d)::int - CASE WHEN to_char(d, 'MMDD') < '0406' THEN 1 ELSE 0 END, 4, 6))::int days FROM (SELECT (now() AT TIME ZONE 'Europe/London')::date d) x`);
+    const early = ty.days < 70;
+    expect(rows.filter((r) => !early || r.alert_type !== "fraud_van_private_miles")).toEqual([
       { alert_type: "fraud_van_fuel", status: "open", n: 9 },
       { alert_type: "fraud_van_fuel", status: "resolved", n: 2 },
-      { alert_type: "fraud_van_private_miles", status: "open", n: 8 },
+      ...(early ? [] : [{ alert_type: "fraud_van_private_miles", status: "open", n: 8 }]),
       { alert_type: "fraud_van_stock_gap", status: "open", n: 1 },
       { alert_type: "fraud_van_theft", status: "resolved", n: 1 },
     ]);
@@ -171,7 +174,7 @@ describe("camera footage retention", () => {
 });
 
 describe("a fuel card purchase that doesn't fit the van", () => {
-  it("is flagged once its statement is approved", async () => {
+  it("is flagged once its statement is loaded", async () => {
     const { headers, rows } = parseCsv((await get("/api/imports/samples/fuel_card_uk")).body);
     // The first row becomes shop items (its totals still add up).
     rows[0]!["Product"] = "Shop";
@@ -179,8 +182,10 @@ describe("a fuel card purchase that doesn't fit the van", () => {
     const content = toCsv(headers, rows.map((r) => headers.map((h) => r[h] ?? "")));
     const up = await server.inject({ method: "POST", url: "/api/imports", headers: { "x-device-id": "desktop-helpdesk-02" }, payload: { type: "fuel_card_uk", fileName: "statement.csv", content, actingUserId: people["Joanne Kettlewell"] } });
     expect(up.statusCode).toBe(201);
-    const ok = await server.inject({ method: "POST", url: `/api/imports/${up.json().id}/approve`, headers: { "x-device-id": "laptop-gm-01" }, payload: { actingUserId: people["Gareth Milburn"] } });
-    expect(ok.statusCode).toBe(200);
+    const step = async (path: string, who: string, body: Record<string, unknown> = {}) => expect((await server.inject({ method: "POST", url: `/api/imports/${path}`, headers: { "x-device-id": "laptop-gm-01" }, payload: { actingUserId: people[who], ...body } })).statusCode).toBe(200);
+    await step(`${up.json().id}/exclude`, "Gareth Milburn", { rows: "all", reason: "To be corrected by the provider" });
+    await step(`${up.json().id}/approve`, "Gareth Milburn");
+    await step("load", "Daniel Ibbotson", { term: up.json().reference });
     const raised = await runRules(db.app, null, VAN_RULES);
     expect(raised.fraud_van_fuel).toBe(1);
     const [a] = await q(`SELECT a.evidence FROM alerts a JOIN fuel_card_transactions t ON a.dedupe_key = 'van_fuel:' || t.id WHERE t.provider_ref = $1`, [ref]);

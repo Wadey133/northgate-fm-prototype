@@ -157,6 +157,8 @@ export async function headlines(board: pg.Pool, entity: string | null = null) {
            (SELECT count(*)::int FROM jobs WHERE scheduled_start::date = current_date AND status <> 'cancelled' AND ($1::text IS NULL OR entity_code = $1)) AS scheduled_today,
            (SELECT round(100.0 * avg(v.fixed_first_time::int), 1) FROM reactive_visits v JOIN jobs j USING (job_id) WHERE v.completed_at >= date_trunc('month', current_date) AND ($1::text IS NULL OR j.entity_code = $1)) AS ftf_month,
            (SELECT count(*)::int FROM reactive_visits v JOIN jobs j USING (job_id) WHERE v.completed_at >= date_trunc('month', current_date) AND ($1::text IS NULL OR j.entity_code = $1)) AS reactive_month,
+           (SELECT round(100.0 * avg(v.fixed_first_time::int), 1) FROM reactive_visits v JOIN jobs j USING (job_id) WHERE v.completed_at >= date_trunc('month', current_date) - interval '1 month' AND v.completed_at < date_trunc('month', current_date) AND ($1::text IS NULL OR j.entity_code = $1)) AS ftf_last,
+           (SELECT count(*)::int FROM reactive_visits v JOIN jobs j USING (job_id) WHERE v.completed_at >= date_trunc('month', current_date) - interval '1 month' AND v.completed_at < date_trunc('month', current_date) AND ($1::text IS NULL OR j.entity_code = $1)) AS reactive_last,
            (SELECT currency FROM legal_entities WHERE entity_code = $1) AS currency`, [entity]);
   const h = r.rows[0];
   return {
@@ -165,8 +167,10 @@ export async function headlines(board: pg.Pool, entity: string | null = null) {
     revenueLastMonth: Number(h.revenue_last_month ?? 0),
     jobsCompletedToday: h.completed_today,
     jobsScheduledToday: h.scheduled_today,
-    firstTimeFixRate: h.ftf_month === null ? null : Number(h.ftf_month),
-    reactiveVisitsThisMonth: h.reactive_month,
+    // Before the month's first reactive visit is completed, last month's figure, labelled as such.
+    firstTimeFixRate: (h.ftf_month ?? h.ftf_last) === null ? null : Number(h.ftf_month ?? h.ftf_last),
+    firstTimeFixPeriod: h.ftf_month === null && h.ftf_last !== null ? ("last_month" as const) : ("this_month" as const),
+    reactiveVisits: (h.ftf_month === null && h.ftf_last !== null ? h.reactive_last : h.reactive_month) as number,
   };
 }
 

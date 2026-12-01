@@ -513,13 +513,37 @@ Give me a short plan first.
 
 Decisions made when it was built: damage marks sit in the middle of a panel, because the records hold six areas and no exact spot; a tyre repair or defect that names no tyre shows on all four; handover damage the latest inspection also found on that panel is counted once; the width check uses reduced motion, so it sees the flat drawing, and e2e:van-view covers the 3D. Found and fixed with it: each page's live stream holds one of the browser's six connections to a site, and pages you had left kept theirs, so a few pages or tabs could make the next one wait for ever. The stream is now let go when a page is left or its tab has been hidden for 20 seconds, and reopened, with a refresh, on return (e2e:streams).
 
+## Prompt 19a: Data IO version 3, the load step
+
+Built 1 December 2026, the first of four steps of Data IO version 3 (Part 2 of the document, Option 3).
+
+```text
+Make loading its own step in Data IO: stage, approve, then a loader loads by batch number or load reference.
+
+- Staging takes an optional load reference (3 to 50 characters, not starting IMP-, unique among live batches whatever the case; free again once a batch is rejected or failed).
+- A batch loads whole or not at all. Before approving, every failed row is excluded by the approver with a reason (one or all), or the batch is rejected and fixed in a new one. Only failed rows can be excluded. The uploader can't exclude, approve or reject. Approving loads nothing.
+- Waiting to load lists approved batches, oldest first. Search by batch number, load reference or file name.
+- A Transaction loader (batch.load_transaction) enters one term, exact match; none or several loads nothing. Show the batch, rows, exclusions, totals and approver; confirm. Load in one transaction and record what was typed. Check the rows again first: if any now fails, load nothing and mark the batch failed with the reason. Loading twice (even at once) changes nothing. Postings are in the loader's name. One person may approve and load if they hold both roles.
+- Schema (explain it first): import_batches (load reference, loader, what they typed, failure reason, statuses approved and failed), import_rows (excluded by, when, why), import_events (row_excluded, failed, lookup_term), with the import log's fingerprint versioned so existing rows verify without being rewritten. Triggers enforce the order of the steps and the capability for each. Batches loaded before show their approver as loader.
+- The fuel card and exchange rate files move to it.
+- Seed, in its own step and random stream: one approved interim statement waiting to load, with two excluded rows. Prove the upgrade on the running database: hashes and totals the same before and after.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: batch numbers stay IMP-; a batch can be rejected by an approver until it is loaded; a load refused for something fixable (a fuel supplier not linked) leaves the batch waiting, and only rows that no longer pass mark it failed; the loader posts what was approved, the second check only decides whether it may load; screens follow the import log live. Seed fingerprint: only import_batches, import_files, import_rows and import_events change (for 1 December 2026: one more batch and file, 16 rows and 4 log entries; the new loader columns on past batches); every other table is the same. After an upgrade without a reset there is no seeded batch waiting.
+
+Fixed with it, found by a run on 1 December 2026 (the same checks failed on the code before 19a): (1) the planted fuel cases were counted back from last month, whose statement is not imported until the 3rd or later, so early in a month five were missing; they now count back from the latest statement imported. (2) An ordinary driver could by chance pass the private-miles allowance (1,122 on 1 December); only the planted drivers can now. (3) The Board's first-time fix rate was empty on the 1st; until the month's first reactive visit is completed it shows last month's figure, labelled. Seed fingerprint: for 24 November 2026 no table changes; for 25 November only van_mileage_days; for 1 December van_mileage_days, fuel_card_transactions, ledger_entries (same number of rows), the import tables, and fx_rates (the import's id).
+
 ---
 
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 19: Data IO version 3** (Part 2, Option 3). A separate manual load by batch number or load reference by the Master data or Transaction loader; new subjects (segment values, master data, journals, sales and purchase invoices); reversal batches; logged exports; purchase invoices numbered NGP-; archive or purge after a load. The ODBC worker stays planned.
+- **Prompt 19b: Data IO, master data and segment values** (migration 022). New file types for the registry and the segment value lists, staged, approved and loaded with the master data capabilities (the Master data loader loads). Add each type to `fm.import_subject()`.
+- **Prompt 19c: Data IO, journals and purchase invoices** (023), purchase invoices numbered NGP-. Imported **sales** invoices are left out until the owner decides, because every invoice line must cite a job event or stock movement.
+- **Prompt 19d: Data IO, reversals, exports and archive** (024). Reversal batches where the data allows; logged exports (`export_jobs`, and `export_events` as the ninth chain); archive hides a batch and purges nothing (new capability `batch.archive`). The ODBC worker stays planned.
 - **Prompt 20a: the balances table** (Part 1). account_balances: one row per month, journal type and segment combination, kept by a database trigger, with a check in Verify integrity that proves it matches the ledger.
 - **Prompt 20b: sunburst charts.** One segment and one account type at a time, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together. Needs 18 and 20a.
 - **Prompt 20c: left and right segment rules** between neighbouring segments, checked at posting and loaded through Data IO.

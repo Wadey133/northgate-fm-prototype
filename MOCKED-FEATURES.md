@@ -147,10 +147,10 @@ These controls exist only when `DEMO_MODE=true`. They sit behind the settings ic
 
 | What you see | What is mocked | How it works in the demo | In production |
 |---|---|---|---|
-| Fuel card providers, their statement layouts and the cards | Made up: Northway Fuel Services (UK) and Lirra Fuel Cards (Ireland), their columns, forecourts, prices and card numbers. | Six months of statements are generated and seeded as loaded imports. The sample download builds a file from the live cards plus bad rows. Files are uploaded by hand. | Each provider's real statement or API feed, fetched on a schedule (SFTP or API), with the provider's own layout mapped once. |
+| Fuel card providers, their statement layouts and the cards | Made up: Northway Fuel Services (UK) and Lirra Fuel Cards (Ireland), their columns, forecourts, prices and card numbers. | Six months of statements are generated and seeded as loaded imports (loaded by their approver), and one interim statement as approved and waiting to load. The sample download builds a file from the live cards plus bad rows. Files are uploaded by hand. | Each provider's real statement or API feed, fetched on a schedule (SFTP or API), with the provider's own layout mapped once. |
 | Irish fuel VAT | One rate (23%) on every Irish fuel line. | Applied when the Irish sample and history are generated. | Rates and reclaim rules per product, set up with an Irish accountant. |
 | Exchange rate files | The rates are the synthetic ones from slice 8, recorded as one past import (IMP-000000). | New days can be loaded from the sample file. | A daily reference-rate feed loaded automatically, still checked and logged the same way. |
-| "Acting as" on the imports screen | No sign-in. | Picks the helpdesk, finance or fleet manager person; the two-person rule uses it. | Single sign-on, with import rights by role. |
+| "Acting as" on the imports screen | No sign-in. | Picks the person who stages, approves or loads; the database checks their role at each step. | Single sign-on, with import rights by role. |
 
 ## Companies and currencies
 

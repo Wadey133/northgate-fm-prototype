@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
-import { approveImport, importActor, importDetail, importFile, importPeople, listImports, rejectImport, sampleFile, stageImport } from "./service.js";
+import { approveImport, excludeRows, importActor, importDetail, importFile, importPeople, listImports, loadBatch, lookupBatch, rejectImport, sampleFile, stageImport } from "./service.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type Body = Record<string, unknown>;
@@ -18,12 +18,41 @@ function handle(reply: FastifyReply, err: unknown) {
 }
 
 export function dataIoRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool) {
-  app.get("/api/imports", async () => ({ ...(await listImports(read)), people: await importPeople(read) }));
+  app.get<{ Querystring: { q?: string } }>("/api/imports", async (req) => ({ ...(await listImports(read, String(req.query.q ?? ""))), people: await importPeople(read) }));
+
+  // Load: look a batch up by its batch number or load reference, then confirm. (Before /:id, so the word is not an id.)
+  app.get<{ Querystring: { term?: string } }>("/api/imports/lookup", async (req, reply) => {
+    try {
+      return await lookupBatch(read, String(req.query.term ?? ""));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.post<{ Body: Body }>("/api/imports/load", async (req, reply) => {
+    try {
+      return await loadBatch(write, await importActor(write, req.body?.actingUserId, deviceIdOf(req)), String(req.body?.term ?? ""));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string }; Body: Body }>("/api/imports/:id/exclude", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Import not found" });
+    const rows = req.body?.rows;
+    const list = Array.isArray(rows) && rows.length && rows.every((n) => Number.isInteger(n)) ? (rows as number[]) : rows === "all" ? "all" : null;
+    if (!list) return reply.code(422).send({ error: "Choose the rows to exclude" });
+    try {
+      return await excludeRows(write, await importActor(write, req.body?.actingUserId, deviceIdOf(req)), req.params.id, list, String(req.body?.reason ?? ""));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
 
   app.post<{ Body: Body }>("/api/imports", async (req, reply) => {
     try {
       const actor = await importActor(write, req.body?.actingUserId, deviceIdOf(req));
-      const r = await stageImport(write, actor, { type: String(req.body?.type ?? ""), fileName: String(req.body?.fileName ?? ""), content: String(req.body?.content ?? "") });
+      const r = await stageImport(write, actor, { type: String(req.body?.type ?? ""), fileName: String(req.body?.fileName ?? ""), content: String(req.body?.content ?? ""), loadReference: String(req.body?.loadReference ?? "") });
       return reply.code(201).send(r);
     } catch (err) {
       return handle(reply, err);

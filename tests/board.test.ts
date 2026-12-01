@@ -187,7 +187,10 @@ describe("headline figures", () => {
     expect(group.currency).toBe("GBP");
     expect(group.revenueThisMonth).toBeCloseTo(Number(rev) + Number(ieGbp), 2);
     expect(h1.jobsCompletedToday).toBe(0);
-    expect(h1.firstTimeFixRate).toBeGreaterThan(0);
+    expect(h1.firstTimeFixRate).toBeGreaterThan(0); // also on the 1st: last month's, until a visit is completed
+    const [v] = (await db.owner.query(`SELECT count(*) FILTER (WHERE v.completed_at >= date_trunc('month', current_date))::int n, count(*) FILTER (WHERE v.completed_at >= date_trunc('month', current_date) - interval '1 month' AND v.completed_at < date_trunc('month', current_date))::int l
+      FROM board.reactive_visits v JOIN board.jobs j USING (job_id) WHERE j.entity_code = 'NGFM-UK'`)).rows;
+    expect(h1).toMatchObject({ firstTimeFixPeriod: v.n ? "this_month" : "last_month", reactiveVisits: v.n || v.l });
     const jobs = (await app.inject({ method: "GET", url: "/api/engineer/today" })).json().jobs;
     await completeJob(app, jobs[0].id, { parts: [{ code: "NG-BLR-0101", qty: 1 }] });
     const h2 = (await app.inject({ method: "GET", url: "/api/board/headlines" })).json();

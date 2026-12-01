@@ -15,6 +15,7 @@ import { seedBuilding } from "./building.js";
 import { seedFleet } from "./fleet.js";
 import { seedIreland } from "./ireland.js";
 import { seedDataIo } from "./dataio.js";
+import { seedDataIoLoad } from "./dataio-load.js";
 import { seedFleetMisuse } from "./fleet-misuse.js";
 import { seedFleetInspections } from "./fleet-inspections.js";
 import { seedAccess } from "./access.js";
@@ -40,7 +41,8 @@ export const SEED_STEPS: { module: string; run: (ctx: SeedContext) => void }[] =
   { module: "access", run: seedAccess }, // roles and capabilities, every person's roles, Superusers and the access log (after everyone else's people)
   { module: "registry", run: seedRegistry }, // master data registry: source copies, organisations, exceptions (after every module's records)
   { module: "segments", run: seedSegments }, // part 3a: a project and a retired service line (the lists and the codes come from the database)
-  { module: "ledger", run: seedLedger }, // part 3b: re-codes every ledger row to its segments (last: it reads every module's postings)
+  { module: "ledger", run: seedLedger }, // part 3b: re-codes every ledger row to its segments (it reads every module's postings)
+  { module: "dataio_load", run: seedDataIoLoad }, // 19a: one approved batch waiting for a loader (posts nothing)
 ];
 
 /** opts.skip leaves steps out (tests use it to prove a new step changes no existing data). */

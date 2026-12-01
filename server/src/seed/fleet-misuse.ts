@@ -103,6 +103,9 @@ export function seedFleetMisuse(ctx: SeedContext) {
       size: h ? rng.float(1.3, 1.8) : rng.float(0.5, 1.0),
     });
   }
+  // Only the planted drivers are on course to pass the allowance (1,000 miles a year): everyone else stays well under it.
+  const ordinaryCap = Math.max(190, Math.floor((900 * (today - taxStart)) / 365));
+  const privateSoFar = new Map<string, number>();
   const mileage: Row[] = [];
   for (const v of t.vans) {
     const vanId = String(v.id);
@@ -123,6 +126,11 @@ export function seedFleetMisuse(ctx: SeedContext) {
           commute = h.commute;
           if (rng.chance(h.weekday)) priv = Math.round(rng.int(2, 14) * h.size);
         } else if (rng.chance(h.weekend)) priv = Math.round(rng.int(5, 32) * h.size);
+      }
+      if (d && priv && !heavy.has(d.eng)) {
+        const sum = (privateSoFar.get(d.eng) ?? 0) + priv;
+        if (sum > ordinaryCap) priv = 0;
+        else privateSoFar.set(d.eng, sum);
       }
       const end = next - commute - priv;
       const start = end - business;

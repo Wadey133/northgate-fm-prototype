@@ -11,7 +11,7 @@ import { FraudAlerts } from "../alerts/FraudAlerts";
 
 interface Headlines {
   revenueThisMonth: number; revenueLastMonth: number; jobsCompletedToday: number; jobsScheduledToday: number;
-  firstTimeFixRate: number | null; reactiveVisitsThisMonth: number; aiConfigured: boolean; me: { name: string };
+  firstTimeFixRate: number | null; firstTimeFixPeriod: "this_month" | "last_month"; reactiveVisits: number; aiConfigured: boolean; me: { name: string };
   currency: string; entity: { code: string; name: string; currency: string } | null;
 }
 interface Answer {
@@ -201,7 +201,7 @@ export function Board() {
         <Tile label="Jobs completed today" value={h ? String(h.jobsCompletedToday) : "–"} pulse={pulse}
           caption={h ? `of ${h.jobsScheduledToday} scheduled · from engineers' departure events` : ""} />
         <Tile label="First-time fix rate" value={ftf === null || ftf === undefined ? "–" : `${ftf.toFixed(1)}%`} pulse={pulse}
-          caption={h ? `This month · ${h.reactiveVisitsThisMonth} reactive visits · no repeat within 30 days` : ""} />
+          caption={h ? `${h.firstTimeFixPeriod === "last_month" ? "Last month (none completed yet this month)" : "This month"} · ${h.reactiveVisits} reactive visits · no repeat within 30 days` : ""} />
       </div>
 
       <FraudAlerts scope="board" />

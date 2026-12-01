@@ -6,6 +6,7 @@
 // Fleet F3a plants a few purchases that don't fit the van (wrong fuel, shop items, more than a tank, far from the
 // van) for the misuse checks to find.
 //
+// These were loaded by their approver, before loading became its own step (Prompt 19a; see dataio-load.ts).
 // Seeded (historical) imports keep their file and log; their per-row staging records are not kept (download the
 // file to see every row). Imports made in the app keep every row and its checks.
 
@@ -138,10 +139,18 @@ export function seedDataIo(ctx: SeedContext) {
     { kind: "far_hours", ie: false, monthsAgo: 1 }, { kind: "far_hours", ie: false, monthsAgo: 2 }, { kind: "far_night", ie: false, monthsAgo: 1 },
     { kind: "shop", ie: true, monthsAgo: 2 },
   ];
+  // A month's statement is uploaded on the first working day from the 3rd of the next month, and approved that afternoon.
+  const uploadDay = (mo: { end: Day }) => {
+    let d = mo.end + 3;
+    while ([0, 6].includes(new Date(d * 86_400_000).getUTCDay())) d++;
+    return d;
+  };
+  // Months ago are counted from the latest statement imported so far, so early in a month the cases are still there.
+  const latestImported = months.findLastIndex((mo) => uploadDay(mo) < today);
   const planted = (mo: { start: Day; end: Day }, ie: boolean): { row: Row; csv: (string | number)[] }[] => {
     const out: { row: Row; csv: (string | number)[] }[] = [];
     const index = months.indexOf(mo);
-    for (const p of PLANTS.filter((x) => x.ie === ie && months.length - 1 - index === x.monthsAgo - 1)) {
+    for (const p of PLANTS.filter((x) => x.ie === ie && latestImported - index === x.monthsAgo - 1)) {
       const c = plantRng.pick(plantable(ie, p.kind === "wrong_fuel" ? true : p.kind === "petrol" || p.kind === "overfill" ? false : null));
       let day = plantRng.int(mo.start + 2, mo.end - 2);
       const sat = () => { while (new Date(day * 86_400_000).getUTCDay() !== 6) day++; };
@@ -216,8 +225,7 @@ export function seedDataIo(ctx: SeedContext) {
       const headers = [L.card, L.date, L.time, L.site, L.postcode, L.product, L.quantity, L.unitPrice, L.net, L.vat, L.gross, L.reg, L.odometer, L.ref];
       const bytes = Buffer.from(toCsv(headers, lines.map((l) => l.csv)), "utf8");
       const sha = createHash("sha256").update(bytes).digest("hex");
-      let upDay = mo.end + 3;
-      while ([0, 6].includes(new Date(upDay * 86_400_000).getUTCDay())) upDay++;
+      const upDay = uploadDay(mo);
       const upAt = londonInstant(upDay, 9 * 60 + rng.int(0, 60));
       const apAt = londonInstant(upDay, 14 * 60 + rng.int(0, 90));
       if (apAt >= now) continue;
@@ -227,7 +235,8 @@ export function seedDataIo(ctx: SeedContext) {
       lines.forEach((l, i) => Object.assign(l.row, { import_batch_id: batchId, row_no: i + 1, created_at: apAt }));
       t.import_batches.push({ id: batchId, reference, import_type: ie ? "fuel_card_ie" : "fuel_card_uk", entity_id: ie ? ENTITY.IE : ENTITY.UK, file_name: `${ie ? "lirra" : "northway"}-statement-${isoFromDay(mo.start).slice(0, 7)}.csv`,
         file_sha256: sha, status: "loaded", row_count: lines.length, ok_rows: lines.length - warnings, warning_rows: warnings, error_rows: 0, loaded_rows: lines.length,
-        uploaded_by: ppl.uploader.id, uploaded_at: upAt, uploaded_device: ppl.upDevice, decided_by: ppl.approver.id, decided_at: apAt, decided_device: ppl.apDevice, decision_note: null });
+        uploaded_by: ppl.uploader.id, uploaded_at: upAt, uploaded_device: ppl.upDevice, decided_by: ppl.approver.id, decided_at: apAt, decided_device: ppl.apDevice, decision_note: null,
+        load_reference: null, loaded_by: ppl.approver.id, loaded_at: apAt, loaded_device: ppl.apDevice });
       t.import_files.push({ batch_id: batchId, mime_type: "text/csv", size_bytes: bytes.length, sha256: sha, content: bytes, created_at: upAt });
       t.fuel_card_transactions.push(...lines.map((l) => l.row));
       const net = round2(lines.reduce((s, l) => s + Number(l.row.net), 0));
@@ -261,7 +270,8 @@ export function seedDataIo(ctx: SeedContext) {
   const fxApproved = new Date(fxAt.getTime() + 3 * 3_600_000);
   t.import_batches.unshift({ id: fxId, reference: "IMP-000000", import_type: "fx_rates", entity_id: null, file_name: "reference-rates-history.csv", file_sha256: fxSha, status: "loaded",
     row_count: t.fx_rates.length, ok_rows: t.fx_rates.length, warning_rows: 0, error_rows: 0, loaded_rows: t.fx_rates.length,
-    uploaded_by: people.UK.uploader.id, uploaded_at: fxAt, uploaded_device: people.UK.upDevice, decided_by: people.IE.approver.id, decided_at: fxApproved, decided_device: people.IE.apDevice, decision_note: null });
+    uploaded_by: people.UK.uploader.id, uploaded_at: fxAt, uploaded_device: people.UK.upDevice, decided_by: people.IE.approver.id, decided_at: fxApproved, decided_device: people.IE.apDevice, decision_note: null,
+    load_reference: null, loaded_by: people.IE.approver.id, loaded_at: fxApproved, loaded_device: people.IE.apDevice });
   t.import_files.unshift({ batch_id: fxId, mime_type: "text/csv", size_bytes: fxCsv.length, sha256: fxSha, content: fxCsv, created_at: fxAt });
   for (const r of t.fx_rates) { r.import_batch_id = fxId; r.source = "Import IMP-000000 (synthetic reference rates)"; }
   ev(fxId, "uploaded", fxAt, people.UK.uploader, people.UK.upDevice, { file_name: "reference-rates-history.csv", file_sha256: fxSha, rows: t.fx_rates.length, ok: t.fx_rates.length, warnings: 0, errors: 0 });
