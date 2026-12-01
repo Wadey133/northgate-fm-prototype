@@ -105,6 +105,12 @@ async function main() {
   if (staged.statusCode !== 201) throw new Error(`Import upload failed: ${staged.body}`);
   const waitingImport = await q("SELECT id FROM import_batches WHERE status = 'approved' LIMIT 1");
   const masterImport = await q("SELECT id FROM import_batches WHERE import_type = 'segment_values' LIMIT 1");
+  // Data IO finance: load the seeded purchase invoices, so a record page has something to show.
+  const daniel = await q("SELECT id FROM users WHERE display_name = 'Daniel Ibbotson'");
+  const helen = await q("SELECT id FROM users WHERE display_name = 'Helen Ackroyd'");
+  const bought = await server.inject({ method: "POST", url: "/api/imports/load", headers: { "x-device-id": "desktop-data-02" }, payload: { term: "SUPPLIERS-WEEK", actingUserId: daniel.id } });
+  if (bought.statusCode !== 200) throw new Error(`Purchase invoices did not load: ${bought.body}`);
+  const journalImport = await q("SELECT id FROM import_batches WHERE import_type = 'journals' LIMIT 1");
   const paul = await q("SELECT id FROM users WHERE display_name = 'Paul Ormerod'");
   const seededImport = await q("SELECT id FROM import_batches WHERE import_type = 'fuel_card_uk' AND status = 'loaded' ORDER BY uploaded_at DESC LIMIT 1");
 
@@ -141,6 +147,8 @@ async function main() {
     { name: "import-staged-own", url: `/data/imports/${staged.json().id}`, ready: "[data-testid=own-import]", storage: { "ngfm.importUser": joanne.id } },
     { name: "import-waiting", url: `/data/imports/${waitingImport.id}`, ready: "[data-testid=import-reference]" },
     { name: "import-master", url: `/data/imports/${masterImport.id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": paul.id } },
+    { name: "import-journals", url: `/data/imports/${journalImport.id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": helen.id } },
+    { name: "record-purchase-invoice", url: "/records/purchase-invoices/NGP-000001", ready: "[data-testid=finance-record]" },
     { name: "import-loaded", url: `/data/imports/${seededImport.id}`, ready: "[data-testid=import-reference]" },
     // Slice 8: the Irish company. Last, because they change the stored company and acting user.
     { name: "record-invoice-ie", url: `/records/invoices/${irishInvoice.invoice_number}` },

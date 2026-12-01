@@ -101,7 +101,7 @@ describe("who may take each step", () => {
     const b = (await upload("parts", [["NG-ZZZ-0001"], ["NG-WTR-0901"]])).json();
     await expect(db.app.query("UPDATE fm.import_batches SET status = 'approved', decided_by = $2, decided_at = now() WHERE id = $1", [b.id, people["Helen Ackroyd"]])).rejects.toThrow(/batch.approve_master/);
     await expect(db.app.query("UPDATE fm.import_rows SET effect = 'added', record_type = 'part', record_key = 'x' WHERE batch_id = $1 AND row_no = 2", [b.id])).rejects.toThrow(/recorded once|import_rows_effect/);
-    await expect(db.owner.query("SELECT fm.import_subject('journals')")).rejects.toThrow(/Unknown kind of import/);
+    await expect(db.owner.query("SELECT fm.import_subject('not_a_file_type')")).rejects.toThrow(/Unknown kind of import/);
     expect(await q("SELECT fm.import_subject('fx_rates') a, fm.import_subject('sites') b")).toEqual([{ a: "transaction", b: "master" }]);
   });
 });

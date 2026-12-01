@@ -38,11 +38,11 @@ describe("affected tests", () => {
   });
 
   it("a quick run keeps to the areas, and names what it leaves out", () => {
-    expect(affected(["db/migrations/023_x.sql", "server/src/dataio/service.ts"], all, true)).toEqual({ tests: ["dataio", "dataio-master", "fleet-misuse"], e2e: ["data-io", "responsive"], all: ["db/migrations/023_x.sql"] });
+    expect(affected(["db/migrations/023_x.sql", "server/src/dataio/service.ts"], all, true)).toEqual({ tests: ["dataio", "dataio-finance", "dataio-master", "fleet-misuse"], e2e: ["data-io", "responsive"], all: ["db/migrations/023_x.sql"] });
   });
 
   it("runs a few things for one area, nothing for documents, and a test for itself", () => {
-    expect(of("server/src/dataio/service.ts")).toMatchObject({ tests: ["dataio", "dataio-master", "fleet-misuse"], e2e: ["data-io", "responsive"] });
+    expect(of("server/src/dataio/service.ts")).toMatchObject({ tests: ["dataio", "dataio-finance", "dataio-master", "fleet-misuse"], e2e: ["data-io", "responsive"] });
     expect(of("web/src/board/Board.tsx")).toMatchObject({ tests: [], e2e: ["board", "responsive"] });
     expect(of("README.md", "docs/a.pdf", "start-demo.cmd")).toMatchObject({ tests: [], e2e: [], all: [] });
     expect(of("tests/ledger.test.ts")).toMatchObject({ tests: ["ledger"], e2e: [] });

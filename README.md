@@ -265,7 +265,7 @@ Outside data (fuel card statements, exchange rates) and master data files come i
 5. **Books.** A loaded fuel batch posts its total to the company's books in its currency, under the loader's name: fuel to 6410 (by each van's depot), reclaimable VAT to 2420, owed to the provider in 3110.
 6. **Record.** Each step (uploaded, excluded, approved, loaded with what the loader typed, rejected, failed) is in the import log, append-only and hash-chained like the job history (`import_events`, shown with the other chains on the Data page). Loaded fuel transactions and the files can't be changed: a correction comes in as a new import. Entries from before migration 021 keep their original fingerprint and still verify.
 
-Seeded: a fuel card for every van (only the last four digits are stored), up to six monthly statements per provider already loaded (about 1,500 UK transactions a month, loaded by their approver from before loading was its own step), the exchange rates as import IMP-000000, and one interim UK statement, staged by Joanne Kettlewell and approved by Helen Ackroyd, waiting to load as **NORTHWAY-INTERIM**. A segment values file, staged by Joanne, waits for the data steward's approval as **SEGMENTS-NEXT-YEAR**.
+Seeded: a fuel card for every van (only the last four digits are stored), up to six monthly statements per provider already loaded (about 1,500 UK transactions a month, loaded by their approver from before loading was its own step), the exchange rates as import IMP-000000, and one interim UK statement, staged by Joanne Kettlewell and approved by Helen Ackroyd, waiting to load as **NORTHWAY-INTERIM**. A segment values file, staged by Joanne, waits for the data steward's approval as **SEGMENTS-NEXT-YEAR**. A purchase invoice file waits to load as **SUPPLIERS-WEEK** and a journal file waits for approval as **MONTH-END**.
 
 ### Master data files
 
@@ -276,6 +276,17 @@ The same steps, for segment values, customers and suppliers, sites, parts and ce
 - Each row is checked by doing it and undoing it, so the page can say what loading would change. Once loaded, each row links to what it made, and the registry and segment logs name the loader, the batch and its approver.
 
 To try it: act as Paul Ormerod, open SEGMENTS-NEXT-YEAR, exclude the failed row and approve; then act as Rebecca Lund and load it.
+
+### Purchase invoices and journals
+
+One row per line, one company per file (`NGFM-UK` or `NGFM-IE`), in that company's currency. A document stands or falls whole: one bad row fails all its rows.
+
+- **Purchase invoices** are staged by an AP clerk (Maya Thornton) or an operator. The supplier is found by company number and must hold the supplier role; VAT must be a rate used in that country; totals must add up; the same supplier invoice can be entered once. A Finance supervisor approves; an invoice above the company's limit needs a Finance director. Loading numbers each `NGP-000001` on and posts its lines, the reclaimable VAT (2420) and what is owed (3110). Fuel, parts, stock and vehicle maintenance accounts are refused, because the fuel files, stock movements and fleet repairs already post them.
+- **Journals** are staged by a GL clerk (Leanne Garside) or an operator. Each balances and gives a reason. Debtors, creditors, VAT, bank, intercompany, stock and sales accounts are refused. Loading numbers each `JNL-000001` on.
+- Both post on the day they are loaded; the document's own date is kept as a record. Numbers have no gaps. `purchase_invoices`, `purchase_invoice_lines` and `journals` are write-once, and the database checks each document against its lines and its posting.
+- Each loaded row links to the document's record page (`/records/purchase-invoices/NGP-000001`, `/records/journals/JNL-000001`).
+
+To try it: act as Daniel Ibbotson and load **SUPPLIERS-WEEK**; then act as Helen Ackroyd, open **MONTH-END**, exclude the journal that does not balance and approve it, and load it as Daniel. Not built: paying the invoices, matching to orders, credit notes. Sales invoices are never imported: every sales line must cite a job event or stock movement.
 
 ### Trying a transaction file
 
@@ -366,6 +377,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `020_segmented_ledger.sql` | The segmented ledger (part 3b): `seg1` to `seg8` on `ledger_entries` and `invoice_lines`, `ledger_entries.reverses_group`, fingerprint version 3, `ledger_account_map` and the `ledger_lines` view, `location_points` and `sites.location_code`, `posting_suppliers`; `fm.derive_segments()` and the trigger that fills and checks every posting; `invoice_balances` and the Board's ledger views read `ledger_lines` |
 | `021_data_io_load.sql` | Data IO load step (19a): `import_batches` gains the load reference, the loader (who, when, device, what they typed), the failure reason and the statuses approved and failed; `import_rows` gains who excluded a row, when and why; triggers enforce the order of the steps and who may take each; `import_events` gains new entries and `lookup_term`, with a versioned fingerprint so earlier entries verify unchanged |
 | `022_data_io_master.sql` | Data IO master data (19b): five more file types on `import_batches`; `import_rows` gains what each row did and the record it made (set once, at the load); `fm.import_subject()` lists every type by name and refuses an unknown one |
+| `023_data_io_finance.sql` | Data IO finance (19c): write-once `purchase_invoices` (NGP-), `purchase_invoice_lines` and `journals` (JNL-), each naming the posting it made and checked against it at commit; the two file types; approvals above the limit and of journals checked in the database. `ledger_entries` is unchanged |
 
 ### Integrity rules enforced by the database
 

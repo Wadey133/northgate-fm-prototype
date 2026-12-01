@@ -1,7 +1,7 @@
 // Data IO (Prompt 13): import files from outside providers. Upload a file of a chosen type; every row is mapped and
 // checked; an approver excludes any failed rows with a reason, then approves or rejects; a loader loads an approved batch
 // by its batch number or load reference. Batches and their log update live.
-import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
@@ -9,7 +9,7 @@ import { Card, ErrorNote, Lock, PageSkeleton, Pill } from "../ui/kit";
 import { ago, dateTime } from "../manager/format";
 
 type Subject = "transaction" | "master";
-interface Person { id: string; name: string; role: string; entityCode: string | null; stages: Subject[]; approves: Subject[]; loads: Subject[] }
+interface Person { id: string; name: string; role: string; entityCode: string | null; stages: Subject[]; approves: Subject[]; loads: Subject[]; stageTypes: string[]; approveSecond: boolean; approveJournals: boolean }
 interface ImportType { code: string; label: string; description: string; headers: string[]; entityCode: string | null; subject: Subject }
 interface Batch {
   id: string; reference: string; type: string; typeLabel: string; subject: Subject; entityCode: string | null; fileName: string; fileSha256: string; status: "staged" | "approved" | "loaded" | "rejected" | "failed";
@@ -18,15 +18,23 @@ interface Batch {
   loadReference: string | null; excluded: number; failureReason: string | null; loadedBy: string | null; loadedAt: string | null; lookupTerm: string | null;
 }
 interface Change { effect: string; n: number }
-interface Found { import: Batch; changes: Change[]; toLoad: number; excluded: number; net: number | null; vat: number | null; gross: number | null; currency: "GBP" | "EUR" | null }
+interface Documents { noun: string; n: number; total: number; currency: "GBP" | "EUR"; overLimit: boolean }
+interface Found { documents: Documents | null; import: Batch; changes: Change[]; toLoad: number; excluded: number; net: number | null; vat: number | null; gross: number | null; currency: "GBP" | "EUR" | null }
 interface Row { rowNo: number; raw: Record<string, string>; outcome: "ok" | "warning" | "error"; messages: string[]; loaded: boolean; label: string | null; effect: string | null; recordType: string | null; recordKey: string | null; excludedReason: string | null; excludedBy: string | null }
-interface Detail { import: Batch; changes: Change[]; headers: string[]; rows: Row[]; totalRows: number; log: { seq: number; type: string; at: string; who: string; device: string; lookupTerm: string | null; payload: Record<string, unknown>; hash: string }[] }
+interface Detail { documents: Documents | null; import: Batch; changes: Change[]; headers: string[]; rows: Row[]; totalRows: number; log: { seq: number; type: string; at: string; who: string; device: string; lookupTerm: string | null; payload: Record<string, unknown>; hash: string }[] }
 
 const KEY = "ngfm.importUser";
 const ROLE: Record<string, string> = { scheduler: "Helpdesk", finance: "Finance director", fleet_manager: "Fleet manager", ap_clerk: "AP clerk", ar_clerk: "AR clerk", gl_clerk: "GL clerk", finance_supervisor: "Finance supervisor", dataio_operator: "Data IO operator", transaction_loader: "Transaction loader", data_steward: "Data steward", master_data_loader: "Master data loader" };
 const APPROVER: Record<Subject, string> = { transaction: "a Finance supervisor or director", master: "a data steward" };
 const LOADER: Record<Subject, string> = { transaction: "Transaction loader", master: "Master data loader" };
-const EFFECT: Record<string, string> = { added: "added", role_added: "given a new role", renamed: "renamed", retired: "retired", held: "already held" };
+const EFFECT: Record<string, string> = { added: "added", role_added: "given a new role", renamed: "renamed", retired: "retired", held: "already held", posted: "posted" };
+const documentText = (d: Documents) => `${d.n} ${d.noun}${d.n === 1 ? "" : "s"}, ${d.total.toLocaleString("en-GB", { style: "currency", currency: d.currency })}${d.noun === "journal" ? "" : " with VAT"}`;
+const RECORD: Record<string, (key: string) => { to: string; text: string }> = {
+  site: (k) => ({ to: `/sites/${k}`, text: "Open the site" }),
+  segment: (k) => ({ to: `/data/segments?slot=${k.split(":")[0]}&q=${encodeURIComponent(k.split(":")[1] ?? "")}`, text: k.split(":")[1] ?? "" }),
+  purchase_invoice: (k) => ({ to: `/records/purchase-invoices/${k}`, text: k }),
+  journal: (k) => ({ to: `/records/journals/${k}`, text: k }),
+};
 const changeText = (c: Change[]) => c.map((x) => `${x.n} ${EFFECT[x.effect] ?? x.effect}`).join(", ");
 const COMPANY: Record<string, string> = { "NGFM-UK": "UK", "NGFM-IE": "Ireland" };
 const STATUS: Record<string, { label: string; tone: "teal" | "amber" | "rose" | "neutral" }> = {
@@ -34,6 +42,18 @@ const STATUS: Record<string, { label: string; tone: "teal" | "amber" | "rose" | 
 };
 const LOG: Record<string, string> = { uploaded: "Uploaded", row_excluded: "Excluded", approved: "Approved", loaded: "Loaded", rejected: "Rejected", failed: "Load failed" };
 const OUTCOME: Record<string, { label: string; tone: "teal" | "amber" | "rose" }> = { ok: { label: "OK", tone: "teal" }, warning: { label: "Warning", tone: "amber" }, error: { label: "Error", tone: "rose" } };
+
+/** A finance row's amount, as it is in the file. */
+function RowAmount({ raw, type, currency }: { raw: Record<string, string>; type: string; currency: string }) {
+  const show = (v: string | undefined, after = "") => (v ? `${Number.isFinite(Number(v)) ? money(Number(v), currency) : v}${after}` : "");
+  const text = type === "journals" ? show(raw.Debit, " debit") || show(raw.Credit, " credit") : type === "purchase_invoices" ? show(raw.Total) : "";
+  return text ? <span className="font-mono text-sm">{text}</span> : null;
+}
+
+function RecordLink({ type, id }: { type: string; id: string }) {
+  const l = RECORD[type]?.(id) ?? { to: "/data/registry", text: "Open the registry" };
+  return <Link to={l.to} className={`ml-2 inline-flex min-h-11 items-center px-2 text-teal-400 ${RECORD[type] && type !== "site" ? "font-mono" : ""}`}>{l.text}</Link>;
+}
 
 function useImportUser(people: Person[]) {
   const [id, setId] = useState<string | null>(() => { try { return localStorage.getItem(KEY); } catch { return null; } });
@@ -130,7 +150,8 @@ function LoadBox({ actor, me, term, setTerm, onDone }: { actor: string | null; m
             <div><dt className="text-xs text-mist-400">{b.status === "loaded" ? "Rows loaded" : "Rows to load"}</dt><dd>{(b.loaded ?? found.toLoad).toLocaleString("en-GB")}</dd></div>
             <div><dt className="text-xs text-mist-400">Excluded</dt><dd>{found.excluded}</dd></div>
             {found.changes.length > 0 && <div className="col-span-2"><dt className="text-xs text-mist-400">What changes</dt><dd data-testid="load-changes">{changeText(found.changes)}</dd></div>}
-            {found.gross !== null && found.currency && <div><dt className="text-xs text-mist-400">Total with VAT</dt><dd>{money(found.gross, found.currency)}</dd></div>}
+            {found.documents && <div className="col-span-2"><dt className="text-xs text-mist-400">What it posts</dt><dd data-testid="load-documents">{documentText(found.documents)}</dd></div>}
+            {!found.documents && found.gross !== null && found.currency && <div><dt className="text-xs text-mist-400">Total with VAT</dt><dd>{money(found.gross, found.currency)}</dd></div>}
             <div><dt className="text-xs text-mist-400">Approved by</dt><dd>{b.decidedBy}</dd></div>
           </dl>
           {b.warnings > 0 && <p className="mt-2 text-xs text-amber-400">{b.warnings} row{b.warnings > 1 ? "s have" : " has"} a warning, kept with it.</p>}
@@ -179,7 +200,11 @@ export function Imports() {
   const [type, setType] = useState("fuel_card_uk");
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
-  const load = useCallback(() => getJson<{ imports: Batch[]; waiting: Batch[]; types: ImportType[]; people: Person[] }>(`/api/imports?q=${encodeURIComponent(search)}`).then(setData).catch((e: Error) => setError(e.message)), [search]);
+  const asked = useRef(0);
+  const load = useCallback(() => {
+    const n = ++asked.current; // only the newest question's answer is shown: replies can arrive out of order
+    return getJson<{ imports: Batch[]; waiting: Batch[]; types: ImportType[]; people: Person[] }>(`/api/imports?q=${encodeURIComponent(search)}`).then((r) => { if (n === asked.current) setData(r); }).catch((e: Error) => setError(e.message));
+  }, [search]);
   useEffect(() => { void load(); }, [load]);
   useLive((changes) => { if (changes.length === 0 || changes.some((c) => c.table === "import_batches")) void load(); });
   const [actor, setActor] = useImportUser(data?.people ?? []);
@@ -187,7 +212,7 @@ export function Imports() {
   if (error && !data) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /></div>;
   if (!data) return <PageSkeleton variant="list" label="Loading imports" />;
   const mine = data.people.find((p) => p.id === actor);
-  const types = data.types.filter((x) => !mine?.stages.length || mine.stages.includes(x.subject));
+  const types = data.types.filter((x) => !mine?.stageTypes.length || mine.stageTypes.includes(x.code));
   const t = types.find((x) => x.code === type) ?? types[0];
 
   const upload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -236,7 +261,7 @@ export function Imports() {
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <a href={`/api/imports/samples/${t?.code}`} className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-teal-400" data-testid="sample-link">Download a sample</a>
-            {mine && !mine.stages.length ? <p className="max-w-60 text-sm text-amber-400" data-testid="cannot-stage">{mine.name} doesn't stage files.</p> : <label className={`inline-flex min-h-11 cursor-pointer items-center rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 ${busy ? "opacity-60" : ""}`}>
+            {mine && !mine.stageTypes.length ? <p className="max-w-60 text-sm text-amber-400" data-testid="cannot-stage">{mine.name} doesn't stage files.</p> : <label className={`inline-flex min-h-11 cursor-pointer items-center rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 ${busy ? "opacity-60" : ""}`}>
               <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => void upload(e)} disabled={busy} data-testid="import-file" />
               {busy ? "Checking…" : "Upload CSV"}
             </label>}
@@ -268,7 +293,11 @@ export function ImportDetail() {
   const [busy, setBusy] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ kind: "reject" | "exclude"; rows: number[] | "all" } | null>(null);
   const [reason, setReason] = useState("");
-  const load = useCallback(() => getJson<Detail>(`/api/imports/${id}?filter=${filter}&offset=${offset}`).then(setD).catch((e: Error) => setError(e.message)), [id, filter, offset]);
+  const asked = useRef(0);
+  const load = useCallback(() => {
+    const n = ++asked.current;
+    return getJson<Detail>(`/api/imports/${id}?filter=${filter}&offset=${offset}`).then((r) => { if (n === asked.current) setD(r); }).catch((e: Error) => setError(e.message));
+  }, [id, filter, offset]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { getJson<{ people: Person[] }>("/api/imports").then((r) => setPeople(r.people)).catch(() => undefined); }, []);
   useLive((changes) => { if (changes.length === 0 || changes.some((c) => (c.table === "import_batches" && c.id === id) || c.table === "import_events")) void load(); });
@@ -328,11 +357,13 @@ export function ImportDetail() {
                 ? `${open} failed row${open > 1 ? "s" : ""} to settle first: a batch loads whole, so each failed row is excluded with a reason, or the batch is rejected and fixed in a new one.`
                 : b.ok + b.warnings === 0 ? "There are no good rows to load: reject the batch."
                 : `Approving passes ${(b.ok + b.warnings).toLocaleString("en-GB")} rows to a loader${b.warnings ? " (warnings are kept with them)" : ""}${b.excluded ? `, with ${b.excluded} excluded` : ""}. Nothing is loaded yet.`}</p>
+              {d.documents && d.documents.n > 0 && <p className="mt-2 text-sm" data-testid="documents">Loading would post {documentText(d.documents)}, dated the day it is loaded.</p>}
+              {d.documents?.overLimit && <p className="mt-2 text-sm text-amber-400" data-testid="over-limit">An invoice here is above the approval limit: a Finance director must approve it{me && !me.approveSecond && !mine && !cannot ? `, so ${me.name} can't` : ""}.</p>}
               {d.changes.length > 0 && <p className="mt-2 text-sm" data-testid="changes">Loading would make these changes: {changeText(d.changes)}.</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 {open > 0
                   ? <button onClick={() => setAsk({ kind: "exclude", rows: "all" })} disabled={blocked} className="min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="exclude-all">{open === 1 ? "Exclude the failed row" : `Exclude all ${open} failed rows`}</button>
-                  : <button onClick={() => void decide("approve")} disabled={blocked || b.ok + b.warnings === 0} className="min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="approve-import">{busy === "approve" ? "Approving…" : "Approve for loading"}</button>}
+                  : <button onClick={() => void decide("approve")} disabled={blocked || b.ok + b.warnings === 0 || (d.documents?.overLimit === true && me?.approveSecond === false)} className="min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="approve-import">{busy === "approve" ? "Approving…" : "Approve for loading"}</button>}
                 <button onClick={() => setAsk({ kind: "reject", rows: "all" })} disabled={blocked} className="min-h-11 rounded-full border border-ink-600 px-5 text-sm disabled:opacity-40" data-testid="reject-import">Reject</button>
               </div>
             </>
@@ -378,18 +409,15 @@ export function ImportDetail() {
               <Pill tone={OUTCOME[r.outcome]!.tone}>{OUTCOME[r.outcome]!.label}</Pill>
               <span className="min-w-0 flex-1 basis-64">
                 <span className="block truncate text-xs text-mist-400">{show.map((h) => r.raw[h]).filter(Boolean).join(" · ")}</span>
-                {r.label && r.outcome === "ok" && b.type !== "segment_values" && <span className="block">{r.label}</span>}
+                {r.label && r.outcome === "ok" && b.type !== "segment_values" && b.type !== "journals" && <span className="block">{r.label}</span>}
                 {r.messages.map((m) => <span key={m} className={`block ${r.outcome === "error" ? "text-rose-400" : "text-amber-400"}`}>{m}</span>)}
               </span>
               {r.excludedBy && <span className="text-xs text-mist-300">Excluded by {r.excludedBy}: {r.excludedReason}</span>}
               {r.outcome === "error" && !r.excludedBy && b.status === "staged" && !mine && !cannot && <button onClick={() => setAsk({ kind: "exclude", rows: [r.rowNo] })} disabled={busy !== null} className="min-h-11 rounded-full border border-ink-600 px-4 text-xs disabled:opacity-40" data-testid="exclude-row">Exclude</button>}
+              {b.entityCode && <RowAmount raw={r.raw} type={b.type} currency={b.entityCode === "NGFM-IE" ? "EUR" : "GBP"} />}
               {r.effect && (
                 <span className="text-xs text-mist-300">{r.loaded || r.effect === "held" ? EFFECT[r.effect] ?? r.effect : b.status === "rejected" || b.status === "failed" ? "not loaded" : `will be ${EFFECT[r.effect] ?? r.effect}`}
-                  {r.loaded && r.recordKey && (r.recordType === "site"
-                    ? <Link to={`/sites/${r.recordKey}`} className="ml-2 inline-flex min-h-11 items-center px-2 text-teal-400">Open the site</Link>
-                    : r.recordType === "segment"
-                      ? <Link to={`/data/segments?slot=${r.recordKey.split(":")[0]}&q=${encodeURIComponent(r.recordKey.split(":")[1] ?? "")}`} className="ml-2 inline-flex min-h-11 items-center px-2 font-mono text-teal-400">{r.recordKey.split(":")[1]}</Link>
-                      : <Link to="/data/registry" className="ml-2 inline-flex min-h-11 items-center px-2 text-teal-400">Open the registry</Link>)}
+                  {r.loaded && r.recordKey && <RecordLink type={r.recordType ?? ""} id={r.recordKey} />}
                 </span>
               )}
               {r.loaded && !r.effect && <span className="text-xs text-teal-400">loaded</span>}

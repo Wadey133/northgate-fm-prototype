@@ -10,9 +10,9 @@ import { addValueIn, changeValueIn, type SegmentActor } from "../segments/servic
 import { toCsv, type ImportType, type StagedRow } from "./types.js";
 
 export type MasterCode = "segment_values" | "organisations" | "sites" | "parts" | "certifications";
-export type Effect = "added" | "role_added" | "renamed" | "retired" | "held";
+export type Effect = "added" | "role_added" | "renamed" | "retired" | "held" | "posted";
 export interface MasterWho { id: string; name: string; device: string; batch?: string; approvedBy?: string }
-export interface Applied { effect: Effect; recordType: "segment" | "organisation" | "site" | "part" | "certification"; recordKey: string; label: string }
+export interface Applied { effect: Effect; recordType: "segment" | "organisation" | "site" | "part" | "certification" | "purchase_invoice" | "journal"; recordKey: string; label: string }
 type Raw = Record<string, string>;
 type Apply = (c: pg.PoolClient, who: MasterWho, raw: Raw) => Promise<Applied>;
 

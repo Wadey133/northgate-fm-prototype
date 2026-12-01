@@ -8,7 +8,7 @@ import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
 import { importType, IMPORT_TYPES, parseCsv, PROVIDERS, toCsv, FUEL_IE_LAYOUT, FUEL_UK_LAYOUT, type ImportType, type StagedRow } from "./types.js";
 
-export interface ImportActor { id: string; name: string; role: string; entityId: string | null; device: string; stages: Subject[]; approves: Subject[]; loads: Subject[] }
+export interface ImportActor { id: string; name: string; role: string; entityId: string | null; device: string; stages: Subject[]; approves: Subject[]; loads: Subject[]; stageTypes: string[]; approveSecond: boolean; approveJournals: boolean }
 export type Subject = ImportType["subject"];
 const SUBJECTS: Subject[] = ["transaction", "master"];
 const APPROVER: Record<Subject, string> = { transaction: "Finance supervisor or director", master: "Data steward" };
@@ -22,9 +22,13 @@ const subjectOf = (type: unknown): Subject => {
 // From the access matrix: who stages a transaction file (Data IO operator, AP, AR and GL clerks) and who approves it
 // (Finance supervisor or director); the Transaction loader loads. Master data: operators and data stewards stage, a data
 // steward approves, the Master data loader loads.
-const CAPS = SUBJECTS.map((x) => `fm.can(u.id, 'batch.stage_${x}') IS NOT NULL AS stage_${x}, fm.holds_level(u.id, 'batch.approve_${x}', ARRAY['A']) AS approve_${x}, fm.holds_level(u.id, 'batch.load_${x}', ARRAY['X']) AS load_${x}`).join(", ");
+const CAPS = SUBJECTS.map((x) => `fm.can(u.id, 'batch.stage_${x}') IS NOT NULL AS stage_${x}, fm.holds_level(u.id, 'batch.approve_${x}', ARRAY['A']) AS approve_${x}, fm.holds_level(u.id, 'batch.load_${x}', ARRAY['X']) AS load_${x}`).join(", ")
+  + ", fm.can(u.id, 'purchase_invoice.enter') IS NOT NULL AS enter_purchase, fm.can(u.id, 'journal.post') IS NOT NULL AS post_journal, fm.holds_level(u.id, 'invoice.approve_second', ARRAY['A']) AS approve_second, fm.holds_level(u.id, 'journal.approve', ARRAY['A']) AS approve_journals";
 const ANY = SUBJECTS.flatMap((x) => [`stage_${x}`, `approve_${x}`, `load_${x}`]).join(" OR ");
-const rights = (r: Record<string, unknown>) => ({ stages: SUBJECTS.filter((x) => r[`stage_${x}`]), approves: SUBJECTS.filter((x) => r[`approve_${x}`]), loads: SUBJECTS.filter((x) => r[`load_${x}`]) });
+/** A clerk stages only their own side: purchase invoices by AP, journals by GL. A Data IO operator (both stage rights) stages any. */
+const mayStage = (r: Record<string, unknown>, t: ImportType) => Boolean(r[`stage_${t.subject}`])
+  && (!t.stageNeeds || (r.stage_transaction && r.stage_master) || Boolean(r[t.stageNeeds === "journal.post" ? "post_journal" : "enter_purchase"]));
+const rights = (r: Record<string, unknown>) => ({ stageTypes: IMPORT_TYPES.filter((t) => mayStage(r, t)).map((t) => t.code as string), approveSecond: Boolean(r.approve_second), approveJournals: Boolean(r.approve_journals), stages: SUBJECTS.filter((x) => r[`stage_${x}`]), approves: SUBJECTS.filter((x) => r[`approve_${x}`]), loads: SUBJECTS.filter((x) => r[`load_${x}`]) });
 
 /** People who may stage, approve or load imports (the demo picker). */
 export async function importPeople(db: pg.Pool) {
@@ -61,6 +65,7 @@ export async function stageImport(pool: pg.Pool, actor: ImportActor, input: { ty
   const t = importType(input.type);
   if (!t) throw new JourneyError("Choose what kind of file this is", 400);
   if (!actor.stages.includes(t.subject)) throw new JourneyError(t.subject === "master" ? "Staging master data needs the Data IO operator or Data steward role" : "Staging a file needs the Data IO operator role (or an AP, AR or GL clerk)", 403);
+  if (!actor.stageTypes.includes(t.code)) throw new JourneyError(t.stageNeeds === "journal.post" ? "Staging journals needs a GL clerk or a Data IO operator" : "Staging purchase invoices needs an AP clerk or a Data IO operator", 403);
   const fileName = String(input.fileName ?? "").trim().slice(0, 200) || "upload.csv";
   const bytes = Buffer.from(String(input.content ?? ""), "utf8");
   if (bytes.length === 0) throw new JourneyError("The file is empty", 400);
@@ -73,7 +78,7 @@ export async function stageImport(pool: pg.Pool, actor: ImportActor, input: { ty
   const loadReference = String(input.loadReference ?? "").trim() || null;
   if (loadReference && (loadReference.length < 3 || loadReference.length > 50)) throw new JourneyError("A load reference is 3 to 50 characters", 422);
   if (loadReference && /^IMP-/i.test(loadReference)) throw new JourneyError("A load reference can't look like a batch number (IMP-)", 422);
-  const entityId = await entityOf(pool, t);
+  const entityId = t.entityOf ? await t.entityOf(pool, rows) : await entityOf(pool, t);
   checkCompany(actor, entityId);
   const sha = createHash("sha256").update(bytes).digest("hex");
   const c = await pool.connect();
@@ -163,6 +168,8 @@ export async function approveImport(pool: pg.Pool, actor: ImportActor, batchId: 
     const n = (await c.query("SELECT count(*) FILTER (WHERE outcome = 'error' AND excluded_by IS NULL)::int AS open, count(*) FILTER (WHERE outcome = 'error')::int AS excluded, count(*) FILTER (WHERE outcome <> 'error')::int AS good FROM fm.import_rows WHERE batch_id = $1", [batchId])).rows[0];
     if (n.open > 0) throw new JourneyError(`${n.open} failed row${n.open === 1 ? "" : "s"} must be excluded with a reason first, or the batch rejected`, 409);
     if (n.good === 0) throw new JourneyError("There are no good rows to load: reject the batch", 409);
+    if (b.import_type === "journals" && !actor.approveJournals) throw new JourneyError("Approving journals needs a Finance supervisor or director", 403);
+    if (!actor.approveSecond && (await c.query("SELECT fm.import_over_limit($1) AS over", [batchId])).rows[0].over) throw new JourneyError("An invoice in this batch is above the company's approval limit: a Finance director must approve it", 403);
     await c.query("UPDATE fm.import_batches SET status = 'approved', decided_by = $2, decided_at = now(), decided_device = $3 WHERE id = $1", [batchId, actor.id, actor.device]);
     await logEvent(c, batchId, "approved", actor, { rows: n.good, excluded: n.excluded });
     return { reference: b.reference, toLoad: n.good as number, excluded: n.excluded as number };
@@ -202,12 +209,22 @@ export async function lookupBatch(db: pg.Pool, term: string) {
   ]);
   const n = t.rows[0];
   const money = (v: unknown) => (v === null ? null : Number(v));
-  return { changes: await changesOf(db, batch.id), import: shapeBatch(b.rows[0]), toLoad: n.good as number, excluded: n.excluded as number, net: money(n.net), vat: money(n.vat), gross: money(n.gross), currency: batch.entity_id ? (importType(String(batch.import_type))?.entityCode === "NGFM-IE" ? "EUR" : "GBP") : null };
+  return { changes: await changesOf(db, batch.id), documents: await documentsOf(db, batch), import: shapeBatch(b.rows[0]), toLoad: n.good as number, excluded: n.excluded as number, net: money(n.net), vat: money(n.vat), gross: money(n.gross), currency: batch.entity_id ? (b.rows[0].entity_code === "NGFM-IE" ? "EUR" : "GBP") : null };
 }
 
 /** What a master data batch changes: rows to add, rename, retire and so on (none for transactions). */
 async function changesOf(db: pg.Pool, id: string): Promise<{ effect: string; n: number }[]> {
-  return (await db.query("SELECT mapped ->> 'effect' AS effect, count(*)::int AS n FROM fm.import_rows WHERE batch_id = $1 AND outcome <> 'error' AND mapped ? 'effect' GROUP BY 1 ORDER BY 1", [id])).rows as { effect: string; n: number }[];
+  return (await db.query("SELECT mapped ->> 'effect' AS effect, count(*)::int AS n FROM fm.import_rows WHERE batch_id = $1 AND outcome <> 'error' AND mapped ? 'effect' AND NOT mapped ? 'doc' GROUP BY 1 ORDER BY 1", [id])).rows as { effect: string; n: number }[];
+}
+
+/** What a finance batch makes: how many documents, and their total. */
+async function documentsOf(db: pg.Pool, b: Record<string, unknown>): Promise<{ noun: string; n: number; total: number; currency: string; overLimit: boolean } | null> {
+  const t = importType(String(b.import_type));
+  if (!t?.documents) return null;
+  const r = (await db.query(
+    `SELECT count(DISTINCT r.mapped ->> 'doc')::int AS n, coalesce(sum((r.mapped ->> $2)::numeric), 0) AS total, (SELECT currency FROM fm.legal_entities WHERE id = $3) AS currency, fm.import_over_limit($1) AS over
+       FROM fm.import_rows r WHERE r.batch_id = $1 AND r.outcome <> 'error'`, [b.id, t.documents === "journal" ? "debit" : "gross", b.entity_id])).rows[0];
+  return { noun: t.documents, n: r.n as number, total: Number(r.total), currency: r.currency as string, overLimit: r.over as boolean };
 }
 
 /** Thrown inside a load to undo it: the batch is then marked failed, with the reason, in its own transaction. */
@@ -232,7 +249,7 @@ export async function loadBatch(pool: pg.Pool, actor: ImportActor, input: string
       if (!t) throw new JourneyError("Unknown kind of file", 409);
       const bad = (await t.stage(c, rows.map((r) => r.raw), actor)).map((r, i) => ({ row: rows[i]!.row_no, r })).filter((x) => x.r.outcome === "error");
       if (bad.length) throw new LoadFailed(`${bad.length} row${bad.length === 1 ? "" : "s"} no longer pass${bad.length === 1 ? "es" : ""} the checks: ${bad.slice(0, 3).map((x) => `row ${x.row} (${x.r.messages[0] ?? "error"})`).join(", ")}${bad.length > 3 ? "…" : ""}`);
-      const totals = t.apply ? await applyRows(c, actor, b, t.apply, rows) : await writeRows(c, actor, b, rows);
+      const totals = t.load ? await loadDocuments(c, actor, b, t.load, rows) : t.apply ? await applyRows(c, actor, b, t.apply, rows) : await writeRows(c, actor, b, rows);
       await c.query("UPDATE fm.import_rows SET loaded = true WHERE batch_id = $1 AND outcome <> 'error' AND NOT loaded", [b.id]);
       await c.query("UPDATE fm.import_batches SET status = 'loaded', loaded_rows = $2, loaded_by = $3, loaded_at = now(), loaded_device = $4, lookup_term = $5 WHERE id = $1", [b.id, rows.length, actor.id, actor.device, term]);
       await logEvent(c, b.id, "loaded", actor, { loaded: rows.length, ...totals }, term);
@@ -247,6 +264,16 @@ export async function loadBatch(pool: pg.Pool, actor: ImportActor, input: string
     });
     throw new JourneyError(`${f.reference} was not loaded. ${err.message}. Fix it in a new batch.`, 409);
   }
+}
+
+/** Number and post an approved finance batch's documents, and record what each row became. */
+async function loadDocuments(c: pg.PoolClient, actor: ImportActor, b: Record<string, unknown> & { id: string }, load: NonNullable<ImportType["load"]>, rows: { row_no: number; raw: Record<string, string>; mapped: Record<string, unknown> }[]): Promise<Record<string, number>> {
+  const done = await load(c, { id: actor.id, device: actor.device, batchId: b.id, entityId: b.entity_id as string }, rows);
+  for (const [rowNo, x] of done.rows) {
+    await c.query("UPDATE fm.import_rows SET loaded = true, effect = $3, record_type = $4, record_key = $5 WHERE batch_id = $1 AND row_no = $2", [b.id, rowNo, x.effect, x.recordType, x.recordKey]);
+  }
+  await c.query("SET CONSTRAINTS ALL IMMEDIATE"); // each document is checked against its lines and posting here, while its batch is still approved
+  return done.totals;
 }
 
 /** Carry out an approved master data batch's rows, in file order, and record what each did. */
@@ -349,7 +376,7 @@ export async function importDetail(db: pg.Pool, id: string, filter: string, offs
   ]);
   const t = importType(String(b.import_type));
   return {
-    import: shapeBatch(b), headers: t?.headers ?? [], changes: await changesOf(db, id),
+    import: shapeBatch(b), headers: t?.headers ?? [], changes: await changesOf(db, id), documents: await documentsOf(db, b),
     rows: rows.rows.map((r) => ({ rowNo: r.row_no as number, raw: r.raw as Record<string, string>, outcome: r.outcome as string, messages: r.messages as string[], loaded: r.loaded as boolean, label: (r.label as string | null) ?? null, effect: (r.effect as string | null) ?? null, recordType: (r.record_type as string | null) ?? null, recordKey: (r.record_key as string | null) ?? null, excludedReason: (r.excluded_reason as string | null) ?? null, excludedBy: (r.excluded_by as string | null) ?? null })),
     totalRows: total.rows[0].n as number,
     log: events.rows.map((e) => ({ seq: Number(e.seq), type: e.event_type as string, at: (e.occurred_at as Date).toISOString(), who: e.who as string, device: e.device_id as string, lookupTerm: (e.lookup_term as string | null) ?? null, payload: e.payload, hash: e.hash as string })),

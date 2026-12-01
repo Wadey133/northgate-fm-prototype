@@ -7,7 +7,7 @@ import { dateShort, dateTime, money, STATUS_LABEL } from "../manager/format";
 
 interface Ev { id: string; seq: number; type: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; deviceId: string; payload: Record<string, unknown>; hash: string }
 
-function Shell({ title, subtitle, children, back }: { title: string; subtitle: string; children: ReactNode; back?: string }) {
+export function Shell({ title, subtitle, children, back }: { title: string; subtitle: string; children: ReactNode; back?: string }) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
       <div className="mb-5 flex items-start gap-3">

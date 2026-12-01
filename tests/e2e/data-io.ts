@@ -2,6 +2,8 @@
 // load reference, exclude its failed rows, approve, look it up and load it; wrong people are stopped; loading again
 // changes nothing; the watching page follows without a refresh; no overflow or small touch targets.
 // Then a master data file (Prompt 19b): the seeded segment values on the phone, an organisations sample on the laptop.
+// Then finance files (Prompt 19c): the seeded purchase invoices on the phone, a journal sample on the laptop, and the record
+// page each one makes.
 // Run with: npm run e2e:data-io
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -148,7 +150,7 @@ async function main() {
         await actAs(p, "Paul Ormerod");
         check((await p.$$eval(`${id("import-type")} option`, (o) => o.length)) === 5, `${tag}: a data steward is offered only the five master data files`);
         await actAs(p, "Joanne Kettlewell");
-        check((await p.$$eval(`${id("import-type")} option`, (o) => o.length)) === 8, `${tag}: an operator is offered all eight`);
+        check((await p.$$eval(`${id("import-type")} option`, (o) => o.length)) === 10, `${tag}: an operator is offered all ten`);
         await p.select(id("import-type"), "organisations");
         await audit(p, `${tag} master upload`, vp.width);
         await (await p.$(id("import-file")) as unknown as { uploadFile: (f: string) => Promise<void> }).uploadFile(orgs);
@@ -185,6 +187,46 @@ async function main() {
         await p.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-testid=import-rows] li a")].find((x) => x.innerText === "2610")!.click());
         check(await has(p, "main, body", "Health and safety"), `${tag}: the link opens the new cost centre`);
       }
+      // Finance: purchase invoices and journals.
+      await p.goto(`${ORIGIN}/data/imports`);
+      let term = "SUPPLIERS-WEEK";
+      if (!phone) {
+        const csvJ = path.join(OUT, "journals.csv");
+        writeFileSync(csvJ, (await server.inject({ method: "GET", url: "/api/imports/samples/journals" })).body);
+        await actAs(p, "Maya Thornton");
+        check((await p.$$eval(`${id("import-type")} option`, (o) => o.map((x) => (x as HTMLOptionElement).value))).includes("journals") === false, `${tag}: an AP clerk is not offered journals`);
+        await actAs(p, "Leanne Garside");
+        await p.select(id("import-type"), "journals");
+        await (await p.$(id("import-file")) as unknown as { uploadFile: (f: string) => Promise<void> }).uploadFile(csvJ);
+        await p.waitForSelector(id("import-reference"), { timeout: 15_000 });
+        term = (await text(p, id("import-reference"))).trim();
+        await actAs(p, "Helen Ackroyd");
+        check(await has(p, id("documents"), "2 journals, £2,212.50"), `${tag}: shows what would be posted`);
+        await audit(p, `${tag} finance staged`, vp.width);
+        await tap(p, id("exclude-all"));
+        await p.waitForSelector(id("reason"));
+        await p.type(id("reason"), "To be redone");
+        await tap(p, id("reason-save"));
+        await tap(p, id("approve-import"));
+        check(await has(p, id("imports"), "Waiting to load"), `${tag}: journals wait to load`);
+        await p.goto(`${ORIGIN}/data/imports`);
+      }
+      await actAs(p, "Daniel Ibbotson");
+      await p.type(id("load-term"), term);
+      await tap(p, id("load-lookup"));
+      check(await has(p, id("load-documents"), phone ? "3 invoices, £2,984.50 with VAT" : "2 journals"), `${tag}: the loader sees documents and their total`);
+      await audit(p, `${tag} finance load`, vp.width);
+      await tap(p, id("load-confirm"));
+      check(await has(p, id("load-done"), "loaded: 4 rows"), `${tag}: finance batch loaded`);
+      const doc = phone ? "NGP-000001" : "JNL-000001";
+      await p.goto(`${ORIGIN}/data/imports/${(await db.owner.query(`SELECT batch_id FROM fm.${phone ? "purchase_invoices" : "journals"} WHERE number = $1`, [doc])).rows[0].batch_id}`);
+      await p.waitForSelector(`${id("import-rows")} li a`);
+      await p.evaluate((d) => [...document.querySelectorAll<HTMLElement>("[data-testid=import-rows] li a")].find((x) => x.innerText === d)!.click(), doc);
+      check(await has(p, id("finance-record"), phone ? "Overflow parts storage" : "Accrue the audit fee"), `${tag}: the row opens ${doc}`);
+      check(await has(p, id("finance-posting"), phone ? "£998.50 credit" : "£1,800.00 debit"), `${tag}: the record shows its posting`);
+      const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      check(over <= 0, `${tag}: the record page has no overflow`);
+      await p.screenshot({ path: path.join(OUT, `${tag}-finance-record.png`), fullPage: true });
       check(errors.length === 0, `${tag}: no script errors ${errors.join(" | ")}`);
       await p.close();
       await watch.close();

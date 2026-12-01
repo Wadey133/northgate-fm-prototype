@@ -59,7 +59,7 @@ describe("seeded Data IO", () => {
 
   it("keeps each file exactly as received", async () => {
     const [r] = await q(`SELECT count(*)::int n, bool_and(encode(sha256(f.content), 'hex') = b.file_sha256) ok FROM import_files f JOIN import_batches b ON b.id = f.batch_id`);
-    expect(r.n).toBe(15);
+    expect(r.n).toBe(17);
     expect(r.ok).toBe(true);
   });
 });
@@ -67,7 +67,7 @@ describe("seeded Data IO", () => {
 describe("the seeded batch waiting to load", () => {
   it("is the oldest in Waiting to load, with its failed rows excluded by the approver", async () => {
     const d = (await get("/api/imports")).json();
-    expect(d.waiting).toHaveLength(1);
+    expect(d.waiting.map((b: { loadReference: string }) => b.loadReference)).toEqual(["NORTHWAY-INTERIM", "SUPPLIERS-WEEK"]); // oldest approval first
     expect(d.waiting[0]).toMatchObject({ reference: "IMP-000013", loadReference: "NORTHWAY-INTERIM", status: "approved", uploadedBy: "Joanne Kettlewell", decidedBy: "Helen Ackroyd", rows: 16, ok: 14, errors: 2, excluded: 2, loadedBy: null });
   });
 

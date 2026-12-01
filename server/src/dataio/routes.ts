@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
+import { financeRecord } from "./finance.js";
 import { approveImport, excludeRows, importActor, importDetail, importFile, importPeople, listImports, loadBatch, lookupBatch, rejectImport, sampleFile, stageImport } from "./service.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -19,6 +20,18 @@ function handle(reply: FastifyReply, err: unknown) {
 
 export function dataIoRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool) {
   app.get<{ Querystring: { q?: string } }>("/api/imports", async (req) => ({ ...(await listImports(read, String(req.query.q ?? ""))), people: await importPeople(read) }));
+
+  // The documents a finance batch made (read-only).
+  for (const [url, kind, re] of [["purchase-invoices", "purchase_invoices", /^NGP-\d{6}$/], ["journals", "journals", /^JNL-\d{6}$/]] as const) {
+    app.get<{ Params: { number: string } }>(`/api/records/${url}/:number`, async (req, reply) => {
+      if (!re.test(req.params.number)) return reply.code(404).send({ error: "Not found" });
+      try {
+        return await financeRecord(read, kind, req.params.number);
+      } catch (err) {
+        return handle(reply, err);
+      }
+    });
+  }
 
   // Load: look a batch up by its batch number or load reference, then confirm. (Before /:id, so the word is not an id.)
   app.get<{ Querystring: { term?: string } }>("/api/imports/lookup", async (req, reply) => {

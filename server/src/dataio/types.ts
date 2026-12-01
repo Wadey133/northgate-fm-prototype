@@ -4,13 +4,14 @@
 //    the card's van, or the mileage typed goes backwards)
 // Fuel providers and their formats are made up. Card numbers arrive masked; only the last four digits are used.
 import type pg from "pg";
+import { financeTypes, type FinanceCode, type LoadContext, type Loaded, type LoadRow } from "./finance.js";
 import { masterTypes, type Applied, type MasterCode, type MasterWho } from "./master.js";
 
 export type Outcome = "ok" | "warning" | "error";
 export interface StagedRow { rowNo: number; raw: Record<string, string>; mapped: Record<string, unknown> | null; outcome: Outcome; messages: string[] }
 
 export interface ImportType {
-  code: "fuel_card_uk" | "fuel_card_ie" | "fx_rates" | MasterCode;
+  code: "fuel_card_uk" | "fuel_card_ie" | "fx_rates" | MasterCode | FinanceCode;
   /** which half of the access matrix stages, approves and loads it */
   subject: "transaction" | "master";
   label: string;
@@ -19,6 +20,14 @@ export interface ImportType {
   provider: string | null;
   headers: string[];
   stage(db: pg.Pool | pg.PoolClient, rows: Record<string, string>[], who?: MasterWho): Promise<StagedRow[]>;
+  /** finance: what a clerk needs as well as batch.stage_transaction (a Data IO operator stages any) */
+  stageNeeds?: "purchase_invoice.enter" | "journal.post";
+  /** finance: what its rows make, in the singular */
+  documents?: "invoice" | "journal";
+  /** finance: the company the file itself names */
+  entityOf?(db: pg.Pool | pg.PoolClient, rows: Record<string, string>[]): Promise<string>;
+  /** finance: number and post every document, inside the load's transaction */
+  load?(c: pg.PoolClient, ctx: LoadContext, rows: LoadRow[]): Promise<Loaded>;
   /** master data: carry out one row, inside the load's transaction */
   apply?(c: pg.PoolClient, who: MasterWho, raw: Record<string, string>): Promise<Applied>;
   /** master data: a made-up file from the live data */
@@ -181,6 +190,7 @@ export const IMPORT_TYPES: ImportType[] = [
   fuelType("fuel_card_uk", "Fuel card transactions (UK)", PROVIDERS.uk, "NGFM-UK", "GBP", FUEL_UK_LAYOUT, `${PROVIDERS.uk} statement, in pounds: one row per transaction. Dates dd/mm/yyyy.`),
   fuelType("fuel_card_ie", "Fuel card transactions (Ireland)", PROVIDERS.ie, "NGFM-IE", "EUR", FUEL_IE_LAYOUT, `${PROVIDERS.ie} statement, in euro: one row per transaction. Dates yyyy-mm-dd.`),
   fxType,
+  ...financeTypes(),
   ...masterTypes(),
 ];
 export const importType = (code: string) => IMPORT_TYPES.find((t) => t.code === code);

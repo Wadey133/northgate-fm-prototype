@@ -555,15 +555,34 @@ Give me a short plan first.
 
 Decisions made when it was built: registry files only add (changes and closures come from the sources); account rules wait for 20c; organisation files create the shared company record and role, not contracts or bank details; headings can be added by file but not on the screen; the Master data loader needs no registry or segment capability of their own, because the authority is the approved batch. Seed fingerprint: only import_batches, import_files, import_rows and import_events change (one batch and file, six rows, one log entry). There is one data steward, so a file Paul stages himself cannot be approved.
 
+## Prompt 19c: Data IO version 3, purchase invoices and journals
+
+Built 1 December 2026, the third of four steps.
+
+```text
+Bring purchase invoices and journals through stage, approve and load. One row per line, one company per file.
+
+- A document stands or falls whole: one bad row fails all its rows, so they are excluded together.
+- Purchase invoices: supplier by company number (must hold the supplier role), VAT at a rate used in the company's country, totals that add up, one entry per supplier invoice number. Staged by purchase_invoice.enter or an operator. An invoice above the company's limit needs invoice.approve_second to approve. Refuse accounts other modules post (fuel, parts, stock, vehicle maintenance).
+- Journals: each balances and gives a reason. Staged by journal.post or an operator; approved with journal.approve. Refuse control, VAT, bank, intercompany, stock and sales accounts.
+- Loading numbers each document (NGP-, JNL-, no gaps), posts through ledger/post.ts in the loader's name on the day of loading, and keeps the document's own date as a record.
+- Schema (explain it first): purchase_invoices, purchase_invoice_lines, journals, write-once, made only by loading an approved batch of their kind, checked against lines and posting at commit. ledger_entries does not change.
+- Screens: documents and totals before approval and before loading; amounts on rows; a record page for each document.
+- Seed, own step and stream: purchase invoices waiting to load, journals waiting for approval. Nothing posted.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: **imported sales invoices are left out for good** (the owner decided: every sales line must cite a job event or stock movement; history from an old system would come as opening balances); journals to sales accounts are refused for the same reason; one approval, by the right person for the amount, rather than two; no accounting periods yet. Seed fingerprint: only import_batches, import_files, import_rows and import_events change (two batches and files, nine rows, four log entries).
+
 ---
 
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 19c: Data IO, journals and purchase invoices** (023; add each type to `fm.import_subject()`), purchase invoices numbered NGP-. Imported **sales** invoices are left out until the owner decides, because every invoice line must cite a job event or stock movement.
 - **Prompt 19d: Data IO, reversals, exports and archive** (024). Reversal batches where the data allows; logged exports (`export_jobs`, and `export_events` as the ninth chain); archive hides a batch and purges nothing (new capability `batch.archive`). The ODBC worker stays planned.
-- **Prompt 20a: the balances table** (Part 1). account_balances: one row per month, journal type and segment combination, kept by a database trigger, with a check in Verify integrity that proves it matches the ledger.
+- **Prompt 20a: the balances table** (Part 1). account_balances: one row per month, journal type and segment combination, kept by a database trigger, with a check in Verify integrity that proves it matches the ledger. Journals (JNL-) and purchase invoices (NGP-) give the journal types.
 - **Prompt 20b: sunburst charts.** One segment and one account type at a time, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together. Needs 18 and 20a.
 - **Prompt 20c: left and right segment rules** between neighbouring segments, checked at posting and loaded through Data IO.
 

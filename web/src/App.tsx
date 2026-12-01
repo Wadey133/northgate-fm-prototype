@@ -12,6 +12,7 @@ import { InvoiceView } from "./manager/InvoiceView";
 import { SiteRecord } from "./manager/SiteRecord";
 import { Board } from "./board/Board";
 import { InvoiceRecord, JobRecord } from "./records/Records";
+import { FinanceRecord } from "./records/FinanceRecord";
 import { Auditor } from "./auditor/Auditor";
 import { EvidencePack } from "./auditor/Pack";
 import { BuildingView } from "./building/BuildingView";
@@ -22,6 +23,8 @@ import { BRAND } from "./brand/mark";
 import { EntitySwitcher, useEntity } from "./entity";
 
 /** Screens that follow the company switcher. */
+/** Records that name their own company, reached from Data IO. */
+const FINANCE_RECORD = /^\/records\/(purchase-invoices|journals)\//;
 export const ENTITY_SCREENS = ["/manager", "/board", "/auditor", "/records"];
 import { BrandPage } from "./brand/BrandPage";
 import { FleetHome } from "./fleet/FleetHome";
@@ -45,10 +48,10 @@ function Header() {
   const navigate = useNavigate();
   const modules = useModules();
   const entity = useEntity();
-  const entityScreen = ENTITY_SCREENS.some((p) => pathname.startsWith(p));
+  const entityScreen = ENTITY_SCREENS.some((p) => pathname.startsWith(p)) && !FINANCE_RECORD.test(pathname);
   const ROLES = ALL_ROLES.filter((r) => !r.module || modules?.find((m) => m.key === r.module)?.enabled !== false);
   const matched = pathname.startsWith("/brand") ? "" : pathname.startsWith("/sites/") ? (search.includes("as=engineer") ? "/engineer" : "/manager")
-    : pathname.startsWith("/records/") ? "/board" : ALL_ROLES.find((r) => pathname.startsWith(r.path))?.path ?? "/engineer";
+    : FINANCE_RECORD.test(pathname) ? "/data" : pathname.startsWith("/records/") ? "/board" : ALL_ROLES.find((r) => pathname.startsWith(r.path))?.path ?? "/engineer";
   const active = ROLES.some((r) => r.path === matched) ? matched : "";
   return (
     <header className="sticky top-0 z-30 border-b border-ink-700/60 bg-ink-950/85 backdrop-blur print:hidden">
@@ -111,6 +114,8 @@ function Screens() {
         <Route path="/board" element={<ModuleGate module="board"><Board /></ModuleGate>} />
         {/* Read-only records are the shared base: other modules link to them, so they are never switched off. */}
         <Route path="/records/jobs/:ref" element={<JobRecord />} />
+        <Route path="/records/purchase-invoices/:number" element={<FinanceRecord kind="purchase-invoices" />} />
+        <Route path="/records/journals/:number" element={<FinanceRecord kind="journals" />} />
         <Route path="/records/invoices/:number" element={<InvoiceRecord />} />
         <Route path="/auditor" element={<ModuleGate module="assurance"><Auditor /></ModuleGate>} />
         <Route path="/auditor/packs/:number" element={<ModuleGate module="assurance"><EvidencePack /></ModuleGate>} />
