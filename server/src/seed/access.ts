@@ -41,8 +41,9 @@ export function seedAccess(ctx: SeedContext) {
   // ------------------------------------------------------------ the matrix
   ROLES.forEach((r, i) => t.roles.push({ code: r.code, name: r.name, who: r.who, hard_limit: r.limit, sort: i + 1 }));
   CAPABILITIES.forEach((c, i) => t.capabilities.push({ code: c.code, area: c.area, label: c.label, sort: i + 1 }));
+  const later = new Rng(ctx.seed ^ 0xacce56); // grants added since, so the ids of everything after them stay the same
   for (const g of MATRIX) {
-    t.role_capabilities.push({ id: rng.uuid(), role_code: g.role, capability_code: g.capability, level: g.level, scope: g.scope, second_person: g.secondPerson, valid_from: setupAt, created_by: null, created_at: setupAt });
+    t.role_capabilities.push({ id: (g.later ? later : rng).uuid(), role_code: g.role, capability_code: g.capability, level: g.level, scope: g.scope, second_person: g.secondPerson, valid_from: setupAt, created_by: null, created_at: setupAt });
   }
 
   // ------------------------------------------------------------ new people

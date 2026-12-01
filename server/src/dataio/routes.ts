@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
 import { financeRecord } from "./finance.js";
-import { approveImport, excludeRows, importActor, importDetail, importFile, importPeople, listImports, loadBatch, lookupBatch, rejectImport, sampleFile, stageImport } from "./service.js";
+import { downloadExport, downloadImportFile, exportActor, listExports, runExport } from "./exports.js";
+import { approveImport, archiveBatch, excludeRows, importActor, importDetail, importPeople, listImports, loadBatch, lookupBatch, rejectImport, sampleFile, stageImport, startReversal } from "./service.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type Body = Record<string, unknown>;
@@ -19,7 +20,7 @@ function handle(reply: FastifyReply, err: unknown) {
 }
 
 export function dataIoRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool) {
-  app.get<{ Querystring: { q?: string } }>("/api/imports", async (req) => ({ ...(await listImports(read, String(req.query.q ?? ""))), people: await importPeople(read) }));
+  app.get<{ Querystring: { q?: string; archived?: string } }>("/api/imports", async (req) => ({ ...(await listImports(read, String(req.query.q ?? ""), req.query.archived === "1")), people: await importPeople(read) }));
 
   // The documents a finance batch made (read-only).
   for (const [url, kind, re] of [["purchase-invoices", "purchase_invoices", /^NGP-\d{6}$/], ["journals", "journals", /^JNL-\d{6}$/]] as const) {
@@ -90,12 +91,58 @@ export function dataIoRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool
     }
   });
 
-  app.get<{ Params: { id: string } }>("/api/imports/:id/file", async (req, reply) => {
-    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Not found" });
-    const f = await importFile(read, req.params.id);
-    if (!f) return reply.code(404).send({ error: "Not found" });
-    return reply.header("content-type", "text/csv; charset=utf-8").header("x-content-sha256", f.sha256).header("content-disposition", `attachment; filename="${f.file_name.replace(/"/g, "")}"`).send(f.content);
+  // The file as received. A POST, because who downloaded it is logged.
+  app.post<{ Params: { id: string }; Body: Body }>("/api/imports/:id/file", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Import not found" });
+    try {
+      return await downloadImportFile(write, req.body?.actingUserId, deviceIdOf(req), req.params.id);
+    } catch (err) {
+      return handle(reply, err);
+    }
   });
+
+  app.post<{ Params: { id: string }; Body: Body }>("/api/imports/:id/reverse", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Import not found" });
+    const d = req.body?.documents;
+    const list = Array.isArray(d) && d.length && d.every((x) => typeof x === "string" && /^(NGP|JNL|IMP)-\d{6}$/.test(x)) ? (d as string[]) : d === "all" ? "all" : null;
+    if (!list) return reply.code(422).send({ error: "Choose what to reverse" });
+    try {
+      return reply.code(201).send(await startReversal(write, await importActor(write, req.body?.actingUserId, deviceIdOf(req)), req.params.id, list, String(req.body?.reason ?? "")));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  for (const [path, action] of [["archive", "archived"], ["restore", "restored"]] as const) {
+    app.post<{ Params: { id: string }; Body: Body }>(`/api/imports/:id/${path}`, async (req, reply) => {
+      if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Import not found" });
+      try {
+        return await archiveBatch(write, await importActor(write, req.body?.actingUserId, deviceIdOf(req)), req.params.id, action, String(req.body?.reason ?? ""));
+      } catch (err) {
+        return handle(reply, err);
+      }
+    });
+  }
+
+  app.get("/api/exports", async () => listExports(read));
+  app.post<{ Body: Body }>("/api/exports", async (req, reply) => {
+    const b = req.body ?? {};
+    const text = (k: string) => String(b[k] ?? "");
+    try {
+      return reply.code(201).send(await runExport(write, await exportActor(write, b.actingUserId, deviceIdOf(req)), { type: text("type"), company: text("company"), purpose: text("purpose"), from: text("from"), to: text("to") }));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+  app.post<{ Params: { id: string }; Body: Body }>("/api/exports/:id/download", async (req, reply) => {
+    if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Export not found" });
+    try {
+      return await downloadExport(write, await exportActor(write, req.body?.actingUserId, deviceIdOf(req)), req.params.id);
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
 
   app.post<{ Params: { id: string }; Body: Body }>("/api/imports/:id/approve", async (req, reply) => {
     if (!UUID.test(req.params.id)) return reply.code(404).send({ error: "Import not found" });

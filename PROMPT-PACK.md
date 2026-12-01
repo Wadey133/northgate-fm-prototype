@@ -575,13 +575,30 @@ Give me a short plan first.
 
 Decisions made when it was built: **imported sales invoices are left out for good** (the owner decided: every sales line must cite a job event or stock movement; history from an old system would come as opening balances); journals to sales accounts are refused for the same reason; one approval, by the right person for the amount, rather than two; no accounting periods yet. Seed fingerprint: only import_batches, import_files, import_rows and import_events change (two batches and files, nine rows, four log entries).
 
+## Prompt 19d: Data IO version 3, reversals, exports and archive
+
+Built 1 December 2026, the last of four steps.
+
+```text
+Finish Data IO: undo a loaded batch, send data out with a record of it, and tidy the list.
+
+- Reversals: a reversal batch, made by the app from documents of one loaded batch with a reason, staged, approved and loaded like any other. It posts the exact opposite with the original's segments, through ledger/post.ts. Purchase invoices and journals by document, fuel statements whole; never rates, master data or the past statements. Once each; a reversal is not reversed. AP reverses purchases and fuel, GL journals, operators any (batch.stage_reversal); the same approvals again.
+- Afterwards the number can be used again: "only once" becomes "once unless reversed" for supplier invoices, journal references and fuel transactions. Replace the unique constraints with triggers that take a lock first, and test two loads at the same moment for each. Everything that counts fuel leaves reversed fuel out.
+- Exports (export.run): CSV, for a purpose, own company or both without adding currencies, kept with its SHA-256; every export and download in export_events, append-only and hash-chained (the ninth chain), in Verify integrity. Log the Auditor's CSVs and a batch's file as received too. No cell may run as a formula. Refuse sample-limited people.
+- Archive (new capability batch.archive): hide a settled batch with a reason, restore it, purge nothing.
+- Seed, own step and stream: one past export and two archived statements. The ledger does not change.
+
+Give me a short plan first, with the tables you will add.
+```
+
+Decisions made when it was built: archiving is an append-only list of actions (`import_archive_actions`) rather than columns on the batch, so a batch never changes after it settles; a fuel statement's posting is recorded on its batch, and found by its batch number for those loaded before; the download of a file as received became a POST, because it is logged; batch.archive came in with the migration as a change to the matrix's design, and its grants take their own random stream so nothing else in the access data moves. Seed fingerprint: capabilities, role_capabilities, import_events and the four new tables change; every other table is the same.
+
 ---
 
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 19d: Data IO, reversals, exports and archive** (024). Reversal batches where the data allows; logged exports (`export_jobs`, and `export_events` as the ninth chain); archive hides a batch and purges nothing (new capability `batch.archive`). The ODBC worker stays planned.
 - **Prompt 20a: the balances table** (Part 1). account_balances: one row per month, journal type and segment combination, kept by a database trigger, with a check in Verify integrity that proves it matches the ledger. Journals (JNL-) and purchase invoices (NGP-) give the journal types.
 - **Prompt 20b: sunburst charts.** One segment and one account type at a time, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together. Needs 18 and 20a.
 - **Prompt 20c: left and right segment rules** between neighbouring segments, checked at posting and loaded through Data IO.

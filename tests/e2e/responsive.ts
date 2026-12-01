@@ -111,6 +111,11 @@ async function main() {
   const bought = await server.inject({ method: "POST", url: "/api/imports/load", headers: { "x-device-id": "desktop-data-02" }, payload: { term: "SUPPLIERS-WEEK", actingUserId: daniel.id } });
   if (bought.statusCode !== 200) throw new Error(`Purchase invoices did not load: ${bought.body}`);
   const journalImport = await q("SELECT id FROM import_batches WHERE import_type = 'journals' LIMIT 1");
+  // A reversal waiting for approval.
+  const maya = await q("SELECT id FROM users WHERE display_name = 'Maya Thornton'");
+  const boughtBatch = await q("SELECT id FROM import_batches WHERE load_reference = 'SUPPLIERS-WEEK'");
+  const back = await server.inject({ method: "POST", url: `/api/imports/${boughtBatch.id}/reverse`, headers: { "x-device-id": "desktop-finance-03" }, payload: { documents: ["NGP-000002"], reason: "Charged to the wrong company", actingUserId: maya.id } });
+  if (back.statusCode !== 201) throw new Error(`Reversal was not staged: ${back.body}`);
   const paul = await q("SELECT id FROM users WHERE display_name = 'Paul Ormerod'");
   const seededImport = await q("SELECT id FROM import_batches WHERE import_type = 'fuel_card_uk' AND status = 'loaded' ORDER BY uploaded_at DESC LIMIT 1");
 
@@ -149,6 +154,9 @@ async function main() {
     { name: "import-master", url: `/data/imports/${masterImport.id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": paul.id } },
     { name: "import-journals", url: `/data/imports/${journalImport.id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": helen.id } },
     { name: "record-purchase-invoice", url: "/records/purchase-invoices/NGP-000001", ready: "[data-testid=finance-record]" },
+    { name: "import-reversal", url: `/data/imports/${back.json().id}`, ready: "[data-testid=import-reference]", storage: { "ngfm.importUser": helen.id } },
+    { name: "import-reversible", url: `/data/imports/${boughtBatch.id}?reverse=NGP-000001`, ready: "[data-testid=reversible]", storage: { "ngfm.importUser": maya.id } },
+    { name: "exports", url: "/data/exports", ready: "[data-testid=export-log]" },
     { name: "import-loaded", url: `/data/imports/${seededImport.id}`, ready: "[data-testid=import-reference]" },
     // Slice 8: the Irish company. Last, because they change the stored company and acting user.
     { name: "record-invoice-ie", url: `/records/invoices/${irishInvoice.invoice_number}` },

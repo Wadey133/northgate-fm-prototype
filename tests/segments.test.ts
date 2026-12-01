@@ -166,7 +166,7 @@ describe("the segment log", () => {
     await expect(db.owner.query("UPDATE fm.segment_events SET payload = '{}'")).rejects.toThrow(/append-only/);
     await expect(db.app.query("DELETE FROM fm.segment_events")).rejects.toThrow(/permission denied/);
     const chains = (await get("/api/integrity")).chains as { table_name: string; valid: boolean }[];
-    expect(chains).toHaveLength(8);
+    expect(chains).toHaveLength(9);
     expect(chains.every((c) => c.valid)).toBe(true);
   });
 

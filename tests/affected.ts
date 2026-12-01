@@ -25,7 +25,7 @@ export const RULES: [RegExp, Affected | "all"][] = [
   [/^tests\/affected(\.test)?\.ts$/, t("affected")],
   [/^package\.json$/, t("affected modules", "modules")], // scripts; a dependency change also touches package-lock.json
   // server
-  [/^server\/src\/dataio\//, t("dataio dataio-master dataio-finance fleet-misuse", "data-io responsive")],
+  [/^server\/src\/dataio\//, t("dataio dataio-master dataio-finance dataio-reversal dataio-export fleet-misuse", "data-io responsive")],
   [/^server\/src\/registry\//, t("registry dataio-master billing", "data-io responsive")],
   [/^server\/src\/segments\//, t("segments dataio-master ledger", "data-io responsive")],
   [/^server\/src\/access\//, t("access registry segments dataio dataio-master billing entities fraud-audit", "responsive")],
@@ -35,12 +35,12 @@ export const RULES: [RegExp, Affected | "all"][] = [
   [/^server\/src\/board\//, t("board entities", "board responsive")],
   [/^server\/src\/building\//, t("building demo-controls", "building responsive")],
   [/^server\/src\/fraud\//, t("fraud-audit demo-controls fleet-misuse fleet-inspections", "audit responsive")],
-  [/^server\/src\/audit\//, t("fraud-audit entities ledger", "audit responsive")],
+  [/^server\/src\/audit\//, t("fraud-audit entities ledger dataio-export", "audit responsive")],
   [/^server\/src\/demo\//, t("demo-controls fraud-audit building fleet-misuse", "audit building responsive")],
   [/^server\/src\/modules\.ts$/, t("modules", "modules responsive")],
   [/^server\/src\/tools\//, NONE],
   // the demo data: each module's own step; the shared steps affect everything
-  [/^server\/src\/seed\/dataio-(load|master|finance)\.ts$/, t(`${SEEDED} dataio dataio-master dataio-finance`, "data-io responsive")],
+  [/^server\/src\/seed\/dataio-(load|master|finance|export)\.ts$/, t(`${SEEDED} dataio dataio-master dataio-finance dataio-reversal dataio-export`, "data-io responsive")],
   [/^server\/src\/seed\/dataio\.ts$/, t(`${SEEDED} dataio dataio-master ledger fleet-misuse entities`, "data-io responsive")],
   [/^server\/src\/seed\/fleet[a-z-]*\.ts$/, t(`${SEEDED} ${FLEET} ledger entities engineer`, "van-view engineer responsive")],
   [/^server\/src\/seed\/access\.ts$/, t(`${SEEDED} access registry segments dataio dataio-master billing`, "responsive")],

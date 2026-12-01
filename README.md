@@ -288,6 +288,20 @@ One row per line, one company per file (`NGFM-UK` or `NGFM-IE`), in that company
 
 To try it: act as Daniel Ibbotson and load **SUPPLIERS-WEEK**; then act as Helen Ackroyd, open **MONTH-END**, exclude the journal that does not balance and approve it, and load it as Daniel. Not built: paying the invoices, matching to orders, credit notes. Sales invoices are never imported: every sales line must cite a job event or stock movement.
 
+### Reversals
+
+A loaded purchase invoice, journal or fuel card statement (loaded in the app) is undone by a reversal batch, never by editing. Press **Reverse…** on the batch, or on a document's record page, choose the documents and give a reason. The reversal is staged, approved and loaded like any batch; loading posts the exact opposite, with the original's segments, that day (`document_reversals`). AP clerks reverse purchase invoices and fuel, GL clerks journals, operators any; an invoice over the limit needs a Finance director again. Each document is reversed once, and a reversal is not itself reversed: enter a new document, whose number can then be used again. Reversed fuel no longer counts (`fuel_card_live`); alerts already raised stay. Rates, master data and the past statements set up with the demo data can't be reversed.
+
+### Archive
+
+**Archive** hides a loaded, rejected or failed batch from the list, with a reason; **Archived** shows them, and **Restore to the list** brings one back. Nothing is purged. It needs `batch.archive` (Finance supervisor, Finance director, Data steward).
+
+### Exports
+
+`/data/exports` makes a CSV of the ledger, trial balance, purchase invoices, journals, segment values, organisations or import batches, for a stated purpose, for the person's own company (or both, each in its own currency). The file is kept with its SHA-256 (`export_jobs`, `export_files`). Every export and download is in the export log (`export_events`, append-only, the ninth hash chain), including the Auditor's CSVs and a batch's file as received. Text a spreadsheet would run as a formula is written as plain text. The External auditor can't export yet: their sample limit is not built.
+
+To try it: load SUPPLIERS-WEEK as Daniel Ibbotson, open NGP-000002 and press Reverse… as Maya Thornton; approve as Helen Ackroyd; load the reversal as Daniel. Then open Exports as Imran Sadiq.
+
 ### Trying a transaction file
 
 To try it: open `/data/imports`, act as Daniel Ibbotson, look up NORTHWAY-INTERIM and load it. Then the whole route: act as Joanne Kettlewell, download the UK sample and upload it with a load reference; switch to Helen Ackroyd, exclude the four failed rows with a reason and approve; switch to Daniel and load it. After an upgrade without a reset there is no seeded batch waiting.
@@ -378,10 +392,11 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `021_data_io_load.sql` | Data IO load step (19a): `import_batches` gains the load reference, the loader (who, when, device, what they typed), the failure reason and the statuses approved and failed; `import_rows` gains who excluded a row, when and why; triggers enforce the order of the steps and who may take each; `import_events` gains new entries and `lookup_term`, with a versioned fingerprint so earlier entries verify unchanged |
 | `022_data_io_master.sql` | Data IO master data (19b): five more file types on `import_batches`; `import_rows` gains what each row did and the record it made (set once, at the load); `fm.import_subject()` lists every type by name and refuses an unknown one |
 | `023_data_io_finance.sql` | Data IO finance (19c): write-once `purchase_invoices` (NGP-), `purchase_invoice_lines` and `journals` (JNL-), each naming the posting it made and checked against it at commit; the two file types; approvals above the limit and of journals checked in the database. `ledger_entries` is unchanged |
+| `024_data_io_reversals_exports.sql` | Data IO reversals, exports and archive (19d): write-once `document_reversals`, checked to be the exact opposite at commit; `import_batches.reverses_batch` and `posting_group`; three unique constraints become "once unless reversed" triggers; `fuel_card_live`; append-only `import_archive_actions`; write-once `export_jobs` and `export_files`; the hash-chained `export_events` (the ninth chain); the capability `batch.archive` |
 
 ### Integrity rules enforced by the database
 
-- **Append-only.** `job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events`, `registry_events` and `segment_events` (and the write-once `import_files`, `fuel_card_transactions`, `stock_counts`, `stock_count_lines`, `van_camera_clips`, `van_handovers`, `van_inspections`, `van_photos`, `driving_scores` and `coaching_notes`) reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. Ledger rows carry `hash_version`: `fm.hash_input()` says which columns each row's fingerprint covers. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
+- **Append-only.** `job_events`, `ledger_entries`, `stock_movements`, `van_events`, `import_events`, `access_events`, `registry_events`, `segment_events` and `export_events` (and the write-once `import_files`, `fuel_card_transactions`, `stock_counts`, `stock_count_lines`, `van_camera_clips`, `van_handovers`, `van_inspections`, `van_photos`, `driving_scores` and `coaching_notes`) reject UPDATE, DELETE and TRUNCATE by trigger for every role, including the owner. Ledger rows carry `hash_version`: `fm.hash_input()` says which columns each row's fingerprint covers. The app role also has no UPDATE or DELETE privilege on them. A correction is a new row: `job_events.event_type = 'correction'` with `corrects_event_id` and a reason.
 - **Hash chain.** On insert, the database assigns `seq` and `prev_hash`, and sets `hash` to the SHA-256 of the row's canonical JSON. Hashes are never taken from the app. A locked chain-head row serialises inserts, so chain order is the commit order. `SELECT * FROM fm.verify_chain('job_events')` recomputes the chain from the first row and reports the first altered, missing or truncated row.
 - **Double entry.** Rows in `ledger_entries` that share an `entry_group` must balance. This is checked at commit by a deferred constraint trigger.
 - **Evidence.** Every `invoice_lines` row must cite a `job_event` (time or call-out) or a `stock_movement` (parts).

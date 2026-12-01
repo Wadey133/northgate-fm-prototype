@@ -70,7 +70,7 @@ export const MODULES: ModuleDef[] = [
   {
     key: "assurance", name: "Fraud, audit and integrity", description: "Fraud alerts, the Auditor screen, evidence packs",
     api: ["/api/alerts", "/api/audit"], screens: ["/auditor"],
-    register: (app, d) => { alertRoutes(app, d.read, d.write); auditRoutes(app, d.read); },
+    register: (app, d) => { alertRoutes(app, d.read, d.write); auditRoutes(app, d.read, d.write); },
   },
   {
     key: "building", name: "Building record and sensors", description: "Live plant-room schematic, sensor readings, health score",
@@ -83,8 +83,8 @@ export const MODULES: ModuleDef[] = [
     register: (app, d) => fleetRoutes(app, d.read, d.write),
   },
   {
-    key: "dataio", name: "Data IO", description: "Import files from outside providers: staged, checked, approved by a second person",
-    api: ["/api/imports"], screens: ["/data/imports"],
+    key: "dataio", name: "Data IO", description: "Files in (staged, approved, loaded, reversed) and out (logged exports)",
+    api: ["/api/imports", "/api/exports"], screens: ["/data/imports", "/data/exports"],
     register: (app, d) => dataIoRoutes(app, d.read, d.write),
   },
 ];

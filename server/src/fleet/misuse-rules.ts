@@ -68,7 +68,7 @@ WITH hours AS (
          s.name AS station, s.latitude AS s_lat, s.longitude AS s_lng, s.three_word_label AS s_words,
          (t.transacted_at AT TIME ZONE 'Europe/London')::time BETWEEN h.h_start AND h.h_end AS in_hours,
          date_trunc('day', t.transacted_at AT TIME ZONE 'Europe/London') AT TIME ZONE 'Europe/London' AS day_from
-    FROM fm.fuel_card_transactions t CROSS JOIN hours h
+    FROM fm.fuel_card_live t CROSS JOIN hours h
     JOIN fm.vans v ON v.id = t.van_id LEFT JOIN fm.vehicle_models m ON m.id = v.model_id
     LEFT JOIN fm.van_assignments a ON a.van_id = t.van_id AND a.starts_on <= (t.transacted_at AT TIME ZONE 'Europe/London')::date
                                    AND (a.ends_on IS NULL OR a.ends_on >= (t.transacted_at AT TIME ZONE 'Europe/London')::date)

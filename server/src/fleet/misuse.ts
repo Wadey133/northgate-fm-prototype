@@ -236,7 +236,7 @@ export async function vanMisuse(db: pg.Pool, vanId: string) {
     db.query(
       `SELECT t.id, t.provider_ref, t.transacted_at, t.site_name, t.product, t.quantity, t.unit, t.gross, t.currency,
               (SELECT x.id FROM fm.alerts x WHERE x.dedupe_key = 'van_fuel:' || t.id) AS alert_id
-         FROM fm.fuel_card_transactions t WHERE t.van_id = $1 ORDER BY t.transacted_at DESC LIMIT 12`, [vanId]),
+         FROM fm.fuel_card_live t WHERE t.van_id = $1 ORDER BY t.transacted_at DESC LIMIT 12`, [vanId]),
     db.query("SELECT id, qr_code, description, category, value, currency, status, tagged_on::text AS tagged_on FROM fm.tools WHERE van_id = $1 OR (status = 'missing' AND id IN (SELECT tool_id FROM fm.stock_count_lines l JOIN fm.stock_counts s ON s.id = l.count_id WHERE s.van_id = $1 AND l.tool_id IS NOT NULL)) ORDER BY status DESC, category, description", [vanId]),
     db.query(
       `SELECT s.id, s.counted_at, s.reason, s.parts_short, s.parts_value, s.tools_missing, u.display_name AS who, s.device_id

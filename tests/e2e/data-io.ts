@@ -4,6 +4,8 @@
 // Then a master data file (Prompt 19b): the seeded segment values on the phone, an organisations sample on the laptop.
 // Then finance files (Prompt 19c): the seeded purchase invoices on the phone, a journal sample on the laptop, and the record
 // page each one makes.
+// Then reversals, exports and archive (Prompt 19d): reverse one document from its record page, export and download, archive
+// and restore.
 // Run with: npm run e2e:data-io
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -38,7 +40,7 @@ async function audit(p: Page, what: string, width: number) {
   const r = await p.evaluate((w) => ({
     over: document.documentElement.scrollWidth - w,
     small: [...document.querySelectorAll<HTMLElement>("[data-testid=imports] button, [data-testid=imports] select, [data-testid=imports] input:not(.sr-only), [data-testid=imports] a")]
-      .map((e) => ({ t: (e.innerText || e.getAttribute("data-testid") || "").slice(0, 25), b: e.getBoundingClientRect() })).filter(({ b }) => b.width > 0 && b.height < 43.5).map((x) => x.t),
+      .map((e) => ({ t: (e.innerText || e.getAttribute("data-testid") || "").slice(0, 25), b: (e.matches("[type=checkbox]") ? e.closest("label") ?? e : e).getBoundingClientRect() })).filter(({ b }) => b.width > 0 && b.height < 43.5).map((x) => x.t),
   }), width);
   check(r.over <= 0 && r.small.length === 0, `${what}: no overflow, no small targets${r.over > 0 ? ` (over by ${r.over})` : ""}${r.small.length ? ` (${r.small.join(", ")})` : ""}`);
   await p.screenshot({ path: path.join(OUT, `${what.replace(/\W+/g, "-")}.png`), fullPage: true });
@@ -227,12 +229,85 @@ async function main() {
       const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       check(over <= 0, `${tag}: the record page has no overflow`);
       await p.screenshot({ path: path.join(OUT, `${tag}-finance-record.png`), fullPage: true });
+      // Reverse the document from its record page.
+      await tap(p, id("record-reverse"));
+      await p.waitForSelector(id("reversible"));
+      await actAs(p, phone ? "Leanne Garside" : "Maya Thornton");
+      check(await has(p, id("cannot-reverse"), "can't reverse this"), `${tag}: the other side's clerk can't reverse it`);
+      await actAs(p, phone ? "Maya Thornton" : "Leanne Garside");
+      check((await p.$$eval(id("reverse-pick"), (l) => l.filter((x) => (x as HTMLInputElement).checked).length)) === 1, `${tag}: only the chosen document is ticked`);
+      await p.type(id("reason"), "Charged to the wrong company");
+      await audit(p, `${tag} reverse form`, vp.width);
+      await tap(p, id("reason-save"));
+      check(await has(p, id("imports"), "Reverses"), `${tag}: the reversal is staged`);
+      const rref = (await text(p, id("import-reference"))).trim();
+      await actAs(p, "Helen Ackroyd");
+      check(await has(p, id("documents"), phone ? "1 reversal, £998.50" : "1 reversal, £1,800.00"), `${tag}: shows what would be reversed`);
+      await audit(p, `${tag} reversal staged`, vp.width);
+      await tap(p, id("approve-import"));
+      check(await has(p, id("imports"), "Waiting to load"), `${tag}: the reversal waits to load`);
+      await p.goto(`${ORIGIN}/data/imports`);
+      await actAs(p, "Daniel Ibbotson");
+      await p.type(id("load-term"), rref);
+      await tap(p, id("load-lookup"));
+      await tap(p, id("load-confirm"));
+      check(await has(p, id("load-done"), "loaded: 1 row."), `${tag}: the reversal loads`);
+      await p.goto(`${ORIGIN}/records/${phone ? "purchase-invoices" : "journals"}/${doc}`);
+      check(await has(p, id("record-reversed"), "Charged to the wrong company"), `${tag}: the record says it is reversed`);
+      await p.screenshot({ path: path.join(OUT, `${tag}-reversed-record.png`), fullPage: true });
+
+      // Archive a batch, find it, restore it.
+      const oldId = (await db.owner.query("SELECT id FROM fm.import_batches WHERE reference = 'IMP-000003'")).rows[0].id;
+      await p.goto(`${ORIGIN}/data/imports/${oldId}`);
+      await actAs(p, "Helen Ackroyd");
+      await tap(p, id("archive"));
+      await p.waitForSelector(id("reason"));
+      await p.type(id("reason"), "Old and settled");
+      await tap(p, id("reason-save"));
+      check(await has(p, id("imports"), "Archived"), `${tag}: archived`);
+      await p.goto(`${ORIGIN}/data/imports`);
+      await p.waitForSelector(id("import-list"));
+      check(!(await text(p, id("import-list"))).includes("IMP-000003"), `${tag}: an archived batch is not in the list`);
+      await tap(p, id("show-archived"));
+      check(await has(p, id("import-list"), "IMP-000003"), `${tag}: and is under Archived`);
+      await audit(p, `${tag} archived list`, vp.width);
+      await p.goto(`${ORIGIN}/data/imports/${oldId}`);
+      await actAs(p, "Helen Ackroyd");
+      await tap(p, id("archive"));
+      await p.waitForSelector(id("reason"));
+      await p.type(id("reason"), "Needed again");
+      await tap(p, id("reason-save"));
+      check(await has(p, id("import-log"), "Restored: Needed again"), `${tag}: restored, and in the log`);
+
+      // Export.
+      await watch.bringToFront();
+      await watch.goto(`${ORIGIN}/data/exports`);
+      await watch.waitForSelector(id("export-log"));
+      await p.bringToFront();
+      await p.goto(`${ORIGIN}/data/exports`);
+      await p.waitForSelector(id("export-run"));
+      const exportAs = async (name: string) => p.select(id("export-acting-as"), await p.$eval(id("export-acting-as"), (e, n) => [...(e as HTMLSelectElement).options].find((o) => o.text.startsWith(n))!.value, name));
+      await exportAs("Oliver Pemberton");
+      check(await has(p, id("cannot-export"), "limited to a sample"), `${tag}: the External auditor can't export`);
+      await exportAs("Imran Sadiq");
+      await p.type(id("export-purpose"), "Month-end review");
+      const overX = await p.evaluate(() => ({ o: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll<HTMLElement>("[data-testid=exports] button, [data-testid=exports] select, [data-testid=exports] input, [data-testid=exports] a")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height < 43.5; }).length }));
+      check(overX.o <= 0 && overX.small === 0, `${tag} exports: no overflow, no small targets`);
+      await p.screenshot({ path: path.join(OUT, `${tag}-exports.png`), fullPage: true });
+      await tap(p, id("export-run"));
+      check(await has(p, id("export-done"), "is ready"), `${tag}: the export is made`);
+      const exp = (await text(p, id("export-done"))).slice(0, 10);
+      await tap(p, id("export-download"));
+      check(await has(p, id("export-done"), "downloaded"), `${tag}: and downloaded`);
+      await watch.bringToFront();
+      check(await has(watch, id("export-log"), `Downloaded ${exp}`), `${tag}: the watching page's log follows, without a refresh`);
+      await p.bringToFront();
       check(errors.length === 0, `${tag}: no script errors ${errors.join(" | ")}`);
       await p.close();
       await watch.close();
     }
-    const v = (await db.owner.query("SELECT valid FROM fm.verify_chain('import_events') UNION ALL SELECT valid FROM fm.verify_chain('segment_events') UNION ALL SELECT valid FROM fm.verify_chain('registry_events') UNION ALL SELECT valid FROM fm.verify_chain('ledger_entries')")).rows;
-    check(v.every((x) => x.valid), "the import, segment and registry logs and the ledger verify");
+    const v = (await db.owner.query("SELECT valid FROM fm.verify_chain('import_events') UNION ALL SELECT valid FROM fm.verify_chain('segment_events') UNION ALL SELECT valid FROM fm.verify_chain('registry_events') UNION ALL SELECT valid FROM fm.verify_chain('export_events') UNION ALL SELECT valid FROM fm.verify_chain('ledger_entries')")).rows;
+    check(v.every((x) => x.valid), "the import, segment, registry and export logs and the ledger verify");
   } finally {
     await browser.close();
     await server.close();

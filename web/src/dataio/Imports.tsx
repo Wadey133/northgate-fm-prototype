@@ -2,45 +2,48 @@
 // checked; an approver excludes any failed rows with a reason, then approves or rejects; a loader loads an approved batch
 // by its batch number or load reference. Batches and their log update live.
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { ApiError, getJson, postJson } from "../api";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { ApiError, getJson, postJson, saveText } from "../api";
 import { useLive } from "../live";
 import { Card, ErrorNote, Lock, PageSkeleton, Pill } from "../ui/kit";
 import { ago, dateTime } from "../manager/format";
 
 type Subject = "transaction" | "master";
-interface Person { id: string; name: string; role: string; entityCode: string | null; stages: Subject[]; approves: Subject[]; loads: Subject[]; stageTypes: string[]; approveSecond: boolean; approveJournals: boolean }
+interface Person { id: string; name: string; role: string; entityCode: string | null; stages: Subject[]; approves: Subject[]; loads: Subject[]; stageTypes: string[]; approveSecond: boolean; approveJournals: boolean; reverses: string[]; archives: boolean }
 interface ImportType { code: string; label: string; description: string; headers: string[]; entityCode: string | null; subject: Subject }
 interface Batch {
   id: string; reference: string; type: string; typeLabel: string; subject: Subject; entityCode: string | null; fileName: string; fileSha256: string; status: "staged" | "approved" | "loaded" | "rejected" | "failed";
   rows: number; ok: number; warnings: number; errors: number; loaded: number | null; uploadedBy: string; uploadedById: string; uploadedAt: string;
   decidedBy: string | null; decidedAt: string | null; decisionNote: string | null;
   loadReference: string | null; excluded: number; failureReason: string | null; loadedBy: string | null; loadedAt: string | null; lookupTerm: string | null;
+  archived: boolean; reverses: { id: string; reference: string; type: string } | null; reversedBy: string | null;
 }
 interface Change { effect: string; n: number }
 interface Documents { noun: string; n: number; total: number; currency: "GBP" | "EUR"; overLimit: boolean }
 interface Found { documents: Documents | null; import: Batch; changes: Change[]; toLoad: number; excluded: number; net: number | null; vat: number | null; gross: number | null; currency: "GBP" | "EUR" | null }
 interface Row { rowNo: number; raw: Record<string, string>; outcome: "ok" | "warning" | "error"; messages: string[]; loaded: boolean; label: string | null; effect: string | null; recordType: string | null; recordKey: string | null; excludedReason: string | null; excludedBy: string | null }
-interface Detail { documents: Documents | null; import: Batch; changes: Change[]; headers: string[]; rows: Row[]; totalRows: number; log: { seq: number; type: string; at: string; who: string; device: string; lookupTerm: string | null; payload: Record<string, unknown>; hash: string }[] }
+interface Detail { reversible: { number: string; label: string; total: number; reversedBy: string | null; pending: string | null }[]; documents: Documents | null; import: Batch; changes: Change[]; headers: string[]; rows: Row[]; totalRows: number; log: { seq: number; type: string; at: string; who: string; device: string; lookupTerm: string | null; payload: Record<string, unknown>; hash: string }[] }
 
 const KEY = "ngfm.importUser";
 const ROLE: Record<string, string> = { scheduler: "Helpdesk", finance: "Finance director", fleet_manager: "Fleet manager", ap_clerk: "AP clerk", ar_clerk: "AR clerk", gl_clerk: "GL clerk", finance_supervisor: "Finance supervisor", dataio_operator: "Data IO operator", transaction_loader: "Transaction loader", data_steward: "Data steward", master_data_loader: "Master data loader" };
 const APPROVER: Record<Subject, string> = { transaction: "a Finance supervisor or director", master: "a data steward" };
 const LOADER: Record<Subject, string> = { transaction: "Transaction loader", master: "Master data loader" };
-const EFFECT: Record<string, string> = { added: "added", role_added: "given a new role", renamed: "renamed", retired: "retired", held: "already held", posted: "posted" };
-const documentText = (d: Documents) => `${d.n} ${d.noun}${d.n === 1 ? "" : "s"}, ${d.total.toLocaleString("en-GB", { style: "currency", currency: d.currency })}${d.noun === "journal" ? "" : " with VAT"}`;
+const EFFECT: Record<string, string> = { added: "added", role_added: "given a new role", renamed: "renamed", retired: "retired", held: "already held", posted: "posted", reversed: "reversed" };
+const documentText = (d: Documents) => `${d.n} ${d.noun}${d.n === 1 ? "" : "s"}, ${d.total.toLocaleString("en-GB", { style: "currency", currency: d.currency })}${d.noun === "invoice" ? " with VAT" : ""}`;
 const RECORD: Record<string, (key: string) => { to: string; text: string }> = {
   site: (k) => ({ to: `/sites/${k}`, text: "Open the site" }),
   segment: (k) => ({ to: `/data/segments?slot=${k.split(":")[0]}&q=${encodeURIComponent(k.split(":")[1] ?? "")}`, text: k.split(":")[1] ?? "" }),
   purchase_invoice: (k) => ({ to: `/records/purchase-invoices/${k}`, text: k }),
   journal: (k) => ({ to: `/records/journals/${k}`, text: k }),
+  fuel_statement: (k) => ({ to: `/data/imports?q=${k}`, text: k }),
 };
+const rowsText = (n: number) => `${n.toLocaleString("en-GB")} row${n === 1 ? "" : "s"}`;
 const changeText = (c: Change[]) => c.map((x) => `${x.n} ${EFFECT[x.effect] ?? x.effect}`).join(", ");
 const COMPANY: Record<string, string> = { "NGFM-UK": "UK", "NGFM-IE": "Ireland" };
 const STATUS: Record<string, { label: string; tone: "teal" | "amber" | "rose" | "neutral" }> = {
   staged: { label: "Waiting for approval", tone: "amber" }, approved: { label: "Waiting to load", tone: "amber" }, loaded: { label: "Loaded", tone: "teal" }, rejected: { label: "Rejected", tone: "rose" }, failed: { label: "Failed to load", tone: "rose" },
 };
-const LOG: Record<string, string> = { uploaded: "Uploaded", row_excluded: "Excluded", approved: "Approved", loaded: "Loaded", rejected: "Rejected", failed: "Load failed" };
+const LOG: Record<string, string> = { uploaded: "Uploaded", row_excluded: "Excluded", approved: "Approved", loaded: "Loaded", rejected: "Rejected", failed: "Load failed", archived: "Archived", restored: "Restored" };
 const OUTCOME: Record<string, { label: string; tone: "teal" | "amber" | "rose" }> = { ok: { label: "OK", tone: "teal" }, warning: { label: "Warning", tone: "amber" }, error: { label: "Error", tone: "rose" } };
 
 /** A finance row's amount, as it is in the file. */
@@ -82,7 +85,7 @@ function ActingPicker({ people, value, onChange }: { people: Person[]; value: st
 function Counts({ b }: { b: Pick<Batch, "rows" | "ok" | "warnings" | "errors"> }) {
   return (
     <span className="flex flex-wrap gap-x-3 text-xs">
-      <span>{b.rows.toLocaleString("en-GB")} rows</span>
+      <span>{rowsText(b.rows)}</span>
       <span className="text-teal-400">{b.ok.toLocaleString("en-GB")} OK</span>
       {b.warnings > 0 && <span className="text-amber-400">{b.warnings} warning{b.warnings > 1 ? "s" : ""}</span>}
       {b.errors > 0 && <span className="text-rose-400">{b.errors} error{b.errors > 1 ? "s" : ""}</span>}
@@ -99,6 +102,7 @@ function Shell({ children, people, actor, setActor, back }: { children: ReactNod
           <p className="text-sm text-mist-400">Data IO</p>
           <h1 className="text-3xl font-semibold tracking-tight">Imports</h1>
         </div>
+        {!back && <Link to="/data/exports" className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-teal-400" data-testid="exports-link">Exports</Link>}
         <ActingPicker people={people} value={actor} onChange={setActor} />
       </div>
       {children}
@@ -127,7 +131,7 @@ function LoadBox({ actor, me, term, setTerm, onDone }: { actor: string | null; m
   const load = () => run(async () => {
     const r = await postJson<{ reference: string; loaded: number; already: boolean }>("/api/imports/load", { term: term.trim(), actingUserId: actor });
     setFound(null); setTerm("");
-    setDone(r.already ? `${r.reference} was already loaded: nothing changed.` : `${r.reference} loaded: ${r.loaded.toLocaleString("en-GB")} rows.`);
+    setDone(r.already ? `${r.reference} was already loaded: nothing changed.` : `${r.reference} loaded: ${rowsText(r.loaded)}.`);
     onDone();
   });
   const b = found?.import;
@@ -182,6 +186,7 @@ function BatchRows({ list }: { list: Batch[] }) {
                 <span className="block text-xs text-mist-400">{b.loadReference && <span className="font-mono">{b.loadReference} · </span>}{person(b)}</span>
               </span>
               <Counts b={b} />
+              {b.reversedBy && <Pill tone="amber">Reversed</Pill>}
               <Pill tone={st.tone}>{st.label}</Pill>
             </Link>
           </li>
@@ -192,7 +197,9 @@ function BatchRows({ list }: { list: Batch[] }) {
 }
 
 export function Imports() {
-  const [search, setSearch] = useState("");
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(params.get("q") ?? "");
+  const [archived, setArchived] = useState(false);
   const [term, setTerm] = useState("");
   const [loadRef, setLoadRef] = useState("");
   const [data, setData] = useState<{ imports: Batch[]; waiting: Batch[]; types: ImportType[]; people: Person[] } | null>(null);
@@ -203,10 +210,10 @@ export function Imports() {
   const asked = useRef(0);
   const load = useCallback(() => {
     const n = ++asked.current; // only the newest question's answer is shown: replies can arrive out of order
-    return getJson<{ imports: Batch[]; waiting: Batch[]; types: ImportType[]; people: Person[] }>(`/api/imports?q=${encodeURIComponent(search)}`).then((r) => { if (n === asked.current) setData(r); }).catch((e: Error) => setError(e.message));
-  }, [search]);
+    return getJson<{ imports: Batch[]; waiting: Batch[]; types: ImportType[]; people: Person[] }>(`/api/imports?q=${encodeURIComponent(search)}${archived ? "&archived=1" : ""}`).then((r) => { if (n === asked.current) setData(r); }).catch((e: Error) => setError(e.message));
+  }, [search, archived]);
   useEffect(() => { void load(); }, [load]);
-  useLive((changes) => { if (changes.length === 0 || changes.some((c) => c.table === "import_batches")) void load(); });
+  useLive((changes) => { if (changes.length === 0 || changes.some((c) => c.table === "import_batches" || c.table === "import_events")) void load(); });
   const [actor, setActor] = useImportUser(data?.people ?? []);
 
   if (error && !data) return <div className="mx-auto max-w-5xl p-6"><ErrorNote message={error} /></div>;
@@ -272,11 +279,12 @@ export function Imports() {
 
       <section className="rounded-card border border-ink-700/60 bg-ink-900">
         <header className="flex flex-wrap items-center gap-3 border-b border-ink-800 px-5 py-4">
-          <h2 className="mr-auto text-sm font-medium text-mist-300">{search.trim() ? "Matching imports" : "Imports, newest first"}</h2>
+          <h2 className="mr-auto text-sm font-medium text-mist-300">{archived ? "Archived imports" : search.trim() ? "Matching imports" : "Imports, newest first"}</h2>
+          <button onClick={() => setArchived(!archived)} aria-pressed={archived} className={`min-h-11 rounded-full border px-4 text-xs ${archived ? "border-teal-400/50 bg-teal-400/10 text-teal-400" : "border-ink-700 text-mist-300"}`} data-testid="show-archived">Archived</button>
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Batch number, load reference or file" aria-label="Search imports" data-testid="import-search"
             className="min-h-11 w-full min-w-0 rounded-full border border-ink-700 bg-ink-850 px-4 text-sm sm:w-80" />
         </header>
-        {data.imports.length === 0 && <p className="px-5 py-6 text-sm text-mist-400">No imports match.</p>}
+        {data.imports.length === 0 && <p className="px-5 py-6 text-sm text-mist-400">{archived ? "Nothing archived matches." : "No imports match. Archived batches are under Archived."}</p>}
         <ul className="divide-y divide-ink-800" data-testid="import-list"><BatchRows list={data.imports} /></ul>
       </section>
     </Shell>
@@ -291,7 +299,13 @@ export function ImportDetail() {
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [ask, setAsk] = useState<{ kind: "reject" | "exclude"; rows: number[] | "all" } | null>(null);
+  const [params] = useSearchParams();
+  const [ask, setAsk] = useState<{ kind: "reject" | "exclude" | "reverse" | "archive" | "restore"; rows: number[] | "all" } | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const navigate = useNavigate();
+  // A document's record page links here to reverse it.
+  const wanted = params.get("reverse");
+  useEffect(() => { if (wanted) { setChosen([wanted]); setAsk({ kind: "reverse", rows: "all" }); } }, [wanted]);
   const [reason, setReason] = useState("");
   const asked = useRef(0);
   const load = useCallback(() => {
@@ -311,13 +325,14 @@ export function ImportDetail() {
   const me = people.find((p) => p.id === actor);
   const cannot = !mine && me !== undefined && !me.approves.includes(b.subject);
   const open = b.errors - b.excluded;
-  const decide = async (kind: "approve" | "reject" | "exclude", body: Record<string, unknown> = {}) => {
+  const decide = async (kind: "approve" | "reject" | "exclude" | "reverse" | "archive" | "restore", body: Record<string, unknown> = {}) => {
     setBusy(kind);
     setError(null);
     try {
-      await postJson(`/api/imports/${id}/${kind}`, { actingUserId: actor, ...body });
+      const r = await postJson<{ id?: string }>(`/api/imports/${id}/${kind}`, { actingUserId: actor, ...body });
       setAsk(null);
       setReason("");
+      if (kind === "reverse" && r.id) { setChosen([]); navigate(`/data/imports/${r.id}`); return; }
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save that");
@@ -325,6 +340,18 @@ export function ImportDetail() {
       setBusy(null);
     }
   };
+  const saveFile = async () => {
+    setError(null);
+    try {
+      const f = await postJson<{ fileName: string; content: string }>(`/api/imports/${id}/file`, { actingUserId: actor });
+      saveText(f.fileName, f.content);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not download the file");
+    }
+  };
+  const left = d.reversible.filter((x) => !x.reversedBy && !x.pending);
+  const mayReverse = left.length > 0 && me?.reverses.includes(b.type) === true;
+  const settled = b.status === "loaded" || b.status === "rejected" || b.status === "failed";
   const blocked = mine || cannot || busy !== null;
   const heading = b.status === "staged" ? "Decision" : b.status === "approved" ? "Waiting to load" : b.status === "loaded" ? "Loaded" : "Decided";
   const show = d.headers.slice(0, 6);
@@ -334,6 +361,7 @@ export function ImportDetail() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h2 className="font-mono text-xl font-semibold" data-testid="import-reference">{b.reference}</h2>
         <Pill tone={st.tone}>{st.label}</Pill>
+        {b.archived && <Pill tone="neutral">Archived</Pill>}
         <span className="text-sm text-mist-400">{b.typeLabel}</span>
       </div>
       {error && <div className="mb-4"><ErrorNote message={error} /></div>}
@@ -343,10 +371,12 @@ export function ImportDetail() {
           <p className="text-sm">{b.fileName}</p>
           <p className="mt-1 break-all font-mono text-[11px] text-mist-400">SHA-256 {b.fileSha256}</p>
           <div className="mt-3"><Counts b={b} /></div>
-          <p className="mt-2 text-xs text-mist-400">Uploaded by {b.uploadedBy} {dateTime(b.uploadedAt)}{b.decidedBy ? ` · ${b.status === "rejected" ? "rejected" : "approved"} by ${b.decidedBy} ${dateTime(b.decidedAt)}` : ""}{b.loadedBy ? ` · loaded by ${b.loadedBy} ${dateTime(b.loadedAt)}` : ""}{b.loaded !== null ? ` · ${b.loaded.toLocaleString("en-GB")} rows loaded` : ""}</p>
+          <p className="mt-2 text-xs text-mist-400">Uploaded by {b.uploadedBy} {dateTime(b.uploadedAt)}{b.decidedBy ? ` · ${b.status === "rejected" ? "rejected" : "approved"} by ${b.decidedBy} ${dateTime(b.decidedAt)}` : ""}{b.loadedBy ? ` · loaded by ${b.loadedBy} ${dateTime(b.loadedAt)}` : ""}{b.loaded !== null ? ` · ${rowsText(b.loaded)} loaded` : ""}</p>
           {b.loadReference && <p className="mt-1 text-xs text-mist-400">Load reference <span className="font-mono text-mist-300">{b.loadReference}</span></p>}
           {b.decisionNote && <p className="mt-2 text-sm text-rose-400">Reason: {b.decisionNote}</p>}
-          <a href={`/api/imports/${id}/file`} className="mt-3 inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-teal-400">Download the file as received</a>
+          {b.reverses && <p className="mt-2 text-sm">Reverses <Link to={`/data/imports/${b.reverses.id}`} className="inline-flex min-h-11 items-center font-mono text-teal-400">{b.reverses.reference}</Link></p>}
+          {b.reversedBy && <p className="mt-2 text-sm text-amber-400" data-testid="reversed-by">Reversed, all or part, by {b.reversedBy}</p>}
+          <button onClick={() => void saveFile()} className="mt-3 inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm text-teal-400" data-testid="download-file">Download the file as received</button>
         </Card>
         <Card title={heading}>
           {(b.status === "staged" || b.status === "approved") && mine && <p className="mb-2 text-sm text-amber-400" data-testid="own-import">You uploaded this file, so someone else must approve or reject it. Choose another person under "Acting as".</p>}
@@ -356,7 +386,7 @@ export function ImportDetail() {
               <p className="text-sm text-mist-300" data-testid="decision-text">{open > 0
                 ? `${open} failed row${open > 1 ? "s" : ""} to settle first: a batch loads whole, so each failed row is excluded with a reason, or the batch is rejected and fixed in a new one.`
                 : b.ok + b.warnings === 0 ? "There are no good rows to load: reject the batch."
-                : `Approving passes ${(b.ok + b.warnings).toLocaleString("en-GB")} rows to a loader${b.warnings ? " (warnings are kept with them)" : ""}${b.excluded ? `, with ${b.excluded} excluded` : ""}. Nothing is loaded yet.`}</p>
+                : `Approving passes ${rowsText(b.ok + b.warnings)} to a loader${b.warnings ? " (warnings are kept with them)" : ""}${b.excluded ? `, with ${b.excluded} excluded` : ""}. Nothing is loaded yet.`}</p>
               {d.documents && d.documents.n > 0 && <p className="mt-2 text-sm" data-testid="documents">Loading would post {documentText(d.documents)}, dated the day it is loaded.</p>}
               {d.documents?.overLimit && <p className="mt-2 text-sm text-amber-400" data-testid="over-limit">An invoice here is above the approval limit: a Finance director must approve it{me && !me.approveSecond && !mine && !cannot ? `, so ${me.name} can't` : ""}.</p>}
               {d.changes.length > 0 && <p className="mt-2 text-sm" data-testid="changes">Loading would make these changes: {changeText(d.changes)}.</p>}
@@ -370,23 +400,43 @@ export function ImportDetail() {
           )}
           {b.status === "approved" && (
             <>
-              <p className="text-sm text-mist-300">Approved by {b.decidedBy}. {(b.ok + b.warnings).toLocaleString("en-GB")} rows wait for a {LOADER[b.subject]}, who enters <span className="font-mono">{b.reference}</span>{b.loadReference ? <> or <span className="font-mono">{b.loadReference}</span></> : null} on the Imports page.</p>
+              <p className="text-sm text-mist-300">Approved by {b.decidedBy}. {rowsText(b.ok + b.warnings)} {b.ok + b.warnings === 1 ? "waits" : "wait"} for a {LOADER[b.subject]}, who enters <span className="font-mono">{b.reference}</span>{b.loadReference ? <> or <span className="font-mono">{b.loadReference}</span></> : null} on the Imports page.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Link to="/data/imports" className="inline-flex min-h-11 items-center rounded-full border border-ink-600 px-5 text-sm text-teal-400">Go to Load a batch</Link>
                 {me?.approves.includes(b.subject) && !mine && <button onClick={() => setAsk({ kind: "reject", rows: "all" })} disabled={busy !== null} className="min-h-11 rounded-full border border-ink-600 px-5 text-sm disabled:opacity-40" data-testid="reject-import">Reject</button>}
               </div>
             </>
           )}
-          {b.status === "loaded" && <p className="text-sm text-mist-300">{(b.loaded ?? 0).toLocaleString("en-GB")} rows loaded by {b.loadedBy} {dateTime(b.loadedAt)}{b.errors ? `, ${b.errors} not loaded` : ""}.{b.lookupTerm && <> They entered <span className="font-mono">{b.lookupTerm}</span>.</>}</p>}
+          {b.status === "loaded" && <p className="text-sm text-mist-300">{rowsText(b.loaded ?? 0)} loaded by {b.loadedBy} {dateTime(b.loadedAt)}{b.errors ? `, ${b.errors} not loaded` : ""}.{b.lookupTerm && <> They entered <span className="font-mono">{b.lookupTerm}</span>.</>}</p>}
           {b.status === "failed" && <p className="text-sm text-rose-400" data-testid="failure-reason">Nothing was loaded. {b.failureReason}. Fix it in a new batch.</p>}
           {b.status === "rejected" && <p className="text-sm text-mist-300">Nothing was loaded.</p>}
-          {ask && (b.status === "staged" || b.status === "approved") && (
-            <form className="mt-4 rounded-xl border border-ink-700 p-4" onSubmit={(e) => { e.preventDefault(); void decide(ask.kind, ask.kind === "reject" ? { note: reason } : { rows: ask.rows, reason }); }}>
-              <label className="block text-sm text-mist-300">{ask.kind === "reject" ? "Why is this batch rejected?" : ask.rows === "all" ? "Why are the failed rows left out?" : `Why is row ${ask.rows.join(", ")} left out?`}
+          {d.reversible.length > 0 && (
+            <ul className="mt-3 space-y-1 text-sm" data-testid="reversible">
+              {d.reversible.map((x) => (
+                <li key={x.number} className="flex flex-wrap items-center gap-x-3">
+                  {ask?.kind === "reverse" && !x.reversedBy && !x.pending
+                    ? <label className="flex min-h-11 min-w-0 flex-1 items-center gap-3"><input type="checkbox" className="size-5 shrink-0 accent-teal-400" checked={chosen.includes(x.number)} onChange={(e) => setChosen(e.target.checked ? [...chosen, x.number] : chosen.filter((n) => n !== x.number))} data-testid="reverse-pick" /><span className="min-w-0"><span className="font-mono">{x.number}</span> {x.label}</span></label>
+                    : <span className="min-w-0 flex-1"><span className="font-mono">{x.number}</span> {x.label}</span>}
+                  {b.entityCode && <span className="font-mono">{money(x.total, b.entityCode === "NGFM-IE" ? "EUR" : "GBP")}</span>}
+                  {x.reversedBy ? <span className="text-xs text-amber-400">reversed by {x.reversedBy}</span> : x.pending ? <span className="text-xs text-amber-400">reversal waiting ({x.pending})</span> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          {settled && !ask && (mayReverse || me?.archives) && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {mayReverse && <button onClick={() => { setChosen(left.map((x) => x.number)); setAsk({ kind: "reverse", rows: "all" }); }} className="min-h-11 rounded-full border border-ink-600 px-5 text-sm" data-testid="reverse">Reverse…</button>}
+              {me?.archives && <button onClick={() => setAsk({ kind: b.archived ? "restore" : "archive", rows: "all" })} className="min-h-11 rounded-full border border-ink-600 px-5 text-sm" data-testid="archive">{b.archived ? "Restore to the list" : "Archive"}</button>}
+            </div>
+          )}
+          {ask?.kind === "reverse" && me && !me.reverses.includes(b.type) && <p className="mt-3 text-sm text-amber-400" data-testid="cannot-reverse">{me.name} can't reverse this: {b.type === "journals" ? "a GL clerk" : "an AP clerk"} or a Data IO operator does. Choose them under "Acting as".</p>}
+          {ask && (b.status === "staged" || b.status === "approved" ? ask.kind === "reject" || ask.kind === "exclude" : ask.kind === "reverse" || ask.kind === "archive" || ask.kind === "restore") && (
+            <form className="mt-4 rounded-xl border border-ink-700 p-4" onSubmit={(e) => { e.preventDefault(); void decide(ask.kind, ask.kind === "reject" ? { note: reason } : ask.kind === "exclude" ? { rows: ask.rows, reason } : ask.kind === "reverse" ? { documents: chosen, reason } : { reason }); }}>
+              <label className="block text-sm text-mist-300">{ask.kind === "reverse" ? `Why ${chosen.length === 1 ? "is it" : "are they"} reversed?` : ask.kind === "archive" ? "Why is it archived?" : ask.kind === "restore" ? "Why is it restored?" : ask.kind === "reject" ? "Why is this batch rejected?" : ask.rows === "all" ? "Why are the failed rows left out?" : `Why is row ${ask.rows.join(", ")} left out?`}
                 <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoFocus data-testid="reason" className="mt-1.5 block min-h-11 w-full rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm text-mist-100" />
               </label>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button type="submit" disabled={blocked || reason.trim().length < 5} className="min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="reason-save">{ask.kind === "reject" ? "Reject batch" : "Exclude"}</button>
+                <button type="submit" disabled={ask.kind === "reverse" ? busy !== null || !chosen.length || reason.trim().length < 10 || !me?.reverses.includes(b.type) : ask.kind === "archive" || ask.kind === "restore" ? busy !== null || reason.trim().length < 5 : blocked || reason.trim().length < 5} className="min-h-11 rounded-full bg-teal-400 px-5 text-sm font-semibold text-ink-950 disabled:opacity-40" data-testid="reason-save">{ask.kind === "reverse" ? `Stage reversal of ${chosen.length}` : ask.kind === "archive" ? "Archive" : ask.kind === "restore" ? "Restore" : ask.kind === "reject" ? "Reject batch" : "Exclude"}</button>
                 <button type="button" onClick={() => { setAsk(null); setReason(""); }} className="min-h-11 rounded-full border border-ink-600 px-5 text-sm">Cancel</button>
               </div>
             </form>
@@ -439,7 +489,7 @@ export function ImportDetail() {
           {d.log.map((e) => (
             <li key={e.seq} className="flex flex-wrap items-baseline gap-x-3 px-5 py-3 text-sm">
               <span className="w-40 shrink-0 font-mono text-xs text-mist-400">{dateTime(e.at)}</span>
-              <span className="min-w-0 flex-1 basis-60">{LOG[e.type] ?? e.type}{e.type === "row_excluded" && Array.isArray(e.payload.rows) ? ` ${e.payload.rows.length === 1 ? "row" : "rows"} ${(e.payload.rows as number[]).join(", ")}: ${String(e.payload.reason ?? "")}` : ""}{e.lookupTerm && <> as <span className="font-mono">{e.lookupTerm}</span></>}{e.type === "failed" || e.type === "rejected" ? `: ${String(e.payload.reason ?? "")}` : ""} <span className="text-mist-400">by {e.who} · {e.device}</span></span>
+              <span className="min-w-0 flex-1 basis-60">{LOG[e.type] ?? e.type}{e.type === "row_excluded" && Array.isArray(e.payload.rows) ? ` ${e.payload.rows.length === 1 ? "row" : "rows"} ${(e.payload.rows as number[]).join(", ")}: ${String(e.payload.reason ?? "")}` : ""}{e.lookupTerm && <> as <span className="font-mono">{e.lookupTerm}</span></>}{["failed", "rejected", "archived", "restored"].includes(e.type) ? `: ${String(e.payload.reason ?? "")}` : ""} <span className="text-mist-400">by {e.who} · {e.device}</span></span>
               <span className="font-mono text-[11px] text-mist-400">#{e.seq} · {e.hash.slice(0, 10)}</span>
             </li>
           ))}

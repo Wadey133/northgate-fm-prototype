@@ -5,13 +5,16 @@
 // Fuel providers and their formats are made up. Card numbers arrive masked; only the last four digits are used.
 import type pg from "pg";
 import { financeTypes, type FinanceCode, type LoadContext, type Loaded, type LoadRow } from "./finance.js";
+import { reversalType } from "./reversal.js";
 import { masterTypes, type Applied, type MasterCode, type MasterWho } from "./master.js";
 
 export type Outcome = "ok" | "warning" | "error";
 export interface StagedRow { rowNo: number; raw: Record<string, string>; mapped: Record<string, unknown> | null; outcome: Outcome; messages: string[] }
 
 export interface ImportType {
-  code: "fuel_card_uk" | "fuel_card_ie" | "fx_rates" | MasterCode | FinanceCode;
+  code: "fuel_card_uk" | "fuel_card_ie" | "fx_rates" | MasterCode | FinanceCode | "reversal";
+  /** made by the app, never uploaded */
+  internal?: boolean;
   /** which half of the access matrix stages, approves and loads it */
   subject: "transaction" | "master";
   label: string;
@@ -23,7 +26,7 @@ export interface ImportType {
   /** finance: what a clerk needs as well as batch.stage_transaction (a Data IO operator stages any) */
   stageNeeds?: "purchase_invoice.enter" | "journal.post";
   /** finance: what its rows make, in the singular */
-  documents?: "invoice" | "journal";
+  documents?: "invoice" | "journal" | "reversal";
   /** finance: the company the file itself names */
   entityOf?(db: pg.Pool | pg.PoolClient, rows: Record<string, string>[]): Promise<string>;
   /** finance: number and post every document, inside the load's transaction */
@@ -104,10 +107,10 @@ function fuelType(code: "fuel_card_uk" | "fuel_card_ie", label: string, provider
         `SELECT c.id, c.card_last4, c.status, c.van_id, v.registration FROM fm.fuel_cards c JOIN fm.vans v ON v.id = c.van_id WHERE c.provider = $1`, [provider])).rows
         .map((c) => [c.card_last4 as string, c]));
       const refs = rows.map((r) => r[L.ref] ?? "").filter(Boolean);
-      const loaded = new Set((await db.query("SELECT provider_ref FROM fm.fuel_card_transactions WHERE provider = $1 AND provider_ref = ANY($2::text[])", [provider, refs])).rows.map((r) => r.provider_ref as string));
+      const loaded = new Set((await db.query("SELECT provider_ref FROM fm.fuel_card_live WHERE provider = $1 AND provider_ref = ANY($2::text[])", [provider, refs])).rows.map((r) => r.provider_ref as string));
       // The latest mileage typed at the pump for each card, from what is already loaded.
       const lastOdo = new Map((await db.query(
-        `SELECT DISTINCT ON (card_id) card_id, transacted_at, entered_odometer FROM fm.fuel_card_transactions
+        `SELECT DISTINCT ON (card_id) card_id, transacted_at, entered_odometer FROM fm.fuel_card_live
           WHERE provider = $1 AND entered_odometer IS NOT NULL ORDER BY card_id, transacted_at DESC`, [provider])).rows.map((r) => [r.card_id as string, r]));
       const seen = new Set<string>();
       const staged: StagedRow[] = rows.map((raw, i) => {
@@ -191,6 +194,7 @@ export const IMPORT_TYPES: ImportType[] = [
   fuelType("fuel_card_ie", "Fuel card transactions (Ireland)", PROVIDERS.ie, "NGFM-IE", "EUR", FUEL_IE_LAYOUT, `${PROVIDERS.ie} statement, in euro: one row per transaction. Dates yyyy-mm-dd.`),
   fxType,
   ...financeTypes(),
+  reversalType(),
   ...masterTypes(),
 ];
 export const importType = (code: string) => IMPORT_TYPES.find((t) => t.code === code);

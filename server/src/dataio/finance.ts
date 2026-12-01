@@ -101,7 +101,7 @@ const purchaseInvoices = (): ImportType => ({
       `SELECT o.company_number, o.id, o.name, fm.supplier_code(o.id) AS code, EXISTS (SELECT 1 FROM fm.organisation_roles r WHERE r.organisation_id = o.id AND r.role = 'supplier') AS supplier
          FROM fm.registry_organisations o WHERE o.company_number = ANY($1::text[])`, [numbers])).rows.map((x) => [x.company_number as string, x]));
     const held = new Set((await db.query(
-      "SELECT organisation_id || '|' || lower(supplier_ref) AS k FROM fm.purchase_invoices WHERE lower(supplier_ref) = ANY($1::text[])", [rows.map((r) => (r["Invoice number"] ?? "").toLowerCase())])).rows.map((x) => x.k as string));
+      "SELECT organisation_id || '|' || lower(supplier_ref) AS k FROM fm.purchase_invoices p WHERE lower(supplier_ref) = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM fm.document_reversals r WHERE r.purchase_invoice_id = p.id)", [rows.map((r) => (r["Invoice number"] ?? "").toLowerCase())])).rows.map((x) => x.k as string));
     const today = londonToday();
     const drafts = rows.map((raw): Draft => {
       const errors: string[] = [];
@@ -211,7 +211,7 @@ const journals = (): ImportType => ({
   entityOf: fileCompany,
   async stage(db, rows) {
     const [cos, accs] = await Promise.all([companies(db), accounts(db)]);
-    const held = new Set((await db.query("SELECT e.code || '|' || lower(j.reference) AS k FROM fm.journals j JOIN fm.legal_entities e ON e.id = j.entity_id WHERE lower(j.reference) = ANY($1::text[])", [rows.map((r) => (r.Journal ?? "").toLowerCase())])).rows.map((x) => x.k as string));
+    const held = new Set((await db.query("SELECT e.code || '|' || lower(j.reference) AS k FROM fm.journals j JOIN fm.legal_entities e ON e.id = j.entity_id WHERE lower(j.reference) = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM fm.document_reversals r WHERE r.journal_id = j.id)", [rows.map((r) => (r.Journal ?? "").toLowerCase())])).rows.map((x) => x.k as string));
     const today = londonToday();
     const drafts = rows.map((raw): Draft & { debit: number; credit: number } => {
       const errors: string[] = [];
@@ -299,6 +299,8 @@ export async function financeRecord(db: pg.Pool, kind: FinanceCode, number: stri
        FROM fm.${kind} d ${invoice ? "JOIN fm.registry_organisations o ON o.id = d.organisation_id" : ""} JOIN fm.legal_entities e ON e.id = d.entity_id JOIN fm.users u ON u.id = d.created_by
        JOIN fm.import_batches b ON b.id = d.batch_id JOIN fm.users up ON up.id = b.uploaded_by LEFT JOIN fm.users ap ON ap.id = b.decided_by WHERE d.number = $1`, [number])).rows[0];
   if (!r) throw new JourneyError("Record not found", 404);
+  const rev = (await db.query(
+    `SELECT b.reference, b.id, d.reason, d.created_at, u.display_name AS who FROM fm.document_reversals d JOIN fm.import_batches b ON b.id = d.batch_id JOIN fm.users u ON u.id = d.created_by WHERE d.original_group = $1`, [r.entry_group])).rows[0];
   const [posting, lines] = await Promise.all([
     db.query("SELECT l.seq, l.account, l.account_name, l.code, l.debit, l.credit, l.posted_at, l.hash FROM fm.ledger_lines l WHERE l.entry_group = $1 ORDER BY l.seq", [r.entry_group]),
     invoice ? db.query("SELECT l.*, v.name AS account_name FROM fm.purchase_invoice_lines l JOIN fm.seg2_values v ON v.code = l.seg2 WHERE invoice_id = $1 ORDER BY line_no", [r.id]) : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
@@ -306,6 +308,7 @@ export async function financeRecord(db: pg.Pool, kind: FinanceCode, number: stri
   return {
     number: r.number as string, company: r.company as string, currency: r.currency as string, date: r.on_date as string, dueDate: (r.due as string | undefined) ?? null,
     supplier: invoice ? { name: r.supplier_name as string, companyNumber: r.company_number as string, code: r.supplier_code as string, reference: r.supplier_ref as string } : null,
+    reversal: rev ? { batch: rev.reference as string, batchId: rev.id as string, reason: rev.reason as string, at: (rev.created_at as Date).toISOString(), by: rev.who as string } : null,
     reason: (r.reason as string | undefined) ?? null, reference: (r.reference as string | undefined) ?? null,
     net: invoice ? Number(r.net) : null, vat: invoice ? Number(r.vat) : null, total: Number(invoice ? r.gross : r.total),
     batch: { id: r.batch_id as string, reference: r.batch as string, stagedBy: r.staged_by as string, stagedAt: (r.uploaded_at as Date).toISOString(), approvedBy: r.approved_by as string, approvedAt: (r.decided_at as Date).toISOString(), loadedBy: r.loaded_by as string, loadedAt: (r.created_at as Date).toISOString() },

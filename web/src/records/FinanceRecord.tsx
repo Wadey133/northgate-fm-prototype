@@ -10,6 +10,7 @@ import { Shell } from "./Records";
 interface Rec {
   number: string; company: string; currency: string; date: string; dueDate: string | null;
   supplier: { name: string; companyNumber: string; code: string; reference: string } | null;
+  reversal: { batch: string; batchId: string; reason: string; at: string; by: string } | null;
   reason: string | null; reference: string | null; net: number | null; vat: number | null; total: number;
   batch: { id: string; reference: string; stagedBy: string; stagedAt: string; approvedBy: string; approvedAt: string; loadedBy: string; loadedAt: string };
   lines: { lineNo: number; description: string; account: string; accountName: string; net: number; vatRate: number; vat: number }[];
@@ -36,6 +37,7 @@ export function FinanceRecord({ kind }: { kind: "purchase-invoices" | "journals"
   const m = (v: number) => money(v, d.currency);
   return (
     <Shell title={d.number} subtitle={d.supplier ? `Purchase invoice · ${d.supplier.name}` : `Journal · ${d.reason ?? ""}`} back={`/data/imports/${d.batch.id}`}>
+      {d.reversal && <p className="mb-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-400" data-testid="record-reversed">Reversed {dateTime(d.reversal.at)} by {d.reversal.by}: {d.reversal.reason} <Link to={`/data/imports/${d.reversal.batchId}`} className="ml-1 inline-flex min-h-11 items-center font-mono underline">{d.reversal.batch}</Link></p>}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]" data-testid="finance-record">
         <div className="min-w-0 space-y-4">
           {d.lines.length > 0 && (
@@ -73,6 +75,7 @@ export function FinanceRecord({ kind }: { kind: "purchase-invoices" | "journals"
           <Card title="How it came in">
             <Facts rows={[["Staged", `${d.batch.stagedBy}, ${dateTime(d.batch.stagedAt)}`], ["Approved", `${d.batch.approvedBy}, ${dateTime(d.batch.approvedAt)}`], ["Loaded", `${d.batch.loadedBy}, ${dateTime(d.batch.loadedAt)}`]]} />
             <Link to={`/data/imports/${d.batch.id}`} className="mt-2 inline-flex min-h-11 items-center font-mono text-sm text-teal-400">{d.batch.reference}</Link>
+            {!d.reversal && <Link to={`/data/imports/${d.batch.id}?reverse=${d.number}`} className="ml-4 mt-2 inline-flex min-h-11 items-center rounded-full border border-ink-600 px-4 text-sm" data-testid="record-reverse">Reverse…</Link>}
           </Card>
         </div>
       </div>

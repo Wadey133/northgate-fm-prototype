@@ -16,6 +16,7 @@ import { seedFleet } from "./fleet.js";
 import { seedIreland } from "./ireland.js";
 import { seedDataIo } from "./dataio.js";
 import { seedDataIoLoad } from "./dataio-load.js";
+import { seedDataIoExport } from "./dataio-export.js";
 import { seedDataIoFinance } from "./dataio-finance.js";
 import { seedDataIoMaster } from "./dataio-master.js";
 import { seedFleetMisuse } from "./fleet-misuse.js";
@@ -47,6 +48,7 @@ export const SEED_STEPS: { module: string; run: (ctx: SeedContext) => void }[] =
   { module: "dataio_load", run: seedDataIoLoad }, // 19a: one approved batch waiting for a loader (posts nothing)
   { module: "dataio_master", run: seedDataIoMaster }, // 19b: one segment values file waiting for approval
   { module: "dataio_finance", run: seedDataIoFinance }, // 19c: purchase invoices waiting to load, journals waiting for approval (posts nothing)
+  { module: "dataio_export", run: seedDataIoExport }, // 19d: one past export, and the two oldest fuel statements archived
 ];
 
 /** opts.skip leaves steps out (tests use it to prove a new step changes no existing data). */

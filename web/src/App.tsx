@@ -4,6 +4,7 @@ import { JobFlow } from "./engineer/JobFlow";
 import { Today } from "./engineer/Today";
 import { DataBrowser } from "./pages/DataBrowser";
 import { ImportDetail, Imports } from "./dataio/Imports";
+import { Exports } from "./dataio/Exports";
 import { Access } from "./access/Access";
 import { Registry } from "./registry/Registry";
 import { Segments } from "./segments/Segments";
@@ -127,6 +128,7 @@ function Screens() {
         <Route path="/data/registry" element={<Registry />} />
         <Route path="/data/segments" element={<Segments />} />
         <Route path="/data/imports" element={<ModuleGate module="dataio"><Imports /></ModuleGate>} />
+        <Route path="/data/exports" element={<ModuleGate module="dataio"><Exports /></ModuleGate>} />
         <Route path="/data/imports/:id" element={<ModuleGate module="dataio"><ImportDetail /></ModuleGate>} />
         <Route path="/brand" element={<BrandPage />} />
         <Route path="*" element={<FirstRole />} />

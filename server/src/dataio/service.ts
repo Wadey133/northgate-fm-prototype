@@ -5,10 +5,11 @@
 import { ACCOUNT, COST_CENTRE, post, supplierCode } from "../ledger/post.js";
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
+import { REVERSAL_HEADERS, REVERSIBLE, reversibleOf } from "./reversal.js";
 import { JourneyError } from "../engineer/service.js";
 import { importType, IMPORT_TYPES, parseCsv, PROVIDERS, toCsv, FUEL_IE_LAYOUT, FUEL_UK_LAYOUT, type ImportType, type StagedRow } from "./types.js";
 
-export interface ImportActor { id: string; name: string; role: string; entityId: string | null; device: string; stages: Subject[]; approves: Subject[]; loads: Subject[]; stageTypes: string[]; approveSecond: boolean; approveJournals: boolean }
+export interface ImportActor { id: string; name: string; role: string; entityId: string | null; device: string; stages: Subject[]; approves: Subject[]; loads: Subject[]; stageTypes: string[]; approveSecond: boolean; approveJournals: boolean; reverses: string[]; archives: boolean }
 export type Subject = ImportType["subject"];
 const SUBJECTS: Subject[] = ["transaction", "master"];
 const APPROVER: Record<Subject, string> = { transaction: "Finance supervisor or director", master: "Data steward" };
@@ -23,18 +24,20 @@ const subjectOf = (type: unknown): Subject => {
 // (Finance supervisor or director); the Transaction loader loads. Master data: operators and data stewards stage, a data
 // steward approves, the Master data loader loads.
 const CAPS = SUBJECTS.map((x) => `fm.can(u.id, 'batch.stage_${x}') IS NOT NULL AS stage_${x}, fm.holds_level(u.id, 'batch.approve_${x}', ARRAY['A']) AS approve_${x}, fm.holds_level(u.id, 'batch.load_${x}', ARRAY['X']) AS load_${x}`).join(", ")
-  + ", fm.can(u.id, 'purchase_invoice.enter') IS NOT NULL AS enter_purchase, fm.can(u.id, 'journal.post') IS NOT NULL AS post_journal, fm.holds_level(u.id, 'invoice.approve_second', ARRAY['A']) AS approve_second, fm.holds_level(u.id, 'journal.approve', ARRAY['A']) AS approve_journals";
+  + ", fm.can(u.id, 'purchase_invoice.enter') IS NOT NULL AS enter_purchase, fm.can(u.id, 'journal.post') IS NOT NULL AS post_journal, fm.holds_level(u.id, 'invoice.approve_second', ARRAY['A']) AS approve_second, fm.holds_level(u.id, 'journal.approve', ARRAY['A']) AS approve_journals, fm.holds_level(u.id, 'batch.stage_reversal', ARRAY['W']) AS stage_reversal, fm.holds_level(u.id, 'batch.archive', ARRAY['W']) AS archives";
 const ANY = SUBJECTS.flatMap((x) => [`stage_${x}`, `approve_${x}`, `load_${x}`]).join(" OR ");
 /** A clerk stages only their own side: purchase invoices by AP, journals by GL. A Data IO operator (both stage rights) stages any. */
 const mayStage = (r: Record<string, unknown>, t: ImportType) => Boolean(r[`stage_${t.subject}`])
   && (!t.stageNeeds || (r.stage_transaction && r.stage_master) || Boolean(r[t.stageNeeds === "journal.post" ? "post_journal" : "enter_purchase"]));
-const rights = (r: Record<string, unknown>) => ({ stageTypes: IMPORT_TYPES.filter((t) => mayStage(r, t)).map((t) => t.code as string), approveSecond: Boolean(r.approve_second), approveJournals: Boolean(r.approve_journals), stages: SUBJECTS.filter((x) => r[`stage_${x}`]), approves: SUBJECTS.filter((x) => r[`approve_${x}`]), loads: SUBJECTS.filter((x) => r[`load_${x}`]) });
+/** Purchase invoices and fuel are the AP side, journals the GL side; a Data IO operator stages any reversal. */
+const mayReverse = (r: Record<string, unknown>, type: string) => Boolean(r.stage_reversal) && Boolean((r.stage_transaction && r.stage_master) || (type === "journals" ? r.post_journal : r.enter_purchase));
+const rights = (r: Record<string, unknown>) => ({ reverses: REVERSIBLE.filter((t) => mayReverse(r, t)), archives: Boolean(r.archives), stageTypes: IMPORT_TYPES.filter((t) => !t.internal && mayStage(r, t)).map((t) => t.code as string), approveSecond: Boolean(r.approve_second), approveJournals: Boolean(r.approve_journals), stages: SUBJECTS.filter((x) => r[`stage_${x}`]), approves: SUBJECTS.filter((x) => r[`approve_${x}`]), loads: SUBJECTS.filter((x) => r[`load_${x}`]) });
 
 /** People who may stage, approve or load imports (the demo picker). */
 export async function importPeople(db: pg.Pool) {
   const r = await db.query(
     `SELECT * FROM (SELECT u.id, u.display_name, u.role, e.code AS entity_code, ${CAPS} FROM fm.users u LEFT JOIN fm.legal_entities e ON e.id = u.entity_id WHERE u.is_active) x
-      WHERE ${ANY} ORDER BY entity_code DESC NULLS LAST, approve_transaction, display_name`);
+      WHERE ${ANY} OR archives ORDER BY entity_code DESC NULLS LAST, approve_transaction, display_name`);
   return r.rows.map((u) => ({ id: u.id as string, name: u.display_name as string, role: u.role as string, entityCode: (u.entity_code as string | null) ?? null, ...rights(u) }));
 }
 
@@ -60,10 +63,38 @@ function checkCompany(actor: ImportActor, entityId: string | null) {
   if (entityId && actor.entityId && actor.entityId !== entityId) throw new JourneyError("This file belongs to the other company: someone from that company must handle it", 403);
 }
 
+/** Keep the file, check every row and stage the batch, inside the caller's transaction. */
+async function createBatch(c: pg.PoolClient, actor: ImportActor, t: ImportType, o: { entityId: string | null; fileName: string; bytes: Buffer; sha: string; rows: Record<string, string>[]; loadReference: string | null; reversesBatch?: string }) {
+  const { entityId, fileName, bytes, sha, rows, loadReference } = o;
+  await c.query("SELECT pg_advisory_xact_lock(hashtext('fm.import_reference'))");
+  if (loadReference && (await c.query("SELECT 1 FROM fm.import_batches WHERE lower(load_reference) = lower($1) AND status NOT IN ('rejected','failed')", [loadReference])).rowCount) {
+    throw new JourneyError(`Load reference ${loadReference} is already in use by another batch`, 409);
+  }
+  const staged = await t.stage(c, rows, actor);
+  const count = (o: StagedRow["outcome"]) => staged.filter((r) => r.outcome === o).length;
+  const n = (await c.query("SELECT coalesce(max(substr(reference, 5)::int), 0) + 1 AS n FROM fm.import_batches")).rows[0].n as number;
+  const reference = `IMP-${String(n).padStart(6, "0")}`;
+  const id = randomUUID();
+  await c.query(
+    `INSERT INTO fm.import_batches (id, reference, import_type, entity_id, file_name, file_sha256, status, row_count, ok_rows, warning_rows, error_rows, uploaded_by, uploaded_device, load_reference, reverses_batch)
+     VALUES ($1, $2, $3, $4, $5, $6, 'staged', $7, $8, $9, $10, $11, $12, $13, $14)`,
+    [id, reference, t.code, entityId, fileName, sha, staged.length, count("ok"), count("warning"), count("error"), actor.id, actor.device, loadReference, o.reversesBatch ?? null]);
+  await c.query("INSERT INTO fm.import_files (batch_id, mime_type, size_bytes, sha256, content) VALUES ($1, 'text/csv', $2, $3, $4)", [id, bytes.length, sha, bytes]);
+  for (let i = 0; i < staged.length; i += 1000) {
+    const chunk = staged.slice(i, i + 1000);
+    await c.query(
+      `INSERT INTO fm.import_rows (batch_id, row_no, raw, mapped, outcome, messages)
+       SELECT $1, * FROM unnest($2::int[], $3::jsonb[], $4::jsonb[], $5::text[], $6::jsonb[])`,
+      [id, chunk.map((r) => r.rowNo), chunk.map((r) => JSON.stringify(r.raw)), chunk.map((r) => (r.mapped ? JSON.stringify(r.mapped) : null)), chunk.map((r) => r.outcome), chunk.map((r) => JSON.stringify(r.messages))]);
+  }
+  await logEvent(c, id, "uploaded", actor, { file_name: fileName, file_sha256: sha, rows: staged.length, ok: count("ok"), warnings: count("warning"), errors: count("error"), ...(loadReference ? { load_reference: loadReference } : {}) });
+  return { id, reference, staged, count };
+}
+
 /** Upload: keep the file, map and check every row, and stage it for a second person to approve. */
 export async function stageImport(pool: pg.Pool, actor: ImportActor, input: { type: string; fileName: string; content: string; loadReference?: string }) {
   const t = importType(input.type);
-  if (!t) throw new JourneyError("Choose what kind of file this is", 400);
+  if (!t || t.internal) throw new JourneyError("Choose what kind of file this is", 400);
   if (!actor.stages.includes(t.subject)) throw new JourneyError(t.subject === "master" ? "Staging master data needs the Data IO operator or Data steward role" : "Staging a file needs the Data IO operator role (or an AP, AR or GL clerk)", 403);
   if (!actor.stageTypes.includes(t.code)) throw new JourneyError(t.stageNeeds === "journal.post" ? "Staging journals needs a GL clerk or a Data IO operator" : "Staging purchase invoices needs an AP clerk or a Data IO operator", 403);
   const fileName = String(input.fileName ?? "").trim().slice(0, 200) || "upload.csv";
@@ -84,28 +115,7 @@ export async function stageImport(pool: pg.Pool, actor: ImportActor, input: { ty
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
-    await c.query("SELECT pg_advisory_xact_lock(hashtext('fm.import_reference'))");
-    if (loadReference && (await c.query("SELECT 1 FROM fm.import_batches WHERE lower(load_reference) = lower($1) AND status NOT IN ('rejected','failed')", [loadReference])).rowCount) {
-      throw new JourneyError(`Load reference ${loadReference} is already in use by another batch`, 409);
-    }
-    const staged = await t.stage(c, rows, actor);
-    const count = (o: StagedRow["outcome"]) => staged.filter((r) => r.outcome === o).length;
-    const n = (await c.query("SELECT coalesce(max(substr(reference, 5)::int), 0) + 1 AS n FROM fm.import_batches")).rows[0].n as number;
-    const reference = `IMP-${String(n).padStart(6, "0")}`;
-    const id = randomUUID();
-    await c.query(
-      `INSERT INTO fm.import_batches (id, reference, import_type, entity_id, file_name, file_sha256, status, row_count, ok_rows, warning_rows, error_rows, uploaded_by, uploaded_device, load_reference)
-       VALUES ($1, $2, $3, $4, $5, $6, 'staged', $7, $8, $9, $10, $11, $12, $13)`,
-      [id, reference, t.code, entityId, fileName, sha, staged.length, count("ok"), count("warning"), count("error"), actor.id, actor.device, loadReference]);
-    await c.query("INSERT INTO fm.import_files (batch_id, mime_type, size_bytes, sha256, content) VALUES ($1, 'text/csv', $2, $3, $4)", [id, bytes.length, sha, bytes]);
-    for (let i = 0; i < staged.length; i += 1000) {
-      const chunk = staged.slice(i, i + 1000);
-      await c.query(
-        `INSERT INTO fm.import_rows (batch_id, row_no, raw, mapped, outcome, messages)
-         SELECT $1, * FROM unnest($2::int[], $3::jsonb[], $4::jsonb[], $5::text[], $6::jsonb[])`,
-        [id, chunk.map((r) => r.rowNo), chunk.map((r) => JSON.stringify(r.raw)), chunk.map((r) => (r.mapped ? JSON.stringify(r.mapped) : null)), chunk.map((r) => r.outcome), chunk.map((r) => JSON.stringify(r.messages))]);
-    }
-    await logEvent(c, id, "uploaded", actor, { file_name: fileName, file_sha256: sha, rows: staged.length, ok: count("ok"), warnings: count("warning"), errors: count("error"), ...(loadReference ? { load_reference: loadReference } : {}) });
+    const { id, reference, staged, count } = await createBatch(c, actor, t, { entityId, fileName, bytes, sha, rows, loadReference });
     await c.query("COMMIT");
     return { id, reference, loadReference, rows: staged.length, ok: count("ok"), warnings: count("warning"), errors: count("error") };
   } catch (err) {
@@ -168,7 +178,8 @@ export async function approveImport(pool: pg.Pool, actor: ImportActor, batchId: 
     const n = (await c.query("SELECT count(*) FILTER (WHERE outcome = 'error' AND excluded_by IS NULL)::int AS open, count(*) FILTER (WHERE outcome = 'error')::int AS excluded, count(*) FILTER (WHERE outcome <> 'error')::int AS good FROM fm.import_rows WHERE batch_id = $1", [batchId])).rows[0];
     if (n.open > 0) throw new JourneyError(`${n.open} failed row${n.open === 1 ? "" : "s"} must be excluded with a reason first, or the batch rejected`, 409);
     if (n.good === 0) throw new JourneyError("There are no good rows to load: reject the batch", 409);
-    if (b.import_type === "journals" && !actor.approveJournals) throw new JourneyError("Approving journals needs a Finance supervisor or director", 403);
+    const source = b.reverses_batch ? (await c.query("SELECT import_type FROM fm.import_batches WHERE id = $1", [b.reverses_batch])).rows[0].import_type : b.import_type;
+    if (source === "journals" && !actor.approveJournals) throw new JourneyError("Approving journals needs a Finance supervisor or director", 403);
     if (!actor.approveSecond && (await c.query("SELECT fm.import_over_limit($1) AS over", [batchId])).rows[0].over) throw new JourneyError("An invoice in this batch is above the company's approval limit: a Finance director must approve it", 403);
     await c.query("UPDATE fm.import_batches SET status = 'approved', decided_by = $2, decided_at = now(), decided_device = $3 WHERE id = $1", [batchId, actor.id, actor.device]);
     await logEvent(c, batchId, "approved", actor, { rows: n.good, excluded: n.excluded });
@@ -223,7 +234,7 @@ async function documentsOf(db: pg.Pool, b: Record<string, unknown>): Promise<{ n
   if (!t?.documents) return null;
   const r = (await db.query(
     `SELECT count(DISTINCT r.mapped ->> 'doc')::int AS n, coalesce(sum((r.mapped ->> $2)::numeric), 0) AS total, (SELECT currency FROM fm.legal_entities WHERE id = $3) AS currency, fm.import_over_limit($1) AS over
-       FROM fm.import_rows r WHERE r.batch_id = $1 AND r.outcome <> 'error'`, [b.id, t.documents === "journal" ? "debit" : "gross", b.entity_id])).rows[0];
+       FROM fm.import_rows r WHERE r.batch_id = $1 AND r.outcome <> 'error'`, [b.id, t.documents === "journal" ? "debit" : t.documents === "reversal" ? "total" : "gross", b.entity_id])).rows[0];
   return { noun: t.documents, n: r.n as number, total: Number(r.total), currency: r.currency as string, overLimit: r.over as boolean };
 }
 
@@ -251,7 +262,7 @@ export async function loadBatch(pool: pg.Pool, actor: ImportActor, input: string
       if (bad.length) throw new LoadFailed(`${bad.length} row${bad.length === 1 ? "" : "s"} no longer pass${bad.length === 1 ? "es" : ""} the checks: ${bad.slice(0, 3).map((x) => `row ${x.row} (${x.r.messages[0] ?? "error"})`).join(", ")}${bad.length > 3 ? "…" : ""}`);
       const totals = t.load ? await loadDocuments(c, actor, b, t.load, rows) : t.apply ? await applyRows(c, actor, b, t.apply, rows) : await writeRows(c, actor, b, rows);
       await c.query("UPDATE fm.import_rows SET loaded = true WHERE batch_id = $1 AND outcome <> 'error' AND NOT loaded", [b.id]);
-      await c.query("UPDATE fm.import_batches SET status = 'loaded', loaded_rows = $2, loaded_by = $3, loaded_at = now(), loaded_device = $4, lookup_term = $5 WHERE id = $1", [b.id, rows.length, actor.id, actor.device, term]);
+      await c.query("UPDATE fm.import_batches SET status = 'loaded', loaded_rows = $2, loaded_by = $3, loaded_at = now(), loaded_device = $4, lookup_term = $5, posting_group = $6 WHERE id = $1", [b.id, rows.length, actor.id, actor.device, term, b.posting_group ?? null]);
       await logEvent(c, b.id, "loaded", actor, { loaded: rows.length, ...totals }, term);
       return { id: b.id, reference: b.reference, loaded: rows.length, already: false };
     });
@@ -313,7 +324,7 @@ async function writeRows(c: pg.PoolClient, actor: ImportActor, b: Record<string,
   if (!supplier) throw new JourneyError("The fuel card provider is not linked to an organisation in the registry", 409);
   const byDepot = (await c.query(
     "SELECT fm.depot_location(v.depot) AS location, sum(f.net) AS net FROM fm.fuel_card_transactions f JOIN fm.vans v ON v.id = f.van_id WHERE f.import_batch_id = $1 GROUP BY 1 ORDER BY 1", [b.id])).rows;
-  await post(c, {
+  const posted = await post(c, {
     reason: `Fuel card statement ${b.reference} (${importType(String(b.import_type))?.provider ?? "provider"}, ${rows.length} transactions)`, userId: actor.id, deviceId: actor.device, entityId: b.entity_id as string,
     lines: [
       ...byDepot.map((x) => ({ account: ACCOUNT.fuel, debit: x.net as string, costCentre: COST_CENTRE.fleet, location: x.location as string })),
@@ -321,8 +332,53 @@ async function writeRows(c: pg.PoolClient, actor: ImportActor, b: Record<string,
       { account: ACCOUNT.creditors, credit: gross, subAnalysis: supplier },
     ],
   });
+  b.posting_group = posted; // recorded on the batch with the load, so the statement can be reversed
   const r2 = (v: number) => Math.round(v * 100) / 100;
   return { net: r2(net), vat: r2(vat), gross: r2(gross) };
+}
+
+/** Stage a reversal of a loaded batch, or of some of its documents. The app makes the file: one row per document. */
+export async function startReversal(pool: pg.Pool, actor: ImportActor, batchId: string, documents: string[] | "all", why: string) {
+  const reason = String(why ?? "").trim().slice(0, 300);
+  if (reason.length < 10) throw new JourneyError("Say why it is reversed (at least a few words)", 422);
+  return inTx(pool, async (c) => {
+    const b = (await c.query("SELECT * FROM fm.import_batches WHERE id = $1 FOR UPDATE", [batchId])).rows[0];
+    if (!b) throw new JourneyError("Import not found", 404);
+    if (!REVERSIBLE.includes(b.import_type)) throw new JourneyError("A batch of this kind can't be reversed", 409);
+    if (b.status !== "loaded") throw new JourneyError("Only a loaded batch can be reversed", 409);
+    if (!actor.reverses.includes(b.import_type)) throw new JourneyError(b.import_type === "journals" ? "Reversing journals needs a GL clerk or a Data IO operator" : "Reversing this needs an AP clerk or a Data IO operator", 403);
+    checkCompany(actor, b.entity_id);
+    const docs = await reversibleOf(c, [batchId]);
+    if (!docs.length) throw new JourneyError("This batch was set up with the demo data and is already paid: it can't be reversed", 409);
+    const open = docs.filter((d) => !d.reversedBy && !d.pending);
+    const chosen = documents === "all" ? open : docs.filter((d) => documents.includes(d.number));
+    if (documents !== "all" && chosen.length !== new Set(documents).size) throw new JourneyError("Choose documents of this batch", 422);
+    const taken = chosen.find((d) => d.reversedBy || d.pending);
+    if (taken) throw new JourneyError(taken.reversedBy ? `${taken.number} is already reversed (${taken.reversedBy})` : `${taken.number} is already waiting to be reversed (${taken.pending})`, 409);
+    if (!chosen.length) throw new JourneyError("Nothing is left to reverse", 409);
+    const t = importType("reversal")!;
+    const rows = chosen.map((d) => ({ Document: d.number, Batch: b.reference as string, Reason: reason }));
+    const bytes = Buffer.from(toCsv(REVERSAL_HEADERS, rows.map((r) => [r.Document, r.Batch, r.Reason])), "utf8");
+    const r = await createBatch(c, actor, t, { entityId: b.entity_id, fileName: `reversal-of-${b.reference}.csv`, bytes, sha: createHash("sha256").update(bytes).digest("hex"), rows, loadReference: null, reversesBatch: batchId });
+    return { id: r.id, reference: r.reference, documents: chosen.map((d) => d.number) };
+  });
+}
+
+/** Hide a settled batch from the list, or show it again. Nothing is removed. */
+export async function archiveBatch(pool: pg.Pool, actor: ImportActor, batchId: string, action: "archived" | "restored", why: string) {
+  const reason = String(why ?? "").trim().slice(0, 300);
+  if (!actor.archives) throw new JourneyError("Archiving needs a Finance supervisor, Finance director or Data steward", 403);
+  if (reason.length < 5) throw new JourneyError("Say why (a few words)", 422);
+  return inTx(pool, async (c) => {
+    const b = (await c.query("SELECT status, reference, entity_id, fm.import_archived(id) AS archived FROM fm.import_batches WHERE id = $1 FOR UPDATE", [batchId])).rows[0];
+    if (!b) throw new JourneyError("Import not found", 404);
+    checkCompany(actor, b.entity_id);
+    if (b.status === "staged" || b.status === "approved") throw new JourneyError("Only a loaded, rejected or failed batch can be archived", 409);
+    if (b.archived === (action === "archived")) throw new JourneyError(`${b.reference} is ${b.archived ? "already archived" : "not archived"}`, 409);
+    await c.query("INSERT INTO fm.import_archive_actions (batch_id, action, reason, acted_by, device_id) VALUES ($1, $2, $3, $4, $5)", [batchId, action, reason, actor.id, actor.device]);
+    await logEvent(c, batchId, action, actor, { reason });
+    return { reference: b.reference as string, archived: action === "archived" };
+  });
 }
 
 /** An approver rejects the whole batch, with a reason: while it is staged, or approved but not loaded. The file and rows stay on record. */
@@ -339,9 +395,10 @@ export async function rejectImport(pool: pg.Pool, actor: ImportActor, batchId: s
 }
 
 const BATCH_SELECT = `
-  SELECT b.*, ub.display_name AS uploaded_by_name, db.display_name AS decided_by_name, lb.display_name AS loaded_by_name, e.code AS entity_code,
+  SELECT b.*, ub.display_name AS uploaded_by_name, db.display_name AS decided_by_name, lb.display_name AS loaded_by_name, e.code AS entity_code, fm.import_archived(b.id) AS archived, src.reference AS reverses_reference, src.id AS reverses_id, src.import_type AS source_type,
+         (SELECT string_agg(DISTINCT rv.reference, ', ') FROM fm.import_batches rv WHERE rv.reverses_batch = b.id AND rv.status = 'loaded') AS reversed_by,
          (SELECT count(*)::int FROM fm.import_rows x WHERE x.batch_id = b.id AND x.excluded_by IS NOT NULL) AS excluded_rows
-    FROM fm.import_batches b JOIN fm.users ub ON ub.id = b.uploaded_by LEFT JOIN fm.users db ON db.id = b.decided_by LEFT JOIN fm.users lb ON lb.id = b.loaded_by
+    FROM fm.import_batches b JOIN fm.users ub ON ub.id = b.uploaded_by LEFT JOIN fm.users db ON db.id = b.decided_by LEFT JOIN fm.users lb ON lb.id = b.loaded_by LEFT JOIN fm.import_batches src ON src.id = b.reverses_batch
     LEFT JOIN fm.legal_entities e ON e.id = b.entity_id`;
 
 const shapeBatch = (b: Record<string, unknown>) => ({
@@ -350,18 +407,19 @@ const shapeBatch = (b: Record<string, unknown>) => ({
   rows: Number(b.row_count), ok: Number(b.ok_rows), warnings: Number(b.warning_rows), errors: Number(b.error_rows), loaded: b.loaded_rows === null ? null : Number(b.loaded_rows),
   uploadedBy: b.uploaded_by_name as string, uploadedById: b.uploaded_by as string, uploadedAt: (b.uploaded_at as Date).toISOString(),
   decidedBy: (b.decided_by_name as string | null) ?? null, decidedAt: b.decided_at ? (b.decided_at as Date).toISOString() : null, decisionNote: (b.decision_note as string | null) ?? null,
+  archived: Boolean(b.archived), reverses: b.reverses_id ? { id: b.reverses_id as string, reference: b.reverses_reference as string, type: b.source_type as string } : null, reversedBy: (b.reversed_by as string | null) ?? null,
   loadReference: (b.load_reference as string | null) ?? null, excluded: Number(b.excluded_rows ?? 0), failureReason: (b.failure_reason as string | null) ?? null,
   loadedBy: (b.loaded_by_name as string | null) ?? null, loadedAt: b.loaded_at ? (b.loaded_at as Date).toISOString() : null, lookupTerm: (b.lookup_term as string | null) ?? null,
 });
 
 /** Batches, newest first (searched by batch number, load reference or file name), and those approved and waiting, oldest first. */
-export async function listImports(db: pg.Pool, search = "") {
+export async function listImports(db: pg.Pool, search = "", archived = false) {
   const like = `%${search.trim().slice(0, 60).replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
   const [r, w] = await Promise.all([
-    db.query(`${BATCH_SELECT} WHERE b.reference ILIKE $1 OR b.load_reference ILIKE $1 OR b.file_name ILIKE $1 ORDER BY b.uploaded_at DESC LIMIT 60`, [like]),
+    db.query(`${BATCH_SELECT} WHERE (b.reference ILIKE $1 OR b.load_reference ILIKE $1 OR b.file_name ILIKE $1) AND fm.import_archived(b.id) = $2 ORDER BY b.uploaded_at DESC LIMIT 60`, [like, archived]),
     db.query(`${BATCH_SELECT} WHERE b.status = 'approved' ORDER BY b.decided_at, b.reference`),
   ]);
-  return { imports: r.rows.map(shapeBatch), waiting: w.rows.map(shapeBatch), types: IMPORT_TYPES.map((t) => ({ code: t.code, label: t.label, description: t.description, headers: t.headers, entityCode: t.entityCode, subject: t.subject })) };
+  return { imports: r.rows.map(shapeBatch), waiting: w.rows.map(shapeBatch), types: IMPORT_TYPES.filter((t) => !t.internal).map((t) => ({ code: t.code, label: t.label, description: t.description, headers: t.headers, entityCode: t.entityCode, subject: t.subject })) };
 }
 
 export async function importDetail(db: pg.Pool, id: string, filter: string, offset: number) {
@@ -377,14 +435,11 @@ export async function importDetail(db: pg.Pool, id: string, filter: string, offs
   const t = importType(String(b.import_type));
   return {
     import: shapeBatch(b), headers: t?.headers ?? [], changes: await changesOf(db, id), documents: await documentsOf(db, b),
+    reversible: b.status === "loaded" && REVERSIBLE.includes(String(b.import_type)) ? (await reversibleOf(db, [id])).map(({ number, label, total, reversedBy, pending }) => ({ number, label, total, reversedBy, pending })) : [],
     rows: rows.rows.map((r) => ({ rowNo: r.row_no as number, raw: r.raw as Record<string, string>, outcome: r.outcome as string, messages: r.messages as string[], loaded: r.loaded as boolean, label: (r.label as string | null) ?? null, effect: (r.effect as string | null) ?? null, recordType: (r.record_type as string | null) ?? null, recordKey: (r.record_key as string | null) ?? null, excludedReason: (r.excluded_reason as string | null) ?? null, excludedBy: (r.excluded_by as string | null) ?? null })),
     totalRows: total.rows[0].n as number,
     log: events.rows.map((e) => ({ seq: Number(e.seq), type: e.event_type as string, at: (e.occurred_at as Date).toISOString(), who: e.who as string, device: e.device_id as string, lookupTerm: (e.lookup_term as string | null) ?? null, payload: e.payload, hash: e.hash as string })),
   };
-}
-
-export async function importFile(db: pg.Pool, id: string) {
-  return (await db.query("SELECT f.content, f.sha256, b.file_name FROM fm.import_files f JOIN fm.import_batches b ON b.id = f.batch_id WHERE f.batch_id = $1", [id])).rows[0] as { content: Buffer; sha256: string; file_name: string } | undefined;
 }
 
 // ------------------------------------------------------------------ sample files (made from the live data)
@@ -423,7 +478,7 @@ export async function sampleFile(db: pg.Pool, type: string): Promise<{ fileName:
   const provider = ie ? PROVIDERS.ie : PROVIDERS.uk;
   const cards = (await db.query(
     `SELECT c.card_last4, v.registration, m.powertrain,
-            (SELECT max(entered_odometer) FROM fm.fuel_card_transactions x WHERE x.card_id = c.id) AS odo,
+            (SELECT max(entered_odometer) FROM fm.fuel_card_live x WHERE x.card_id = c.id) AS odo,
             (SELECT max(provider_ref) FROM fm.fuel_card_transactions x WHERE x.provider = c.provider) AS last_ref,
             (SELECT jsonb_build_object('name', s.name, 'postcode', s.postcode) FROM fm.fuel_stations s
               WHERE s.provider = c.provider AND (m.powertrain <> 'electric' OR 'electricity' = ANY(s.sells))

@@ -71,6 +71,7 @@ export const CAPABILITIES: { code: string; area: string; label: string }[] = [
   { code: "batch.load_transaction", area: "Data IO", label: "Load a transaction batch by number" },
   { code: "batch.stage_reversal", area: "Data IO", label: "Stage a reversal batch" },
   { code: "export.run", area: "Data IO", label: "Run an export" },
+  { code: "batch.archive", area: "Data IO", label: "Archive or restore a batch" },
   { code: "user.manage", area: "People and access", label: "Create and disable users" },
   { code: "role.grant", area: "People and access", label: "Grant or remove roles (six Superusers at most)" },
   { code: "device.register", area: "People and access", label: "Register devices" },
@@ -87,7 +88,7 @@ export const CAPABILITIES: { code: string; area: string; label: string }[] = [
 ];
 
 export type Level = "R" | "W" | "A" | "X" | "V";
-export interface Grant { role: string; capability: string; level: Level; scope: "own" | "all" | "sample"; secondPerson: boolean }
+export interface Grant { role: string; capability: string; level: Level; scope: "own" | "all" | "sample"; secondPerson: boolean; /** added after the first matrix: takes its own random stream in the demo data */ later?: boolean }
 
 export const MATRIX: Grant[] = [
   { role: "engineer", capability: "job.read", level: "R", scope: "own", secondPerson: false },
@@ -273,6 +274,10 @@ export const MATRIX: Grant[] = [
   { role: "fleet_manager", capability: "alert.review", level: "W", scope: "own", secondPerson: false },
   { role: "fleet_manager", capability: "van_stock.count", level: "R", scope: "all", secondPerson: false },
   { role: "fleet_manager", capability: "job.read", level: "R", scope: "all", secondPerson: false },
+  // Data IO archive (Prompt 19d).
+  { role: "finance_supervisor", capability: "batch.archive", level: "W", scope: "all", secondPerson: false, later: true },
+  { role: "finance_director", capability: "batch.archive", level: "W", scope: "all", secondPerson: false, later: true },
+  { role: "data_steward", capability: "batch.archive", level: "W", scope: "all", secondPerson: false, later: true },
 ];
 
 /** The Superuser capability: grants and removes roles; a second Superuser approves; at most six users. */

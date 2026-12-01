@@ -56,6 +56,16 @@ export async function getJson<T>(url: string): Promise<T> {
   return body as T;
 }
 
+/** Save text as a file on this device. */
+export function saveText(fileName: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 /** POST with up to 3 attempts on network failure, reusing the same idempotency key. */
 export async function postEvent<T>(url: string, body: Record<string, unknown>): Promise<T> {
   const idempotencyKey = randomId();

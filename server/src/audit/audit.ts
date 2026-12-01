@@ -1,7 +1,9 @@
-// Auditor (read-only). Every query here runs on the read-only pool: the database refuses any write.
+// Auditor (read-only). Every query here runs on the read-only pool: the database refuses any write. The one thing written is
+// the log entry when a CSV is exported (export_events, append-only).
 import type { FastifyInstance } from "fastify";
 import type pg from "pg";
 import { invoiceDetail } from "../billing/manager.js";
+import { logExport, safeCsv } from "../dataio/exports.js";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const VIEWER = { id: "00000000-0000-0000-0000-000000000000", name: "Auditor (read-only)", role: "finance" as const, approveScope: null, approveSecond: false, device: "", entityId: null, entityCode: null, currency: null };
@@ -13,15 +15,6 @@ const CUTOFF = "(($1::date + 1)::timestamp AT TIME ZONE 'Europe/London')";
 function asAtOf(v: unknown): string {
   const s = typeof v === "string" && DATE.test(v) ? v : new Date().toISOString().slice(0, 10);
   return s;
-}
-
-function csv(columns: string[], rows: Record<string, unknown>[]): string {
-  const esc = (v: unknown) => {
-    if (v === null || v === undefined) return "";
-    const s = v instanceof Date ? v.toISOString() : String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return [columns.join(","), ...rows.map((r) => columns.map((c) => esc(r[c])).join(","))].join("\r\n") + "\r\n";
 }
 
 interface LedgerQuery { asAt?: string; entity?: string; account?: string; seg?: string; value?: string; from?: string; to?: string; user?: string; q?: string; min?: string; limit?: string; offset?: string }
@@ -133,7 +126,14 @@ async function pack(read: pg.Pool, invoiceId: string) {
   return { ...record, checks, result: checks.some((c) => c.status === "fail") ? "exceptions" : "clean" };
 }
 
-export function auditRoutes(app: FastifyInstance, read: pg.Pool) {
+export function auditRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Pool) {
+  /** Every CSV that leaves the Auditor's screen is in the export log, before it is sent. */
+  const logCsv = async (subject: string, payload: Record<string, unknown>) => {
+    const id = (await read.query("SELECT id FROM fm.users WHERE display_name = $1 AND role = 'auditor'", [DEMO_AUDITOR])).rows[0]?.id as string | undefined;
+    if (!id) throw new Error("The auditor is not set up");
+    await logExport(write, { type: "audit_exported", subject, userId: id, device: "auditor-screen", payload });
+  };
+
   // One company in its own currency, or the whole group in pounds (each posting at its day's rate, rounded only at
   // the end, so the group's debits still equal its credits).
   app.get<{ Querystring: { asAt?: string; entity?: string } }>("/api/audit/overview", async (req) => {
@@ -200,10 +200,11 @@ export function auditRoutes(app: FastifyInstance, read: pg.Pool) {
 
   app.get<{ Querystring: LedgerQuery }>("/api/audit/ledger.csv", async (req, reply) => {
     const r = await ledger(read, req.query, true);
+    await logCsv("Ledger CSV", { ...req.query, rows: r.rows.length });
     const cols = ["seq", "posted_at", "entity_code", "currency", "account_code", "account_name", "code", "debit", "credit", "reason", "posted_by", "device_id", "entry_group", "invoice_number", "job_reference", "hash", "prev_hash"];
     return reply.header("content-type", "text/csv; charset=utf-8")
       .header("content-disposition", `attachment; filename="northgate-ledger-as-at-${asAtOf(req.query.asAt)}.csv"`)
-      .send(csv(cols, r.rows));
+      .send(safeCsv(cols, r.rows));
   });
 
   app.get("/api/audit/verify", async () => {
@@ -264,10 +265,11 @@ export function auditRoutes(app: FastifyInstance, read: pg.Pool) {
       ...Object.fromEntries(p.checks.map((c) => [c.name.toLowerCase().replace(/[^a-z]+/g, "_").replace(/^_|_$/g, ""), c.status])),
       exceptions: p.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.detail}`).join(" | "),
     }));
+    await logCsv("Audit sample CSV", { seed: s.seed, as_at: s.asAt, rows: rows.length });
     const cols = rows[0] ? Object.keys(rows[0]) : ["invoice_number"];
     return reply.header("content-type", "text/csv; charset=utf-8")
       .header("content-disposition", `attachment; filename="northgate-audit-sample-${s.seed}.csv"`)
-      .send(csv(cols, rows));
+      .send(safeCsv(cols, rows));
   });
 
   app.get<{ Params: { number: string } }>("/api/audit/packs/:number", async (req, reply) => {

@@ -230,12 +230,11 @@ describe("a UK fuel card statement", () => {
   });
 
   it("serves the file as received", async () => {
-    const r = await get(`/api/imports/${id}/file`);
+    const r = await act(`${id}/file`, "Joanne Kettlewell");
     expect(r.statusCode).toBe(200);
-    expect(r.headers["content-type"]).toMatch(/text\/csv/);
     const [f] = await q("SELECT file_sha256 FROM import_batches WHERE id = $1", [id]);
     const { createHash } = await import("node:crypto");
-    expect(createHash("sha256").update(r.rawPayload).digest("hex")).toBe(f.file_sha256);
+    expect(createHash("sha256").update(r.json().content, "utf8").digest("hex")).toBe(f.file_sha256);
   });
 });
 
