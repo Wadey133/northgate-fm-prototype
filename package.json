@@ -28,6 +28,7 @@
     "e2e:responsive": "npm run build && tsx tests/e2e/responsive.ts",
     "e2e:van-view": "npm run build && tsx tests/e2e/van-view.ts",
     "e2e:streams": "npm run build && tsx tests/e2e/streams.ts",
+    "test:affected": "tsx tests/affected.ts",
     "e2e:data-io": "npm run build && tsx tests/e2e/data-io.ts",
     "e2e:modules": "npm run build && tsx tests/e2e/modules.ts",
     "seed:fingerprint": "tsx server/src/tools/seed-fingerprint.ts"

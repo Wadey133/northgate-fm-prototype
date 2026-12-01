@@ -319,6 +319,7 @@ The mark is a single-arch stone bridge on a Bridge Navy tile, after Skerne Bridg
 | `npm run icons` | Regenerates the app icons and iPhone splash screens in `web/public/icons/` from the brand mark in `web/src/brand/mark.ts` |
 | `npm run typecheck` | Strict type check of server, web and tests |
 | `npm run build` | Type check, then build the web app to `dist/web` (the API serves it when present) |
+| `npm run test:affected` | Runs the type checks and only the tests and browser checks the changes since the last commit affect (`--list` only says which; `--quick` leaves out files that mean everything, such as a migration; `--no-e2e`; `--base <commit>`). For use while building: the full run is still needed before a commit. The map is in `tests/affected.ts` |
 | `npm test` | Integration tests (database rules and the engineer API) against separate test databases. The dev data is untouched |
 | `npm run e2e:side-by-side` | Builds, then runs the two-device demo in headless Chrome: the phone completes a job while the laptop watches live, then the invoice is opened, its evidence checked and it is approved. It uses `northgate_e2e` and saves screenshots to `e2e-output/side-by-side/` |
 | `npm run e2e:building` | Builds, then shows Riverside's schematic in fault on the laptop while Sam completes the job on a 390 px phone; the laptop recovers by itself. Then raises a job from a fault at another site and pinch-zooms on the phone. Screenshots go to `e2e-output/building/` |

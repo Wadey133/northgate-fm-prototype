@@ -577,6 +577,8 @@ The seven modules from the original module map not yet built (contracts and SLAs
 
 ## Checks after each prompt
 
+While building, `npm run test:affected -- --quick` runs only what a change affects. Before asking to commit, run everything once (all tests and every `e2e:` check), with the demo stopped and the docs already written. A new area, test or browser check must be added to `tests/affected.ts`; its test says so if it is not.
+
 `CLAUDE.md` tells Claude to run these itself. Still, read its report and check these before moving on. If one fails, tell Claude what failed and re-test.
 
 - [ ] The database is still PostgreSQL, not Firestore
