@@ -46,10 +46,12 @@ const pair = (c: { query: (s: string, p: unknown[]) => Promise<unknown> }, o: { 
 
 describe("the seeded ledger", () => {
   it("has a type on every row, the same as the database works out from the wording", async () => {
-    const [r] = await q("SELECT count(*)::int n, count(*) FILTER (WHERE journal_type = fm.old_journal_type(reason))::int same, bool_and(hash_version = 4) v FROM ledger_entries");
+    // The books step (23b) gives its payroll, purchase, payment and opening postings their type directly: their wording is new.
+    const [r] = await q(`SELECT count(*)::int n, count(*) FILTER (WHERE journal_type = fm.old_journal_type(reason)
+      OR (fm.old_journal_type(reason) = 'UNK' AND journal_type IN ('JNL','PUR','PAY','REC')))::int same, bool_and(hash_version = 4) v FROM ledger_entries`);
     expect(r.same).toBe(r.n);
     expect(r.v).toBe(true);
-    expect((await q("SELECT DISTINCT journal_type t FROM ledger_entries ORDER BY 1")).map((x) => x.t)).toEqual(["FLT", "FUE", "PAY", "REC", "SAL", "STK"]);
+    expect((await q("SELECT DISTINCT journal_type t FROM ledger_entries ORDER BY 1")).map((x) => x.t)).toEqual(["FLT", "FUE", "JNL", "PAY", "PUR", "REC", "SAL", "STK"]);
   });
 
   it("equals its balances, and they are fewer rows, balanced per company", async () => {

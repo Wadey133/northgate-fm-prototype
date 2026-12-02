@@ -49,7 +49,9 @@ describe("seeded companies", () => {
   });
 
   it("has Irish sites with Eircodes and an Irish invoice waiting for a second approval over EUR 5,750", async () => {
-    const sites = await q("SELECT l.postcode FROM sites s JOIN site_address_lookup l ON l.uprn = s.uprn WHERE l.country_code = 'IE' ORDER BY 1");
+    // The job customers' sites; the contract-only customers' (23b) are checked in books.test.ts.
+    const sites = await q("SELECT l.postcode FROM sites s JOIN site_address_lookup l ON l.uprn = s.uprn WHERE l.country_code = 'IE' AND NOT EXISTS (SELECT 1 FROM contracts k WHERE k.customer_id = s.customer_id AND k.monthly_fee > 0) ORDER BY 1");
+    expect((await q("SELECT count(*)::int n FROM site_address_lookup l JOIN sites s ON s.uprn = l.uprn WHERE l.country_code = 'IE' AND l.postcode !~ '^[A-Z][0-9][0-9W] [A-Z0-9]{4}$'"))[0].n).toBe(0);
     expect(sites.map((s) => s.postcode)).toEqual(["D15 W8P4", "D24 K7X2", "K67 T2R9", "W91 KX36"]);
     const [inv] = await q(`SELECT i.net_total::numeric n, u.display_name first FROM invoices i JOIN users u ON u.id = i.approved_by
                              WHERE i.status = 'pending_second_approval' AND i.currency = 'EUR'`);
@@ -135,7 +137,7 @@ describe("client managers and finance by company", () => {
     const niamh = (await server.inject({ method: "GET", url: "/api/manager/dashboard", headers: as("Niamh Cassidy") })).json();
     expect(niamh.currency).toBe("EUR");
     expect(niamh.limit).toBe(5750);
-    expect(niamh.customers.map((c: { name: string }) => c.name).sort()).toEqual(["Corrán Logistics Ireland Ltd", "Glenvarra Health Partnership DAC"]);
+    expect(niamh.customers.map((c: { name: string }) => c.name).sort()).toEqual(["Ardmoyle Healthcare Group DAC", "Corrán Logistics Ireland Ltd", "Glenvarra Health Partnership DAC", "Kilbrannon Retail Parks Ltd", "Rathcorran Data Services Ltd"]);
     const gareth = (await server.inject({ method: "GET", url: "/api/manager/dashboard", headers: as("Gareth Milburn") })).json();
     expect(gareth.currency).toBe("GBP");
     expect(gareth.customers.some((c: { currency: string }) => c.currency === "EUR")).toBe(false);

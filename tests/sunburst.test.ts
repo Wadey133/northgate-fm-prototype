@@ -105,10 +105,11 @@ describe("what is drawn", () => {
   });
 
   it("puts jobs under their contracts, at most 12 to a heading with the rest as Others", async () => {
-    const d = (await chart("income", 7)).json() as Chart;
+    // In Ireland: in the UK the fee contracts (23b), which have no jobs, are now the largest headings.
+    const d = (await chart("income", 7, "NGFM-IE")).json() as Chart;
     const contracts = d.root.children!.filter((s) => s.kind === "heading");
     expect(contracts.length).toBeGreaterThan(0);
-    for (const c of contracts) expect(c.name).toMatch(/^NGC-\d{4}, /);
+    for (const c of contracts) expect(c.name).toMatch(/^NGC-IE-\d{4}, /);
     const crowded = contracts.find((c) => c.children!.some((x) => x.kind === "others"))!;
     expect(crowded.children).toHaveLength(12);
     const others = crowded.children!.at(-1)!;

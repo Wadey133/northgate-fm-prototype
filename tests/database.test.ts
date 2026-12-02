@@ -53,18 +53,21 @@ describe("seed data", () => {
       (SELECT count(*)::int FROM jobs WHERE status = 'completed') completed,
       (SELECT min(reported_at)::date - $1::date FROM jobs) earliest_offset`, [TODAY]);
     // UK: 6 customers, 15 sites and one held by a registry exception, 8 demo engineers. Ireland: 2 customers, 4 sites, 3 engineers. The Fleet module's
-    // drivers make 500 vans in all (15 spare, so 485 engineers); only the demo engineers' vans carry tracked stock.
-    expect(r).toMatchObject({ customers: 8, sites: 20, engineers: 485, vans: 500, no_van: 0, vans_with_stock: 11 });
+    // drivers make 500 vans in all (15 spare, so 485 engineers); only the demo engineers' vans carry tracked stock. The books step (23b) adds
+    // 31 contract-only customers with 56 sites.
+    expect(r).toMatchObject({ customers: 39, sites: 76, engineers: 485, vans: 500, no_van: 0, vans_with_stock: 11 });
     expect(r.completed).toBeGreaterThan(300);
     expect(r.earliest_offset).toBeLessThanOrEqual(-330);
   });
 
-  it("places every UK site in Yorkshire or the North East, and every Irish site around Dublin", async () => {
+  it("places every job customer's UK site in Yorkshire or the North East, and every Irish site around Dublin", async () => {
+    // The contract-only customers (23b) have sites across Great Britain; those are checked in books.test.ts.
     const r = await one<{ uk: number; ie: number; irish: number }>(owner, `SELECT
       count(*) FILTER (WHERE l.country_code = 'GB' AND (s.latitude NOT BETWEEN 53.3 AND 55.1 OR s.longitude NOT BETWEEN -2.2 AND -0.1))::int uk,
       count(*) FILTER (WHERE l.country_code = 'IE' AND (s.latitude NOT BETWEEN 53.1 AND 53.6 OR s.longitude NOT BETWEEN -6.8 AND -6.0))::int ie,
       count(*) FILTER (WHERE l.country_code = 'IE')::int irish
-      FROM sites s JOIN site_address_lookup l ON l.uprn = s.uprn`);
+      FROM sites s JOIN site_address_lookup l ON l.uprn = s.uprn
+     WHERE NOT EXISTS (SELECT 1 FROM contracts k WHERE k.customer_id = s.customer_id AND k.monthly_fee > 0)`);
     expect(r).toEqual({ uk: 0, ie: 0, irish: 4 });
   });
 
@@ -97,7 +100,7 @@ describe("seed data", () => {
   it("links every invoice line to evidence, and invoice totals add up", async () => {
     const r = await one<{ bad_totals: number; no_evidence: number }>(owner, `SELECT
       (SELECT count(*)::int FROM invoices i WHERE net_total <> (SELECT sum(line_total) FROM invoice_lines l WHERE l.invoice_id = i.id)) bad_totals,
-      (SELECT count(*)::int FROM invoice_lines WHERE job_event_id IS NULL AND stock_movement_id IS NULL) no_evidence`);
+      (SELECT count(*)::int FROM invoice_lines WHERE job_event_id IS NULL AND stock_movement_id IS NULL AND (contract_id IS NULL OR period_month IS NULL)) no_evidence`);
     expect(r).toEqual({ bad_totals: 0, no_evidence: 0 });
   });
 

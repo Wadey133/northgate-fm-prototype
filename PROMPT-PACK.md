@@ -660,6 +660,37 @@ Decisions made when it was built: the fee invoice goes to the customer's first s
 
 ---
 
+## Prompt 23b and 23c: Books at the company's scale
+
+Parts 2 and 3 of *Books at the company's scale*, built together because the new data changes tests with fixed totals. Built 2 December 2026.
+
+```text
+Put the demo books at the scale of the company (about 480 UK engineers, 500 vans). Targets for the UK over the last
+twelve months: about £48m turnover, about 20% gross margin, about 5% operating margin, the bank never overdrawn,
+customers paying in about 45 days. Ireland (3 engineers) in proportion, in euro.
+
+- A new seed step with its own random stream, run last, so leaving it out gives exactly the data from before (test it).
+- About 30 contract-only customers (UK and Ireland) through the registry, with sites from new lookup addresses. Each
+  has one contract with a monthly fee and a service line: hard FM (our engineers), cleaning or security
+  (subcontractors). A fee invoice a month (Prompt 23a), approved by the client manager and Finance, sent and paid;
+  a few customers pay late. No fee in the band just under an approval limit.
+- Payroll: engineers' wages on the hard FM contracts (6110 needs a contract), office salaries by cost centre (7110),
+  net pay the same day, payroll taxes and pensions the next month. Subcontractors as purchase invoices on their own
+  supplier codes, paid the next month. Van leases, rent and rates, software, audit and legal. Fuel for the months
+  before Data IO, so costs have no step. VAT returns. Opening balances on the first day of the history.
+- Every cost has a location: head office (staff, rent, software, audit and legal) in Leeds, the southern field managers
+  in London North, the Irish office in Dublin. Without it the costs-by-location chart opens on "Not analysed".
+- Post on the eight-segment codes directly; work out the customer, supplier and contract codes the database will
+  make, and test that they match. Stop the seed if a bank would go overdrawn.
+- Then re-baseline: update the tests with fixed totals one by one, record the reason, and reset the demo (ask first).
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: the Board's revenue view counted only hard FM income, so migration 028 makes it count every income account (asked and agreed); Ireland needed cleaning and security contracts as well as hard FM to carry its office at a 5% margin, so it has three fee customers and turns over about €1m a year, not €300k; Cork is outside the address table's longitude range, so every Irish site is in Dublin; fee invoices are numbered after the job invoices; customers' unpaid fees from before the history are an opening balance paid on account, not invoices; payroll is posted as monthly totals with simplified tax rates; the fuel for the earlier months is a monthly total by depot with no card transactions, so the fleet misuse checks are unchanged. The seed fingerprint test (`tests/modules.test.ts`) is unchanged: it leaves the later steps out.
+
+---
+
 ## Prompt 24: Install package for colleagues
 
 Built 2 December 2026. Colleagues wanted to explore the demo on their own laptops; they all have Docker Desktop.
@@ -687,8 +718,7 @@ Decisions made when it was built: the zip holds the code and builds the image on
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 23b: books at the company's scale.** A new seed step with its own random stream: about 30 contract-only customers through the registry (with about 60 more lookup addresses), opening balances on 1 December 2025, monthly fee invoices and receipts (a few late), payroll (6110, 7110, net wages, PAYE, pensions), specialist subcontractors (6310), rent and software (7210, 7310), and fuel and repair statements for December 2025 to June 2026. Targets for the UK: turnover about £48m a year, gross margin about 20%, operating margin about 5%, the bank positive, debtors about 45 days. Ireland in proportion.
-- **Prompt 23c: re-baseline and reset.** The seed fingerprint with the reason recorded, tests with fixed totals updated one by one, and a demo reset.
+- **After Prompt 23b and 23c:** reset the demo (ask first), then rebuild the colleagues' zip with `npm run package`.
 - **Prompt 20c: left and right segment rules** between neighbouring segments, checked at posting and loaded through Data IO.
 
 - **Prompt 21: Fleet F3c, AI damage detection and recovery** (after Prompts 18 to 20, unless brought forward for the investor story). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:

@@ -21,7 +21,7 @@ export const ENTITY = { UK: "6e6f7274-6867-4174-8500-000000000001", IE: "6e6f727
 /** Irish euro price list: catalogue cost in pounds, times this, to the cent. */
 const EUR_PRICE_FACTOR = 1.18;
 
-const IE_USERS = [
+export const IE_USERS = [
   { key: "niamh", name: "Niamh Cassidy", email: "niamh.cassidy", role: "client_manager", device: "laptop-nc-01" },
   { key: "declan", name: "Declan Moran", email: "declan.moran", role: "finance", device: "laptop-dm-01" },
   { key: "ciara", name: "Ciara Dunne", email: "ciara.dunne", role: "scheduler", device: "desktop-helpdesk-ie1" },

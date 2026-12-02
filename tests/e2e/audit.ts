@@ -176,7 +176,10 @@ async function main() {
     check("Ledger exports to CSV", ledgerCsv.startsWith("seq,posted_at,entity_code,currency,account_code"), `${ledgerCsv.split(/\r\n/).filter(Boolean).length - 1} rows`);
     await page.$eval("[data-testid=sample-results] li a", (a) => (a as HTMLAnchorElement).click());
     await page.waitForSelector("[data-testid=pack-checks]");
-    check("Evidence pack assembled with checks", (await page.$$("[data-testid=pack-checks] li")).length >= 9);
+    // Nine checks or more on a job invoice; eight on a contract fee invoice (23a/23b), one of them the planned visits.
+    const packText = await text(page, "[data-testid=pack-checks]");
+    const packChecks = (await page.$$("[data-testid=pack-checks] li")).length;
+    check("Evidence pack assembled with checks", packChecks >= (/Planned maintenance delivered/.test(packText) ? 8 : 9), `${packChecks} checks`);
     await page.screenshot({ path: path.join(OUT, "08-evidence-pack.png"), fullPage: true });
     await noOverflow(page, "Evidence pack");
 

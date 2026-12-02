@@ -56,6 +56,9 @@ These parts are working software, not mock-ups:
 | A year of coded postings | Seeded postings, re-coded from the earlier accounts. Account totals are unchanged; monthly fleet and fuel postings are split by depot and supplier in proportion. | Real rows, filled and checked by the database. | Postings coded as they happen. |
 | Service line | Every job is Mechanical and electrical (MEC). | Set by the database for jobs. | From the job's discipline. |
 | Parts merchant and fuel card providers | Made-up organisations, one of each per company. | `posting_suppliers`. | Procurement chooses the supplier. |
+| Contract-only customers, payroll, subcontractors, overheads and VAT returns | Seeded postings for a year (the books seed step), sized to a company of about 480 engineers. Payroll is posted as monthly totals from made-up salaries and simplified tax rates; there is no payroll, purchase ledger or VAT module. | Real invoices and ledger rows, coded and checked by the database. | Payroll, purchase invoices and VAT returns from their own systems or modules, posted through the ledger. |
+| Opening balances | One seeded journal on the first day of the history; customers' unpaid fees from before it are paid on account. | A real ledger posting group. | Balances brought forward from the old system at go-live. |
+| Fuel before July | Monthly totals by depot, at the level of the imported statements, for the months before fuel cards came through Data IO. No card transactions behind them. | Ledger postings only, so the fleet misuse checks are unchanged. | The fuel card provider's statements. |
 
 ## People and access
 

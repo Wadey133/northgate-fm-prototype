@@ -150,7 +150,11 @@ describe("auditor", () => {
     const b = (await server.inject({ method: "GET", url: "/api/audit/sample?seed=777" })).json();
     expect(a.invoices).toHaveLength(10);
     expect(a.invoices.map((x: { number: string }) => x.number)).toEqual(b.invoices.map((x: { number: string }) => x.number));
-    expect(a.invoices[0].checks.length).toBeGreaterThanOrEqual(9);
+    // A job invoice has nine checks or more; a contract fee invoice (23a/23b) has eight, one of them the planned visits.
+    for (const inv of a.invoices as { checks: { name: string }[] }[]) {
+      const isFee = inv.checks.some((c) => c.name === "Planned maintenance delivered");
+      expect(inv.checks.length).toBeGreaterThanOrEqual(isFee ? 8 : 9);
+    }
     const timeClaimInvoice = (await db.owner.query("SELECT i.invoice_number FROM alerts a JOIN invoices i ON i.id = a.invoice_id WHERE a.alert_type = 'fraud_time_claim' AND a.status = 'open' AND i.status <> 'draft' LIMIT 1")).rows[0].invoice_number;
     const pack = (await server.inject({ method: "GET", url: `/api/audit/packs/${timeClaimInvoice}` })).json();
     expect(pack.result).toBe("exceptions");

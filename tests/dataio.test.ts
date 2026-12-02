@@ -44,7 +44,8 @@ describe("seeded Data IO", () => {
   it("has six months of statements per provider, each uploaded by one person and approved by another, balanced in the books", async () => {
     const rows = await q(`SELECT import_type, count(*)::int n, bool_and(uploaded_by <> decided_by) two FROM import_batches WHERE import_type LIKE 'fuel%' AND status = 'loaded' GROUP BY 1 ORDER BY 1`);
     expect(rows).toEqual([{ import_type: "fuel_card_ie", n: 6, two: true }, { import_type: "fuel_card_uk", n: 6, two: true }]);
-    const [l] = await q(`SELECT sum(debit) FILTER (WHERE seg2 = '6410')::numeric fuel, sum(debit - credit)::numeric bal FROM ledger_entries`);
+    // Imported statements only: the books step (23b) adds monthly fuel totals for the months before Data IO, with no transactions.
+    const [l] = await q(`SELECT sum(debit) FILTER (WHERE seg2 = '6410' AND reason LIKE 'Fuel card statement IMP-%')::numeric fuel, sum(debit - credit)::numeric bal FROM ledger_entries`);
     const [t] = await q("SELECT sum(net)::numeric net FROM fuel_card_transactions");
     expect(Number(l.bal)).toBe(0);
     expect(Number(l.fuel)).toBeCloseTo(Number(t.net), 2);

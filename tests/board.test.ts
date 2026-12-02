@@ -174,7 +174,7 @@ describe("headline figures", () => {
     // The UK company's headline in pounds matches its own ledger.
     const h1 = (await app.inject({ method: "GET", url: "/api/board/headlines?entity=NGFM-UK" })).json();
     const rev = (await db.owner.query(`SELECT coalesce(sum(credit - debit), 0)::numeric(12,2)::text r FROM ledger_entries l JOIN legal_entities e ON e.id = l.entity_id
-      WHERE e.code = 'NGFM-UK' AND seg2 IN ('5120','5110') AND date_trunc('month', posted_at AT TIME ZONE 'Europe/London') = date_trunc('month', now() AT TIME ZONE 'Europe/London')`)).rows[0].r;
+      WHERE e.code = 'NGFM-UK' AND seg2 IN ('5110','5120','5210','5220') AND date_trunc('month', posted_at AT TIME ZONE 'Europe/London') = date_trunc('month', now() AT TIME ZONE 'Europe/London')`)).rows[0].r;
     expect(h1.currency).toBe("GBP");
     expect(h1.revenueThisMonth).toBeCloseTo(Number(rev), 2);
     // The Irish company's in euro, and the group's in pounds: the UK figure plus the Irish one at each day's rate.
@@ -183,7 +183,7 @@ describe("headline figures", () => {
     const group = (await app.inject({ method: "GET", url: "/api/board/headlines" })).json();
     const ieGbp = (await db.owner.query(`SELECT coalesce(sum(fm.to_gbp(credit - debit, 'EUR', (posted_at AT TIME ZONE 'Europe/London')::date)), 0)::numeric(12,2)::text r
       FROM ledger_entries l JOIN legal_entities e ON e.id = l.entity_id
-      WHERE e.code = 'NGFM-IE' AND seg2 IN ('5120','5110') AND date_trunc('month', posted_at AT TIME ZONE 'Europe/London') = date_trunc('month', now() AT TIME ZONE 'Europe/London')`)).rows[0].r;
+      WHERE e.code = 'NGFM-IE' AND seg2 IN ('5110','5120','5210','5220') AND date_trunc('month', posted_at AT TIME ZONE 'Europe/London') = date_trunc('month', now() AT TIME ZONE 'Europe/London')`)).rows[0].r;
     expect(group.currency).toBe("GBP");
     expect(group.revenueThisMonth).toBeCloseTo(Number(rev) + Number(ieGbp), 2);
     expect(h1.jobsCompletedToday).toBe(0);

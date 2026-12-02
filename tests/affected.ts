@@ -50,6 +50,7 @@ export const RULES: [RegExp, Affected | "all"][] = [
   [/^server\/src\/seed\/access\.ts$/, t(`${SEEDED} access registry segments dataio dataio-master billing`, "responsive")],
   [/^server\/src\/seed\/registry\.ts$/, t(`${SEEDED} registry dataio-master segments`, "data-io responsive")],
   [/^server\/src\/seed\/segments\.ts$/, t(`${SEEDED} segments dataio-master ledger`, "data-io responsive")],
+  [/^server\/src\/seed\/books(-reference)?\.ts$/, t(`${SEEDED} books ledger balances sunburst contract-fees entities fraud-audit board`, "board audit side-by-side responsive")],
   [/^server\/src\/seed\/building\.ts$/, t(`${SEEDED} building demo-controls board`, "building responsive")],
   // web: no unit tests; the browser checks that open those screens, and every screen at each width
   [/^web\/src\/dataio\//, t("", "data-io responsive")],

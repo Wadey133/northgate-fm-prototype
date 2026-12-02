@@ -14,7 +14,7 @@ import type { Row, SeedContext } from "./model.js";
 const ACCOUNT: Record<string, string> = { "1100": "2210", "1200": "2510", "1300": "2110", "1400": "2420", "2100": "3110", "2200": "3310", "4000": "5120", "4010": "5110", "5100": "6210", "5200": "6430", "5300": "6410" };
 const FLEET_COST_CENTRE = "2400";
 /** As seg4_values in migration 019. */
-const DEPOT: Record<string, string> = {
+export const DEPOT: Record<string, string> = {
   Leeds: "LE01", Wakefield: "WA01", York: "YO01", Hull: "HU01", Sheffield: "SH01", Newcastle: "NE01", Teesside: "TE01", Manchester: "MA01", Liverpool: "LI01", Birmingham: "BI01", Nottingham: "NO01",
   Leicester: "LC01", "London North": "LO01", "London South": "LO02", Bristol: "BR01", Southampton: "SO01", Norwich: "NR01", Glasgow: "GL01", Edinburgh: "ED01", Cardiff: "CA01", Dublin: "DU01",
 };
@@ -32,7 +32,7 @@ const pence = (v: unknown) => Math.round(Number(v) * 100);
 const pounds = (p: number) => money(p / 100);
 
 /** Split a total across keys in proportion to their shares, to the penny: what rounding leaves goes to the largest. */
-function split(total: number, shares: Map<string, number>): [string, number][] {
+export function split(total: number, shares: Map<string, number>): [string, number][] {
   const sum = [...shares.values()].reduce((a, b) => a + b, 0);
   const out = [...shares].map(([k, v]) => [k, Math.round((total * v) / sum)] as [string, number]);
   out.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));

@@ -50,7 +50,8 @@ const MAP: Record<string, string> = { "1100": "2210", "1200": "2510", "1300": "2
 describe("re-coding the history", () => {
   it("leaves every company's account totals exactly as they were, on three different days", () => {
     for (const day of ["2026-11-25", "2026-11-30", "2027-01-04"]) {
-      const before = generate(dayFromIso(day), 20261124, { skip: ["ledger"] }).tables.ledger_entries, after = generate(dayFromIso(day)).tables.ledger_entries;
+      // Without the books step (23b), which adds its own postings on purpose (books.test.ts).
+      const before = generate(dayFromIso(day), 20261124, { skip: ["ledger", "books"] }).tables.ledger_entries, after = generate(dayFromIso(day), 20261124, { skip: ["books"] }).tables.ledger_entries;
       const totals = (rows: Record<string, unknown>[], account: (r: Record<string, unknown>) => string) => {
         const m: Record<string, [number, number]> = {};
         for (const r of rows) {
@@ -204,7 +205,7 @@ describe("the trial balance", () => {
   });
 
   it("gives the Board the same revenue as the ledger", async () => {
-    const [a] = await q("SELECT sum(credit - debit)::numeric r FROM ledger_lines WHERE account IN ('5110','5120') AND company = 'NFMUK'");
+    const [a] = await q("SELECT sum(credit - debit)::numeric r FROM ledger_lines WHERE account_type = 'income' AND company = 'NFMUK'");
     const b = (await db.board.query("SELECT sum(total_revenue)::numeric r FROM board.revenue_by_month WHERE entity_code = 'NGFM-UK'")).rows[0];
     expect(b.r).toBe(a.r);
   });
