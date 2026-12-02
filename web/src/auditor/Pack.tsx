@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
+import { FeeEvidence } from "../manager/InvoiceView";
 import { getJson } from "../api";
 import { PageSkeleton, ErrorNote, Lock, Pill, Tick } from "../ui/kit";
 import { dateShort, dateTime, money, STATUS_LABEL } from "../manager/format";
 
 interface PackData {
   invoice: { number: string; status: string; currency: string; customer: string; site: string; net: number; vat: number; gross: number; issueDate: string | null; dueDate: string | null; approvedBy: string | null; approvedAt: string | null; secondApprovedBy: string | null; schedulers: string[]; contract: { reference: string; hourlyRate: number; callout: number; markupPct: number } };
-  lines: { id: string; lineNo: number; type: string; description: string; quantity: number; unitPrice: number; total: number; evidence: { eventIds: string[]; movementId: string | null } }[];
+  lines: { id: string; lineNo: number; type: string; description: string; quantity: number; unitPrice: number; total: number; evidence: { eventIds: string[]; movementId: string | null; fee?: { contract: string; month: string; serviceLine: string; visits: { reference: string; title: string; at: string }[] } } }[];
   jobs: { id: string; reference: string; title: string; engineer: string; tag: string; asset_name: string; arrived_at: string | null; departed_at: string | null; work_hours: string | null }[];
   events: { id: string; seq: number; type: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; deviceId: string; payload: Record<string, unknown>; hash: string }[];
   movements: { id: string; seq: number; code: string; description: string; quantity: number; unitCost: number; from: string; at: string; hash: string }[];
@@ -70,6 +71,7 @@ export function EvidencePack() {
               {l.evidence.eventIds.map((id) => evById.get(id)).filter(Boolean).map((e) => (
                 <li key={e!.id}>Event #{e!.seq} {e!.type.replace("_", " ")} at {dateTime(e!.at)}{e!.lat !== null ? `, ${e!.lat.toFixed(5)}, ${e!.lng?.toFixed(5)} ±${e!.accuracy} m (${String(e!.payload.location_method ?? "")})` : ""}, device {e!.deviceId}<span className="block break-all font-mono text-[10px] text-mist-400">{e!.hash}</span></li>
               ))}
+              {l.evidence.fee && <li><FeeEvidence fee={l.evidence.fee} /></li>}
               {l.evidence.movementId && mvById.get(l.evidence.movementId) && (() => {
                 const m = mvById.get(l.evidence.movementId)!;
                 return <li>Stock movement #{m.seq}: {m.quantity} × {m.code} from {m.from} to site at {dateTime(m.at)}, cost {money(m.unitCost, i.currency)} + {i.contract.markupPct}% markup<span className="block break-all font-mono text-[10px] text-mist-400">{m.hash}</span></li>;
@@ -79,7 +81,7 @@ export function EvidencePack() {
         ))}
       </ol>
 
-      <h2 className={h2}>Jobs</h2>
+      {d.jobs.length > 0 && <h2 className={h2}>Jobs</h2>}
       {d.jobs.map((j) => (
         <p key={j.id} className="text-sm"><Link to={`/records/jobs/${j.reference}`} className="font-mono text-teal-400 print:text-black">{j.reference}</Link> · {j.title} · {j.tag} {j.asset_name} · {j.engineer} · on site {dateTime(j.arrived_at)} to {dateTime(j.departed_at)} · {j.work_hours ?? "–"} h work</p>
       ))}
@@ -101,7 +103,7 @@ export function EvidencePack() {
 
       <h2 className={h2}>Approvals and changes</h2>
       <ul className="space-y-1 text-sm">
-        <li>Scheduled by {i.schedulers.join(", ")}. Approved by {i.approvedBy ?? "–"} on {dateTime(i.approvedAt)}{i.secondApprovedBy ? `; second approval by ${i.secondApprovedBy}` : ""}.</li>
+        <li>{i.schedulers.length ? `Scheduled by ${i.schedulers.join(", ")}.` : "A contract fee: no scheduled work."} Approved by {i.approvedBy ?? "–"} on {dateTime(i.approvedAt)}{i.secondApprovedBy ? `; second approval by ${i.secondApprovedBy}` : ""}.</li>
         {d.adjustments.map((a) => <li key={a.id} className="text-mist-300 print:text-neutral-700">{dateTime(a.at)} · {a.user} · {a.action.replace(/_/g, " ")}{a.field && a.oldValue ? ` ${a.field} ${a.oldValue} → ${a.newValue}` : ""}{a.reason ? `. Reason: ${a.reason}` : ""}</li>)}
       </ul>
 

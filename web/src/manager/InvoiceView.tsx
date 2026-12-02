@@ -7,11 +7,11 @@ import { ActingAs, LiveDot } from "./ActingAs";
 import { clock, currencySymbol, dateShort, dateTime, money, STATUS_LABEL } from "./format";
 
 interface Ev { id: string; seq: number; jobId: string; type: string; at: string; lat: number | null; lng: number | null; accuracy: number | null; deviceId: string; payload: Record<string, unknown>; hash: string; prevHash: string }
-interface Line { id: string; lineNo: number; jobId: string; type: string; description: string; quantity: number; unitPrice: number; total: number; evidence: { eventIds: string[]; movementId: string | null } }
+interface Line { id: string; lineNo: number; jobId: string; type: string; description: string; quantity: number; unitPrice: number; total: number; evidence: { eventIds: string[]; movementId: string | null; fee?: { contract: string; month: string; serviceLine: string; visits: { reference: string; title: string; at: string }[] } } }
 interface Detail {
   me: { id: string; name: string; role: string };
   limit: number;
-  invoice: { id: string; number: string; status: string; billingMode: string; customer: string; site: string; siteId: string; currency: string; entity: { code: string; name: string; vatNote: string }; contract: { reference: string; hourlyRate: number; callout: number; markupPct: number; termsDays: number }; net: number; vat: number; gross: number; vatRate: number; issueDate: string | null; dueDate: string | null; createdAt: string; sentAt: string | null; approvedBy: string | null; approvedAt: string | null; secondApprovedBy: string | null; secondApprovedAt: string | null; schedulers: string[]; parentId: string | null };
+  invoice: { id: string; number: string; status: string; billingMode: string; customer: string; site: string; siteId: string; currency: string; entity: { code: string; name: string; vatNote: string }; contract: { reference: string; hourlyRate: number; callout: number; markupPct: number; termsDays: number; monthlyFee: number; serviceLine: string }; net: number; vat: number; gross: number; vatRate: number; issueDate: string | null; dueDate: string | null; createdAt: string; sentAt: string | null; approvedBy: string | null; approvedAt: string | null; secondApprovedBy: string | null; secondApprovedAt: string | null; schedulers: string[]; parentId: string | null };
   approval: { allowed: boolean; reason: string | null; outcome: string | null; overLimit: boolean; canEdit: boolean; canSend: boolean; canWithdraw: boolean };
   lines: Line[];
   jobs: { id: string; reference: string; title: string; job_type: string; engineer: string; tag: string; asset_name: string; arrived_at: string | null; work_start_at: string | null; work_end_at: string | null; departed_at: string | null; work_hours: string | null; scheduled_by: string | null }[];
@@ -47,6 +47,23 @@ function EventCard({ e }: { e: Ev }) {
   );
 }
 
+const monthOf = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+/** A contract fee's evidence (027): the contract and month, and the planned visits done for the customer that month. */
+export function FeeEvidence({ fee }: { fee: NonNullable<Line["evidence"]["fee"]> }) {
+  return (
+    <div className="text-sm" data-testid="fee-evidence">
+      <p>Monthly fee for {fee.serviceLine.toLowerCase()} under contract {fee.contract}, for {monthOf(fee.month)}.</p>
+      <p className="mt-1 text-xs text-mist-400">{fee.visits.length ? `${fee.visits.length} planned visit${fee.visits.length === 1 ? "" : "s"} completed for the customer that month:` : "No planned visits recorded on the platform that month. The fee is due under the contract."}</p>
+      {fee.visits.length > 0 && (
+        <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+          {fee.visits.slice(0, 12).map((v) => <li key={v.reference}><Link to={`/records/jobs/${v.reference}`} className="inline-flex min-h-11 items-center font-mono text-xs text-teal-400 hover:underline print:text-black" title={v.title}>{v.reference}</Link></li>)}
+          {fee.visits.length > 12 && <li className="inline-flex min-h-11 items-center text-xs text-mist-400">and {fee.visits.length - 12} more</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Evidence({ d, line }: { d: Detail; line: Line }) {
   const events = line.evidence.eventIds.map((id) => d.events.find((e) => e.id === id)).filter((e): e is Ev => !!e);
   const mv = d.movements.find((m) => m.id === line.evidence.movementId);
@@ -58,6 +75,7 @@ function Evidence({ d, line }: { d: Detail; line: Line }) {
       {line.type === "labour" && start && end && (
         <p className="text-sm">Worked {((new Date(end.at).getTime() - new Date(start.at).getTime()) / 60_000).toFixed(0)} min between these two events (billed in quarter hours, contract minimum 30 min) at {money(d.invoice.contract.hourlyRate, d.invoice.currency)} an hour from contract {d.invoice.contract.reference}.</p>
       )}
+      {line.evidence.fee && <FeeEvidence fee={line.evidence.fee} />}
       {line.type === "callout" && <p className="text-sm">Contract call-out fee {money(d.invoice.contract.callout, d.invoice.currency)}, evidenced by the arrival event.</p>}
       {mv && (
         <div className="rounded-xl bg-ink-850 p-3 text-sm">
@@ -210,7 +228,7 @@ export function InvoiceView() {
                       <span className={`text-mist-400 transition ${open === l.id ? "rotate-90" : ""}`}>›</span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm md:truncate">{l.description}</span>
-                        <span className="text-xs text-mist-400">{l.type} · {l.quantity} × {money(l.unitPrice, d.invoice.currency)}</span>
+                        <span className="text-xs text-mist-400">{l.type.replace("_", " ")} · {l.quantity} × {money(l.unitPrice, d.invoice.currency)}</span>
                       </span>
                     </button>
                     <span className="w-24 text-right font-mono text-sm">{money(l.total, d.invoice.currency)}</span>
@@ -225,7 +243,7 @@ export function InvoiceView() {
             </ul>
           </Section>
 
-          <Section title="Job evidence">
+          {d.jobs.length > 0 && <Section title="Job evidence">
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <div>
                 <p className="mb-2 text-xs text-mist-400">Photos</p>
@@ -284,11 +302,11 @@ export function InvoiceView() {
                 On site {clock(d.jobs[0].arrived_at)}–{clock(d.jobs[0].departed_at)} · work {clock(d.jobs[0].work_start_at)}–{clock(d.jobs[0].work_end_at)}. Times come from events, not typed.
               </p>
             )}
-          </Section>
+          </Section>}
 
           <Section title="History">
             <ol className="space-y-2">
-              <li className="text-sm text-mist-300"><span className="font-mono text-xs text-mist-400">{dateTime(inv.createdAt)}</span> Draft built automatically at sign-off</li>
+              <li className="text-sm text-mist-300"><span className="font-mono text-xs text-mist-400">{dateTime(inv.createdAt)}</span> {d.jobs.length ? "Draft built automatically at sign-off" : "Draft built for the monthly contract fee"}</li>
               {d.adjustments.map((a) => (
                 <li key={a.id} className="text-sm">
                   <span className="font-mono text-xs text-mist-400">{dateTime(a.at)}</span>{" "}
@@ -322,7 +340,7 @@ export function InvoiceView() {
             <ul className="mb-4 space-y-1.5 text-sm">
               <li className="flex gap-2"><span className={d.approval.overLimit ? "text-amber-400" : "text-teal-400"}>{d.approval.overLimit ? "!" : <Tick className="mt-0.5 size-3.5" />}</span>
                 {d.approval.overLimit ? `Over ${money(d.limit, d.invoice.currency)}: needs two different approvers` : `Within the ${money(d.limit, d.invoice.currency)} single-approver limit`}</li>
-              <li className="flex gap-2"><span className="text-mist-400"><Lock className="mt-0.5 size-3.5" /></span>Scheduled by {inv.schedulers.join(", ") || "–"}, who cannot approve it</li>
+              {inv.schedulers.length > 0 && <li className="flex gap-2"><span className="text-mist-400"><Lock className="mt-0.5 size-3.5" /></span>Scheduled by {inv.schedulers.join(", ")}, who cannot approve it</li>}
               {inv.approvedBy && <li className="flex gap-2"><span className="text-teal-400"><Tick className="mt-0.5 size-3.5" /></span>Approved by {inv.approvedBy}, {dateTime(inv.approvedAt)}</li>}
               {inv.secondApprovedBy && <li className="flex gap-2"><span className="text-teal-400"><Tick className="mt-0.5 size-3.5" /></span>Second approval by {inv.secondApprovedBy}, {dateTime(inv.secondApprovedAt)}</li>}
             </ul>

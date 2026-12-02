@@ -109,7 +109,8 @@ export function approvalCheck(inv: InvoiceRow, actor: Approver): { allowed: bool
 const INVOICE_SELECT = `
   SELECT i.*, fm.site_invoice_block(i.site_id) AS site_block, c.organisation_name AS customer, c.client_manager_id, s.name AS site_name, s.id AS site_id,
          le.code AS entity_code, le.name AS entity_name, le.approval_limit AS entity_limit, le.vat_note,
-         ct.reference AS contract_ref, ct.hourly_rate, ct.callout_fee, ct.parts_markup_pct, ct.payment_terms_days,
+         ct.reference AS contract_ref, ct.hourly_rate, ct.callout_fee, ct.parts_markup_pct, ct.payment_terms_days, ct.monthly_fee, ct.service_line,
+         (SELECT name FROM fm.seg5_values WHERE code = ct.service_line) AS service_line_name,
          ua.display_name AS approved_by_name, us.display_name AS second_approved_by_name,
          (SELECT array_agg(DISTINCT j.scheduled_by) FROM fm.invoice_lines l JOIN fm.jobs j ON j.id = l.job_id WHERE l.invoice_id = i.id) AS schedulers,
          (SELECT array_agg(DISTINCT u.display_name) FROM fm.invoice_lines l JOIN fm.jobs j ON j.id = l.job_id JOIN fm.users u ON u.id = j.scheduled_by WHERE l.invoice_id = i.id) AS scheduler_names,
@@ -204,7 +205,7 @@ export async function invoiceDetail(db: Db, invoiceId: string, actor: Approver) 
   if (!canManage(actor, inv)) throw new ManagerError("This customer is managed by another client manager", 403);
   const limit = Number(inv.entity_limit);
   const [lines, adjustments, ledger, related] = await Promise.all([
-    db.query("SELECT * FROM fm.invoice_lines WHERE invoice_id = $1 ORDER BY line_no", [invoiceId]),
+    db.query("SELECT *, to_char(period_month, 'YYYY-MM-DD') AS period FROM fm.invoice_lines WHERE invoice_id = $1 ORDER BY line_no", [invoiceId]),
     db.query(
       `SELECT a.*, u.display_name AS user_name FROM fm.invoice_adjustments a JOIN fm.users u ON u.id = a.user_id
         WHERE a.invoice_id = $1 ORDER BY a.created_at, a.id`, [invoiceId]),
@@ -214,7 +215,14 @@ export async function invoiceDetail(db: Db, invoiceId: string, actor: Approver) 
         WHERE l.invoice_id = $1 ORDER BY l.seq`, [invoiceId]),
     db.query("SELECT id, invoice_number, status, net_total FROM fm.invoices WHERE parent_invoice_id = $1 OR id = $2", [invoiceId, inv.parent_invoice_id]),
   ]);
-  const jobIds = [...new Set(lines.rows.map((l) => l.job_id as string))];
+  const jobIds = [...new Set(lines.rows.flatMap((l) => (l.job_id ? [l.job_id as string] : [])))];
+  // A contract fee's evidence (027): the contract and its month, and the planned visits completed for the customer that month.
+  const months = [...new Set(lines.rows.flatMap((l) => (l.line_type === "contract_fee" ? [l.period as string] : [])))];
+  const visits = months.length ? (await db.query(
+    `SELECT to_char(date_trunc('month', t.departed_at AT TIME ZONE 'Europe/London'), 'YYYY-MM-DD') AS month, j.reference, j.title, t.departed_at
+       FROM fm.jobs j JOIN fm.sites s ON s.id = j.site_id JOIN fm.job_time_on_site t ON t.job_id = j.id
+      WHERE s.customer_id = $1 AND j.job_type = 'planned' AND t.departed_at IS NOT NULL
+        AND to_char(date_trunc('month', t.departed_at AT TIME ZONE 'Europe/London'), 'YYYY-MM-DD') = ANY($2) ORDER BY t.departed_at`, [inv.customer_id, months])).rows : [];
   const [jobs, events, movements, attachments, checklists, documents] = await Promise.all([
     db.query(
       `SELECT j.id, j.reference, j.title, j.job_type, j.priority, u.display_name AS engineer, a.tag, a.name AS asset_name, a.asset_type,
@@ -238,6 +246,11 @@ export async function invoiceDetail(db: Db, invoiceId: string, actor: Approver) 
 
   const evRows = events.rows;
   const evidenceFor = (l: Record<string, unknown>) => {
+    if (l.line_type === "contract_fee") {
+      const month = l.period as string;
+      const done = visits.filter((v) => v.month === month);
+      return { eventIds: [], movementId: null, fee: { contract: inv.contract_ref as string, month: month.slice(0, 7), serviceLine: inv.service_line_name as string, visits: done.map((v) => ({ reference: v.reference as string, title: v.title as string, at: v.departed_at as Date })) } };
+    }
     if (l.line_type === "labour") {
       const end = evRows.find((e) => e.id === l.job_event_id);
       const start = evRows.find((e) => e.job_id === l.job_id && e.event_type === "work_start");
@@ -257,7 +270,7 @@ export async function invoiceDetail(db: Db, invoiceId: string, actor: Approver) 
     invoice: {
       id: inv.id, number: inv.invoice_number, status: inv.status, billingMode: inv.billing_mode, customer: inv.customer, site: inv.site_name, siteId: inv.site_id,
       currency: inv.currency, entity: { code: inv.entity_code, name: inv.entity_name, vatNote: inv.vat_note },
-      contract: { reference: inv.contract_ref, hourlyRate: Number(inv.hourly_rate), callout: Number(inv.callout_fee), markupPct: Number(inv.parts_markup_pct), termsDays: inv.payment_terms_days },
+      contract: { reference: inv.contract_ref, hourlyRate: Number(inv.hourly_rate), callout: Number(inv.callout_fee), markupPct: Number(inv.parts_markup_pct), termsDays: inv.payment_terms_days, monthlyFee: Number(inv.monthly_fee), serviceLine: inv.service_line_name as string },
       net: Number(inv.net_total), vat: Number(inv.vat_total), gross: Number(inv.gross_total), vatRate: Number(inv.vat_rate),
       issueDate: inv.issue_date, dueDate: inv.due_date, createdAt: inv.created_at, sentAt: inv.sent_at,
       approvedBy: inv.approved_by_name, approvedAt: inv.approved_at, secondApprovedBy: inv.second_approved_by_name, secondApprovedAt: inv.second_approved_at,
@@ -347,6 +360,10 @@ async function postApproval(c: pg.PoolClient, inv: Record<string, unknown>, acto
   const byJob = (await c.query(
     `SELECT l.job_id, j.job_type, sum(l.line_total) AS net FROM fm.invoice_lines l JOIN fm.jobs j ON j.id = l.job_id WHERE l.invoice_id = $1 GROUP BY l.job_id, j.job_type ORDER BY min(l.line_no)`,
     [inv.id])).rows;
+  // Contract fees (027): income on the codes the line already carries (account by service line, site, customer, contract).
+  const fees = (await c.query(
+    `SELECT seg2, seg3, seg4, seg5, seg6, seg7, seg8, sum(line_total) AS net FROM fm.invoice_lines WHERE invoice_id = $1 AND line_type = 'contract_fee'
+      GROUP BY seg2, seg3, seg4, seg5, seg6, seg7, seg8 ORDER BY min(line_no)`, [inv.id])).rows;
   const totals = (await c.query("SELECT net_total, vat_total, gross_total FROM fm.invoices WHERE id = $1", [inv.id])).rows[0];
   const first = (byJob[0]?.job_id as string | undefined) ?? null;
   await post(c, {
@@ -354,6 +371,7 @@ async function postApproval(c: pg.PoolClient, inv: Record<string, unknown>, acto
     lines: [
       { account: ACCOUNT.debtors, debit: totals.gross_total },
       ...byJob.map((t) => ({ account: t.job_type === "reactive" ? ACCOUNT.reactiveIncome : ACCOUNT.plannedIncome, credit: t.net as string, jobId: t.job_id as string })),
+      ...fees.map((f) => ({ account: f.seg2 as string, credit: f.net as string, costCentre: f.seg3, location: f.seg4, serviceLine: f.seg5, subAnalysis: f.seg6, contractOrJob: f.seg7, intercompany: f.seg8 })),
       { account: ACCOUNT.vatOutput, credit: totals.vat_total },
     ],
   });

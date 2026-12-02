@@ -126,7 +126,7 @@ export function InvoiceRecord() {
           <Card title="Lines">
             <ul className="divide-y divide-ink-800">
               {d.lines.map((l) => (
-                <li key={l.id} className="flex flex-wrap items-baseline gap-x-3 py-2 text-sm"><span className="min-w-0 flex-1">{l.description}<span className="block text-xs text-mist-400">{l.type} · {l.quantity} × {money(l.unitPrice, i.currency)}</span></span><span className="font-mono">{money(l.total, i.currency)}</span></li>
+                <li key={l.id} className="flex flex-wrap items-baseline gap-x-3 py-2 text-sm"><span className="min-w-0 flex-1">{l.description}<span className="block text-xs text-mist-400">{l.type.replace("_", " ")} · {l.quantity} × {money(l.unitPrice, i.currency)}</span></span><span className="font-mono">{money(l.total, i.currency)}</span></li>
               ))}
             </ul>
             <div className="mt-3 flex flex-wrap gap-2 text-sm">

@@ -263,6 +263,10 @@ Every ledger posting and invoice line carries the eight segments; the account co
 - **Balances page** (`/data/balances`, for `ledger.read`): a company's accounts between two months, one account by month and by any segment, down to its ledger lines. Also an export.
 - Evidence still comes from the ledger itself: the trial balance, packs and Board headline figures do not read the balances (the sunburst charts below do: they are pictures, not evidence). There is no pounds column, because a monthly total cannot convert each posting at its own day's rate: group figures come from the ledger.
 
+## Contract fees
+
+Most of an FM company's income is a fixed monthly fee for planned maintenance under each contract; reactive jobs are billed on top. A contract with a `monthly_fee` gets one fee invoice a month (`server/src/billing/fees.ts`): a single `contract_fee` line with no job, whose evidence is the contract and the month, with the planned visits completed for the customer that month listed beside it. It is approved like any other invoice (two approvers over the company's limit) and posts income on the contract's codes: the account by the contract's service line, cost centre and location from the invoice's site, the customer, and the contract in seg7. The database refuses a second fee for the same contract and month, and an invoice that mixes fees and work. The evidence pack replaces the job checks (attendance, sign-off, certificate) with the planned visits that month.
+
 ## Sunburst charts
 
 One company, one kind of account (income, costs, assets or liabilities) and one segment at a time, in the company's own currency, from the balances. On the Balances page ("Where it sits", following the page's company, months and kind of posting) and on the Board ("Where the money sits", the latest twelve months; for the group, the two companies side by side, never added).
@@ -415,6 +419,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `024_data_io_reversals_exports.sql` | Data IO reversals, exports and archive (19d): write-once `document_reversals`, checked to be the exact opposite at commit; `import_batches.reverses_batch` and `posting_group`; three unique constraints become "once unless reversed" triggers; `fuel_card_live`; append-only `import_archive_actions`; write-once `export_jobs` and `export_files`; the hash-chained `export_events` (the ninth chain); the capability `batch.archive` |
 | `025_account_balances.sql` | Account balances (20a): `journal_types` and `ledger_entries.journal_type` with fingerprint version 4 (earlier rows verify unchanged), `account_balances` kept by a trigger and guarded, `fm.verify_balances()`, `fm.rebuild_balances()`; `ledger_lines` gains `journal_type` |
 | `026_board_balances.sql` | Sunburst charts (20b): the view `board.account_balances` (the balances with company code, currency and account kind) for the Board's read-only role; kept out of Board Ask. No table or data changes |
+| `027_contract_fees.sql` | Contract fees (23a): `contracts.monthly_fee` and `contracts.service_line`; `invoice_lines.contract_id` and `period_month` for a `contract_fee` line with no job (one per contract a month; fees and work never on one invoice); fee lines coded to income by service line (5110, 5210 cleaning, 5220 security). Existing rows unchanged |
 
 ### Integrity rules enforced by the database
 

@@ -104,7 +104,13 @@ async function pack(read: pg.Pool, invoiceId: string) {
   const balanced = [...groups.values()].every((v) => Math.abs(v) < 0.005);
   const approvers = [inv.approvedBy, inv.secondApprovedBy].filter(Boolean) as string[];
   const selfApproved = approvers.some((a) => inv.schedulers.includes(a));
-  const evidenceOk = d.lines.every((l) => l.evidence.eventIds.length > 0 || !!l.evidence.movementId);
+  // A contract fee (027) is evidenced by its contract and month, not by a job.
+  type Fee = { contract: string; month: string; visits: { reference: string }[] };
+  const feeOf = (l: { evidence: { fee?: Fee } }) => l.evidence.fee;
+  const isFee = d.lines.length > 0 && d.lines.every((l) => l.type === "contract_fee");
+  const evidenceOk = d.lines.every((l) => l.evidence.eventIds.length > 0 || !!l.evidence.movementId || (l.type === "contract_fee" && feeOf(l)?.contract === inv.contract.reference));
+  const feeMonths = d.lines.flatMap((l) => (feeOf(l) ? [feeOf(l)!] : []));
+  const feeVisits = feeMonths.flatMap((f) => f.visits.map((v) => v.reference));
   const far = arrivals.rows.filter((a) => a.nearest_m === null || Number(a.nearest_m) > 200);
   const signed = d.events.filter((e: { type: string }) => e.type === "signed_off");
   const signatureFile = d.attachments.some((a: { kind: string }) => a.kind === "signature");
@@ -115,11 +121,15 @@ async function pack(read: pg.Pool, invoiceId: string) {
     { name: "Totals add up", status: lineSum === inv.net && Math.abs(inv.net + inv.vat - inv.gross) < 0.005 ? "pass" : "fail", detail: `Lines £${lineSum.toFixed(2)}; net £${inv.net.toFixed(2)} + VAT £${inv.vat.toFixed(2)} = £${inv.gross.toFixed(2)}` },
     { name: "Posted to the ledger, balanced", status: debtors === inv.gross && balanced ? "pass" : "fail", detail: `Trade debtors debited £${debtors.toFixed(2)} for a £${inv.gross.toFixed(2)} invoice; ${groups.size} balanced posting group(s)` },
     { name: "Approved within authority", status: inv.net <= d.limit || (!!inv.secondApprovedBy && inv.secondApprovedBy !== inv.approvedBy) ? "pass" : "fail", detail: inv.net > d.limit ? `Over £${d.limit}: ${inv.approvedBy} and ${inv.secondApprovedBy ?? "no second approver"}` : `Within the £${d.limit} limit, approved by ${inv.approvedBy}` },
-    { name: "Segregation of duties", status: selfApproved ? "fail" : "pass", detail: `Scheduled by ${inv.schedulers.join(", ")}; approved by ${approvers.join(" and ") || "nobody"}` },
-    { name: "Every line has evidence", status: evidenceOk ? "pass" : "fail", detail: `${d.lines.length} line(s), each linked to a job event or stock movement` },
-    { name: "Engineer attended the site", status: far.length ? "fail" : "pass", detail: far.length ? `No arrival within 200 m for ${far.map((f) => f.reference).join(", ")}` : `Arrival within 200 m for ${arrivals.rows.map((a) => `${a.reference} (${Math.round(Number(a.nearest_m))} m)`).join(", ")}` },
-    { name: "Customer sign-off", status: signed.length ? (signatureFile ? "pass" : "info") : "fail", detail: signed.length ? `Signed by ${String(signed[0]?.payload.customer_name ?? "")}${signatureFile ? "; signature image held" : "; signature image not held for seeded history (hash recorded in the event)"}` : "No sign-off event" },
-    { name: "Certificate filed", status: d.documents.length ? "pass" : "info", detail: d.documents.length ? `${d.documents.map((x: { reference: string }) => x.reference).join(", ")}` : "Certificates are generated for jobs signed off on the platform; seeded history has none" },
+    { name: "Segregation of duties", status: selfApproved ? "fail" : "pass", detail: `${inv.schedulers.length ? `Scheduled by ${inv.schedulers.join(", ")}` : "No scheduled work (a contract fee)"}; approved by ${approvers.join(" and ") || "nobody"}` },
+    { name: "Every line has evidence", status: evidenceOk ? "pass" : "fail", detail: isFee ? `${d.lines.length} monthly fee line(s) under contract ${inv.contract.reference}: ${feeMonths.map((f) => f.month).join(", ")}` : `${d.lines.length} line(s), each linked to a job event or stock movement` },
+    ...(isFee
+      ? [{ name: "Planned maintenance delivered", status: "info" as const, detail: feeVisits.length ? `${feeVisits.length} planned visit(s) completed for the customer in the month: ${feeVisits.slice(0, 8).join(", ")}${feeVisits.length > 8 ? ", …" : ""}` : "No planned visits recorded on the platform for the month; the fee is due under the contract" }]
+      : ([
+        { name: "Engineer attended the site", status: far.length ? "fail" : "pass", detail: far.length ? `No arrival within 200 m for ${far.map((f) => f.reference).join(", ")}` : `Arrival within 200 m for ${arrivals.rows.map((a) => `${a.reference} (${Math.round(Number(a.nearest_m))} m)`).join(", ")}` },
+        { name: "Customer sign-off", status: signed.length ? (signatureFile ? "pass" : "info") : "fail", detail: signed.length ? `Signed by ${String(signed[0]?.payload.customer_name ?? "")}${signatureFile ? "; signature image held" : "; signature image not held for seeded history (hash recorded in the event)"}` : "No sign-off event" },
+        { name: "Certificate filed", status: d.documents.length ? "pass" : "info", detail: d.documents.length ? `${d.documents.map((x: { reference: string }) => x.reference).join(", ")}` : "Certificates are generated for jobs signed off on the platform; seeded history has none" },
+      ] as Check[])),
     { name: "Records unaltered", status: badHashes ? "fail" : "pass", detail: `${allHashes - badHashes} of ${allHashes} linked events, stock movements and ledger entries match their hashes${badHashes ? `; altered: ${[...events.bad.map((s) => `event #${s}`), ...movements.bad.map((s) => `movement #${s}`), ...ledgerRows.bad.map((s) => `ledger #${s}`)].join(", ")}` : ""}` },
     { name: "No open fraud alerts", status: alerts.rows.length ? "fail" : "pass", detail: alerts.rows.length ? alerts.rows.map((a) => a.title).join("; ") : "None on this invoice or its jobs" },
   ];

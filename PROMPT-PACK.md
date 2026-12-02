@@ -637,10 +637,35 @@ Decisions made when it was built: amounts are added in pence so the totals agree
 
 ---
 
+## Prompt 23a: Contract fees
+
+Part 1 of *Books at the company's scale*. Built 2 December 2026.
+
+The demo books did not match the company: 482 UK engineers and 500 vans, but income from a few hundred jobs, no wages or overheads, and an overdrawn bank. The agreed fix, in three parts: 23a contract fees in the data model; 23b a seed step that puts the books at the scale of the company (about 30 contract-only customers, fees, receipts, payroll, subcontractors, overheads, opening balances, fleet costs before July 2026); 23c the fingerprint, tests and a demo reset.
+
+```text
+Let an invoice bill a contract's fixed monthly fee, with no job.
+
+- contracts.monthly_fee (0 = bills by the job, as now) and contracts.service_line (seg5; the existing contracts are MEC).
+- A 'contract_fee' invoice line: no job, event or stock movement; it cites its contract and month. One fee per contract a month; the fee's contract is its invoice's; an invoice is fees or work, never both. All enforced in the database.
+- Code the line like any other: income by the contract's service line (5110 hard FM, 5210 cleaning, 5220 security), cost centre and location from the invoice's site, the customer, the contract in seg7. Approval posts it on those codes, with the usual approval rules.
+- A builder for one fee invoice (contract, month), for the seed and later a monthly run.
+- Invoice screen, read-only record and evidence pack: the fee line's evidence is the contract and month, with the planned visits completed for the customer that month. The pack's job checks (attendance, sign-off, certificate) become "Planned maintenance delivered".
+- No existing data changes.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: the fee invoice goes to the customer's first site (an invoice needs one); the month is read as text, because a date read into JavaScript at local midnight slips a day in summer time; the planned visits are a note, not a pass or fail, because the fee is due under the contract either way.
+
+---
+
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
+- **Prompt 23b: books at the company's scale.** A new seed step with its own random stream: about 30 contract-only customers through the registry (with about 60 more lookup addresses), opening balances on 1 December 2025, monthly fee invoices and receipts (a few late), payroll (6110, 7110, net wages, PAYE, pensions), specialist subcontractors (6310), rent and software (7210, 7310), and fuel and repair statements for December 2025 to June 2026. Targets for the UK: turnover about £48m a year, gross margin about 20%, operating margin about 5%, the bank positive, debtors about 45 days. Ireland in proportion.
+- **Prompt 23c: re-baseline and reset.** The seed fingerprint with the reason recorded, tests with fixed totals updated one by one, and a demo reset.
 - **Prompt 20c: left and right segment rules** between neighbouring segments, checked at posting and loaded through Data IO.
 
 - **Prompt 21: Fleet F3c, AI damage detection and recovery** (after Prompts 18 to 20, unless brought forward for the investor story). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:
