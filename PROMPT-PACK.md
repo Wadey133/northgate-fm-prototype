@@ -55,7 +55,7 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 18a | Segments, values and account rules (finance, data, users and master data, part 3a) | Laptop |
 | 18b | The segmented ledger (finance, data, users and master data, part 3b) | Laptop |
 | 22 | Fleet van view, the wireframe display (built before 19 to 21 for the sponsor) | Both |
-| 19 to 21 | Data IO version 3; balances, sunburst charts and segment rules (20a to 20c); fleet F3c AI damage detection; wireframe van view (next) | Both |
+| 19 to 21 | Data IO version 3; balances, sunburst charts and segment rules (20a to 20c, built); fleet F3c AI damage detection (next) | Both |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -714,12 +714,41 @@ Decisions made when it was built: the zip holds the code and builds the image on
 
 ---
 
+## Prompt 20c: Rules between neighbouring segments
+
+Part of *Finance, Data, Users and Master Data* (Part 1 of it). Built 2 December 2026.
+
+```text
+Add left and right rules between neighbouring segments, checked at posting and loaded through Data IO.
+
+- A rule: when a segment (seg1 to seg7) holds a value, or any value under a heading, the next segment may take only
+  these values (allow) or never these (deny). Either side may name a heading. A blank right-hand segment passes.
+- segment_rules (SR-0001 on, numbered by the database with no gaps, so a Data IO check that is undone leaves none) and
+  segment_rule_values, fixed when the rule is made. Never edited or deleted: retired with a reason.
+- fm.segment_problem() checks the live rules, so the database refuses a ledger or invoice line that breaks one, naming
+  the rule. History is never re-checked or rewritten; reversals keep their codes. Built in rather than held as rules:
+  a contract or job in seg7 must be the seg6 customer's.
+- The segment log (segment_events) records rule_added and rule_retired, with the details in the payload (the row
+  fingerprint is unchanged).
+- Screen: a Rules section on /data/segments. A data steward checks a new rule against the ledger (how many earlier lines
+  it would have refused: they stay as posted), adds it, or retires one.
+- Data IO: a Segment rules master data file (When segment, When value, Then, Values, Reason; retire by number).
+- Seed: its own step and stream, run last: rules every posted line keeps (each company's own bank account; the three
+  engineering cost centres to their regions), after every earlier entry in the segment log.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: the right-hand segment is always the next one (a rule between segments further apart is two rules); several live rules on one value must all be kept; a rule names its right-hand values when it is made and never changes them, so the log says exactly what was in force; the screen and the file both show how many earlier lines a new rule would refuse, as a warning, not a block; changing account rules (required, optional, not used) is left for a later prompt. The seed fingerprint test is unchanged: the new step only adds rows to the new tables and to the end of the segment log.
+
+---
+
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **After Prompt 23b and 23c:** reset the demo (ask first), then rebuild the colleagues' zip with `npm run package`.
-- **Prompt 20c: left and right segment rules** between neighbouring segments, checked at posting and loaded through Data IO.
+- **After Prompt 20c:** reset the demo (ask first), then rebuild the colleagues' zip with `npm run package`.
+- **Prompt 20d (optional): changing account rules.** Required, optional or not used for seg3 to seg8 on each natural account, changed by a data steward with a reason and kept as versions (account_rules is append-only), from the screen and by Data IO file.
 
 - **Prompt 21: Fleet F3c, AI damage detection and recovery** (after Prompts 18 to 20, unless brought forward for the investor story). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:
   - **AI damage detection on phone photos:** Claude's vision (the official SDK, the existing `ANTHROPIC_API_KEY`) looks at the six handover photos or a walk-round photo and marks likely damage by panel, with its confidence. The engineer confirms or corrects before anything is saved: a person always decides, and the AI never writes to the database. Without a key, the screen says so and works by hand.

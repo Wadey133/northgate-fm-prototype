@@ -242,6 +242,26 @@ The eight nominal segments, their values and the account rules (`/data/segments`
 - **Values** are never deleted, re-coded or reused. The Data steward adds, renames and retires list values and projects; each change is in `segment_events`, append-only and hash-chained (the eighth chain).
 - **Check an account code** on the screen says whether a dotted code can be posted and, if not, why.
 
+### Rules between neighbouring segments (Prompt 20c)
+
+A rule says which values a segment may take when the segment to its left holds a given value. Example: "when cost centre 1130 Engineering Ireland, the location must be under Ireland".
+
+- **Allow or deny:** an allow rule means "only these"; a deny rule means "never these". Either side can name a heading, which covers every value under it. A blank right-hand segment passes: the account rules decide whether it's needed.
+- **Checked by the database:** `fm.segment_problem()` checks every live rule, so a ledger or invoice line that breaks one is refused with the rule's number. For example: "Rule SR-0005: cost centre 1130 Engineering Ireland takes a location under IE00 Ireland, not LE01 Leeds".
+- **History and reversals:** a rule applies from when it's made. History is never re-checked, and a reversal keeps its original codes.
+- **Built-in check:** a contract or job in seg7 must belong to the customer in seg6. This is built in, not held as rules.
+- **On the screen:** the **Rules between neighbouring segments** section of `/data/segments`. A data steward (Paul Ormerod) checks a new rule against the ledger first: the screen says how many earlier lines it would have refused, which stay as posted. Then they add it, or retire a rule with a reason.
+- **Rules are never edited:** a rule is numbered SR-0001 on by the database, with no gaps. To change one, retire it and add a new one. Every change is in the segment log.
+- **Seeded:** five rules every posted line already keeps:
+  - SR-0001: the UK company never uses the euro bank account.
+  - SR-0002: the Irish company never uses the sterling bank account.
+  - SR-0003: Engineering North works in the North and Scotland.
+  - SR-0004: Engineering South works in the Midlands, the South and Wales.
+  - SR-0005: Engineering Ireland works in Ireland.
+- **By file:** the **Segment rules** master data file in Data IO (see Master data files).
+
+To try it: on `/data/segments`, check `NFMUK.7210.1110.LO01....` (refused by SR-0003). Then act as Paul Ormerod and add a rule.
+
 ## The segmented ledger
 
 Every ledger posting and invoice line carries the eight segments; the account code is derived from them.
@@ -305,6 +325,7 @@ Seeded: a fuel card for every van (only the last four digits are stored), up to 
 The same steps, for segment values, customers and suppliers, sites, parts and certifications (up to 500 rows a file, group-wide). Data IO operators and data stewards stage; a data steward (Paul Ormerod) approves, but not a file they staged; the **Master data loader** (Rebecca Lund) loads. Finance staff cannot approve these, and master data staff cannot handle fuel or rates.
 
 - **Segment values:** add, rename or retire natural accounts, cost centres, locations, service lines and projects. A heading can come before its values in the same file. A new natural account copies another's rules. A project's code is made by the database.
+- **Segment rules (20c):** add or retire rules between neighbouring segments: When segment, When value, Then (allow or deny), Values (separated by semicolons), Reason. A retirement names the rule by its number. A rule that earlier lines would break is a warning, not an error: those lines stay as posted. Rule numbers are only used when the file is loaded, so checking a file leaves no gaps.
 - **Everything else** is found by its key in its source (company register, gazetteer, parts catalogue, certification registers) through the registry resolver. A key that is not there is a failed row: exceptions are raised on the Registry screen, never from a file. Something already held is a warning and changes nothing.
 - Each row is checked by doing it and undoing it, so the page can say what loading would change. Once loaded, each row links to what it made, and the registry and segment logs name the loader, the batch and its approver.
 
@@ -430,6 +451,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `025_account_balances.sql` | Account balances (20a): `journal_types` and `ledger_entries.journal_type` with fingerprint version 4 (earlier rows verify unchanged), `account_balances` kept by a trigger and guarded, `fm.verify_balances()`, `fm.rebuild_balances()`; `ledger_lines` gains `journal_type` |
 | `026_board_balances.sql` | Sunburst charts (20b): the view `board.account_balances` (the balances with company code, currency and account kind) for the Board's read-only role; kept out of Board Ask. No table or data changes |
 | `028_board_revenue_all_income.sql` | The Board's revenue (23b): `board.revenue_by_month` counts every income account, not only hard FM, with a new last column `soft_fm_revenue` (cleaning and security); the existing columns keep their meaning. The `ledger_by_month` comment no longer lists accounts. No table changes |
+| `029_segment_rules.sql` | Segment rules (20c): `segment_rules` (SR-0001 on, numbered by the database with no gaps; only retired, never edited or deleted) and `segment_rule_values` (fixed when the rule is made); `fm.segment_problem()` checks the live rules and that a contract or job belongs to the customer; `fm.segment_under()`, `fm.segment_rule_problem()`, `fm.segment_rule_breaks()`; `segment_events` takes `rule_added` and `rule_retired` (fingerprint unchanged); the Data IO file type `segment_rules`. No existing rows change |
 | `027_contract_fees.sql` | Contract fees (23a): `contracts.monthly_fee` and `contracts.service_line`; `invoice_lines.contract_id` and `period_month` for a `contract_fee` line with no job (one per contract a month; fees and work never on one invoice); fee lines coded to income by service line (5110, 5210 cleaning, 5220 security). Existing rows unchanged |
 
 ### Integrity rules enforced by the database

@@ -101,7 +101,7 @@ describe("who may take each step", () => {
     const types = (n: string) => list.find((x) => x.name === n)!.stageTypes;
     expect(types("Maya Thornton")).toEqual(["fuel_card_uk", "fuel_card_ie", "fx_rates", "purchase_invoices"]);
     expect(types("Leanne Garside")).toEqual(["fuel_card_uk", "fuel_card_ie", "fx_rates", "journals"]);
-    expect(types("Joanne Kettlewell")).toHaveLength(10);
+    expect(types("Joanne Kettlewell")).toHaveLength(11); // with segment rules (20c)
     expect(types("Daniel Ibbotson")).toEqual([]);
   });
 

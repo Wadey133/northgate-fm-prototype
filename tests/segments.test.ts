@@ -89,7 +89,9 @@ describe("automatic codes", () => {
 
 describe("the dotted code", () => {
   const good = async () => {
-    const [r] = await q("SELECT c.code c, j.code j FROM seg6_values c, seg7_values j WHERE c.sub_type = 'C' AND c.posting AND j.job_id IS NOT NULL ORDER BY c.code, j.code LIMIT 1");
+    // A job and its own customer: since 20c a contract or job must be the customer's.
+    const [r] = await q(`SELECT c.code c, j.code j FROM seg7_values j JOIN jobs jb ON jb.id = j.job_id JOIN sites st ON st.id = jb.site_id JOIN customers cu ON cu.id = st.customer_id
+      JOIN seg6_values c ON c.organisation_id = cu.organisation_id AND c.sub_type = 'C' ORDER BY c.code, j.code LIMIT 1`);
     return { c: r.c as string, j: r.j as string };
   };
   it("joins eight segments, a blank as an empty slot", async () => {
@@ -162,7 +164,9 @@ describe("changing values", () => {
 describe("the segment log", () => {
   it("has every change by a person, is append-only, and verifies with the other chains", async () => {
     expect((await q("SELECT array_agg(event_type || ' ' || code ORDER BY seq) e FROM segment_events"))[0].e).toEqual([
-      "value_added GRN", "value_renamed GRN", "value_added P00000001", "value_retired GRN", "value_added 2600", "value_added 6460", "value_added P00000002", "value_renamed 2600", "value_retired 2600"]);
+      "value_added GRN", "value_renamed GRN", "value_added P00000001", "value_retired GRN",
+      "rule_added SR-0001", "rule_added SR-0002", "rule_added SR-0003", "rule_added SR-0004", "rule_added SR-0005", // 20c
+      "value_added 2600", "value_added 6460", "value_added P00000002", "value_renamed 2600", "value_retired 2600"]);
     await expect(db.owner.query("UPDATE fm.segment_events SET payload = '{}'")).rejects.toThrow(/append-only/);
     await expect(db.app.query("DELETE FROM fm.segment_events")).rejects.toThrow(/permission denied/);
     const chains = (await get("/api/integrity")).chains as { table_name: string; valid: boolean }[];

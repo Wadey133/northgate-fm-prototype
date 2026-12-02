@@ -7,12 +7,13 @@ import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
 import { resolve, type RegistryActor, type ResolveRequest } from "../registry/resolver.js";
 import { addValueIn, changeValueIn, type SegmentActor } from "../segments/service.js";
+import { addRuleIn, retireRuleIn } from "../segments/rules.js";
 import { toCsv, type ImportType, type StagedRow } from "./types.js";
 
-export type MasterCode = "segment_values" | "organisations" | "sites" | "parts" | "certifications";
+export type MasterCode = "segment_values" | "segment_rules" | "organisations" | "sites" | "parts" | "certifications";
 export type Effect = "added" | "role_added" | "renamed" | "retired" | "held" | "posted" | "reversed";
 export interface MasterWho { id: string; name: string; device: string; batch?: string; approvedBy?: string }
-export interface Applied { effect: Effect; recordType: "segment" | "organisation" | "site" | "part" | "certification" | "purchase_invoice" | "journal" | "fuel_statement"; recordKey: string; label: string }
+export interface Applied { effect: Effect; recordType: "segment" | "segment_rule" | "organisation" | "site" | "part" | "certification" | "purchase_invoice" | "journal" | "fuel_statement"; recordKey: string; label: string }
 type Raw = Record<string, string>;
 type Apply = (c: pg.PoolClient, who: MasterWho, raw: Raw) => Promise<Applied>;
 
@@ -68,6 +69,25 @@ const applySegment: Apply = async (c, who, raw) => {
   return done("retired", raw.Code!, String(v.name));
 };
 
+// ------------------------------------------------------------------ segment rules (Prompt 20c)
+const RULE_SEGMENTS: Record<string, number> = { company: 1, "natural account": 2, "cost centre": 3, location: 4, "service line": 5, "sub-analysis": 6, "contract or job": 7 };
+const applySegmentRule: Apply = async (c, who, raw) => {
+  need(raw, "Action");
+  const action = raw.Action!.toLowerCase(), a = segmentPerson(who);
+  if (action === "retire") {
+    need(raw, "Rule", "Reason");
+    const r = await retireRuleIn(c, a, raw.Rule!, raw.Reason);
+    return { effect: "retired", recordType: "segment_rule", recordKey: r.number, label: r.number };
+  }
+  if (action !== "add") throw new JourneyError(`Action "${raw.Action}" not recognised (add or retire)`, 422);
+  if (raw.Rule) throw new JourneyError("A new rule's number is made by the database: leave Rule empty", 422);
+  need(raw, "When segment", "When value", "Then", "Values", "Reason");
+  const leftSlot = RULE_SEGMENTS[raw["When segment"]!.toLowerCase()];
+  if (!leftSlot) throw new JourneyError(`Segment "${raw["When segment"]}" not recognised (company, natural account, cost centre, location, service line, sub-analysis or contract or job)`, 422);
+  const r = await addRuleIn(c, a, { leftSlot, leftCode: raw["When value"], mode: raw.Then, values: raw.Values!.split(/[;s]+/), reason: raw.Reason });
+  return { effect: "added", recordType: "segment_rule", recordKey: r.number, label: r.breaks ? `${r.number}: ${r.breaks.toLocaleString("en-GB")} earlier line${r.breaks === 1 ? "" : "s"} would break it (they stay as posted)` : r.number };
+};
+
 // ------------------------------------------------------------------ registry records
 const applyOrganisation: Apply = async (c, who, raw) => {
   need(raw, "Company number", "Role");
@@ -117,8 +137,8 @@ async function rehearse(c: pg.PoolClient, rows: Raw[], apply: Apply, who: Master
     try {
       const r = await apply(c, who, raw);
       await c.query("RELEASE SAVEPOINT rehearsal_row");
-      const held = r.effect === "held";
-      out.push({ rowNo: i + 1, raw, outcome: held ? "warning" : "ok", messages: held ? [`${r.label} is already held: nothing to change`] : [], mapped: { effect: r.effect, record_type: r.recordType, label: r.label } });
+      const held = r.effect === "held", breaks = r.recordType === "segment_rule" && r.label.includes("would break it");
+      out.push({ rowNo: i + 1, raw, outcome: held || breaks ? "warning" : "ok", messages: held ? [`${r.label} is already held: nothing to change`] : breaks ? [r.label.replace(/^SR-d+: /, "")] : [], mapped: { effect: r.effect, record_type: r.recordType, label: r.label } });
     } catch (err) {
       await c.query("ROLLBACK TO SAVEPOINT rehearsal_row");
       out.push({ rowNo: i + 1, raw, outcome: "error", messages: [problem(err)], mapped: null });
@@ -157,6 +177,18 @@ export const masterTypes = (): ImportType[] => [
         ["Cost centre", "add", "2100", "Finance operations", "2000", "value", "", ""], // already used
         ["Service line", "add", "WSX", "Waste services", "XXX", "value", "", ""], // no such heading
         ["Service line", "retire", "LIF", "", "", "", "", ""], // no reason
+      ];
+    }),
+  masterType("segment_rules", "Segment rules",
+    "Add or retire rules between neighbouring segments: when a segment holds a value (or any value under a heading), Then allow (only these) or deny (never these) values of the next segment. Values are separated by semicolons. A new rule's number is made for it; retire one by its number, with a reason.",
+    ["Action", "Rule", "When segment", "When value", "Then", "Values", "Reason"], applySegmentRule, async (db) => {
+      const live = (await db.query("SELECT rule_no FROM fm.segment_rules WHERE retired_at IS NULL ORDER BY rule_no DESC LIMIT 1")).rows[0]?.rule_no as string | undefined;
+      return [
+        ["add", "", "Location", "SCO0", "allow", "MEC;CLN", "Security is not offered in Scotland"],
+        ["add", "", "Cost centre", "2400", "allow", "NTH0;MID0;STH0;SCO0;WAL0;IE00", "Fleet management works at every depot"],
+        ["add", "", "Cost centre", "9999", "allow", "NTH0", "No such cost centre"], // unknown value
+        ["add", "", "Service line", "MEC", "maybe", "C00000001", "Not allow or deny"], // wrong Then
+        ["retire", live ?? "SR-0001", "", "", "", "", ""], // no reason
       ];
     }),
   masterType("organisations", "Customers and suppliers", "Organisations by company number, with the role each plays (customer or supplier). Names come from the company register.",

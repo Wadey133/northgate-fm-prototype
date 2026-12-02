@@ -27,9 +27,9 @@ export const RULES: [RegExp, Affected | "all"][] = [
   [/^tests\/affected(\.test)?\.ts$/, t("affected")],
   [/^package\.json$/, t("affected modules", "modules")], // scripts; a dependency change also touches package-lock.json
   // server
-  [/^server\/src\/dataio\//, t("dataio dataio-master dataio-finance dataio-reversal dataio-export fleet-misuse", "data-io responsive")],
+  [/^server\/src\/dataio\//, t("dataio dataio-master segment-rules dataio-finance dataio-reversal dataio-export fleet-misuse", "data-io responsive")],
   [/^server\/src\/registry\//, t("registry dataio-master billing", "data-io responsive")],
-  [/^server\/src\/segments\//, t("segments dataio-master ledger", "data-io responsive")],
+  [/^server\/src\/segments\//, t("segments segment-rules dataio-master ledger", "data-io responsive")],
   [/^server\/src\/access\//, t("access registry segments dataio dataio-master billing entities fraud-audit", "responsive")],
   [/^server\/src\/fleet\//, t(`${FLEET} engineer entities`, "van-view engineer responsive")],
   [/^server\/src\/engineer\//, t(`engineer billing demo-controls ${FLEET} board`, "engineer side-by-side building responsive")],
@@ -49,7 +49,8 @@ export const RULES: [RegExp, Affected | "all"][] = [
   [/^server\/src\/seed\/fleet[a-z-]*\.ts$/, t(`${SEEDED} ${FLEET} ledger entities engineer`, "van-view engineer responsive")],
   [/^server\/src\/seed\/access\.ts$/, t(`${SEEDED} access registry segments dataio dataio-master billing`, "responsive")],
   [/^server\/src\/seed\/registry\.ts$/, t(`${SEEDED} registry dataio-master segments`, "data-io responsive")],
-  [/^server\/src\/seed\/segments\.ts$/, t(`${SEEDED} segments dataio-master ledger`, "data-io responsive")],
+  [/^server\/src\/seed\/segments\.ts$/, t(`${SEEDED} segments segment-rules dataio-master ledger`, "data-io responsive")],
+  [/^server\/src\/seed\/segment-rules\.ts$/, t(`${SEEDED} segment-rules segments`, "data-io responsive")],
   [/^server\/src\/seed\/books(-reference)?\.ts$/, t(`${SEEDED} books ledger balances sunburst contract-fees entities fraud-audit board`, "board audit side-by-side responsive")],
   [/^server\/src\/seed\/building\.ts$/, t(`${SEEDED} building demo-controls board`, "building responsive")],
   // web: no unit tests; the browser checks that open those screens, and every screen at each width

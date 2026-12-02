@@ -33,6 +33,7 @@ const documentText = (d: Documents) => `${d.n} ${d.noun}${d.n === 1 ? "" : "s"},
 const RECORD: Record<string, (key: string) => { to: string; text: string }> = {
   site: (k) => ({ to: `/sites/${k}`, text: "Open the site" }),
   segment: (k) => ({ to: `/data/segments?slot=${k.split(":")[0]}&q=${encodeURIComponent(k.split(":")[1] ?? "")}`, text: k.split(":")[1] ?? "" }),
+  segment_rule: (k) => ({ to: `/data/segments?rules=${encodeURIComponent(k)}`, text: k }),
   purchase_invoice: (k) => ({ to: `/records/purchase-invoices/${k}`, text: k }),
   journal: (k) => ({ to: `/records/journals/${k}`, text: k }),
   fuel_statement: (k) => ({ to: `/data/imports?q=${k}`, text: k }),

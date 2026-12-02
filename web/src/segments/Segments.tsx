@@ -7,6 +7,7 @@ import { ApiError, getJson, postJson } from "../api";
 import { useLive } from "../live";
 import { Card, ErrorNote, Lock, PageSkeleton, Pill } from "../ui/kit";
 import { dateTime } from "../manager/format";
+import { SegmentRules } from "./SegmentRules";
 
 interface Definition { slot: number; name: string; holds: string; source: string; required: boolean; posting: number; retired: number }
 interface Overview {
@@ -20,7 +21,7 @@ interface Values { total: number; values: Value[]; rules: Rule[] }
 interface Check { ok: boolean; problem: string | null; segments: { slot: number; segment: string; code: string; name: string | null }[] }
 
 const KEY = "ngfm.segmentUser";
-const EVENT: Record<string, string> = { value_added: "Added", value_renamed: "Renamed", value_retired: "Retired" };
+const EVENT: Record<string, string> = { value_added: "Added", value_renamed: "Renamed", value_retired: "Retired", rule_added: "Rule added", rule_retired: "Rule retired" };
 const TYPES: Record<number, [string, string][]> = {
   6: [["", "All types"], ["C", "Customers"], ["S", "Suppliers"], ["E", "Employees"], ["V", "Vans"], ["P", "Projects"]],
   7: [["", "Contracts and jobs"], ["K", "Contracts"], ["J", "Jobs"]],
@@ -217,13 +218,15 @@ export function Segments() {
         </div>
       </div>
 
+      <SegmentRules definitions={d.definitions} actorId={actorId} canManage={!!actor?.manage} highlight={params.get("rules")} />
+
       <section className="mt-6 rounded-card border border-ink-700/60 bg-ink-900" data-testid="segment-log">
         <header className="flex items-center gap-2 border-b border-ink-800 px-5 py-4 text-sm font-medium text-mist-300"><span className="text-amber-400"><Lock /></span>Segment log: can't be changed, each entry sealed to the one before</header>
         <ol className="divide-y divide-ink-800">
           {d.log.map((e) => (
             <li key={e.seq} className="flex flex-wrap items-baseline gap-x-3 px-5 py-2.5 text-sm">
               <span className="shrink-0 font-mono text-xs text-mist-400 sm:w-32">{dateTime(e.at)}</span>
-              <span className="min-w-0 flex-1 basis-full sm:basis-0">{EVENT[e.type] ?? e.type} · seg{e.slot} <span className="font-mono text-xs">{e.code}</span> {String(e.payload.to ?? e.payload.name ?? "")} <span className="text-mist-400">by {e.who}{e.payload.reason ? `: “${String(e.payload.reason)}”` : ""}</span></span>
+              <span className="min-w-0 flex-1 basis-full sm:basis-0">{EVENT[e.type] ?? e.type} · seg{e.slot} <span className="font-mono text-xs">{e.code}</span> {String(e.payload.to ?? e.payload.name ?? (e.payload.mode ? `${String(e.payload.left)} → ${e.payload.mode === "allow" ? "only" : "never"} ${(e.payload.values as string[] | undefined)?.join(" ") ?? ""}` : ""))} <span className="text-mist-400">by {e.who}{e.payload.reason ? `: “${String(e.payload.reason)}”` : ""}</span></span>
               <span className="font-mono text-[11px] text-mist-400">#{e.seq} · {e.hash.slice(0, 10)}</span>
             </li>
           ))}

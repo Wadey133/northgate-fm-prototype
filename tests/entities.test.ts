@@ -100,7 +100,9 @@ describe("database rules across companies", () => {
       const g = (await c.query("SELECT gen_random_uuid() AS g")).rows[0].g;
       const ins = (code: string, debit: number, credit: number) => c.query(
         `INSERT INTO ledger_entries (entry_group, seg2, debit, credit, reason, posted_at, user_id, device_id, idempotency_key, entity_id, journal_type)
-         VALUES ($1, '2510', $2, $3, 'test', now(), $4, 'test-device', 'test:' || gen_random_uuid(), $5, 'JNL')`, [g, debit, credit, users["Gareth Milburn"], entity[code]]);
+         VALUES ($1, $6, $2, $3, 'test', now(), $4, 'test-device', 'test:' || gen_random_uuid(), $5, 'JNL')`,
+        // each company's own bank account (rules SR-0001 and SR-0002 refuse the other's)
+        [g, debit, credit, users["Gareth Milburn"], entity[code], code === "NGFM-IE" ? "2520" : "2510"]);
       await ins("NGFM-UK", 10, 0);
       await ins("NGFM-IE", 0, 10);
       await expect(c.query("COMMIT")).rejects.toThrow(/mixes companies/);

@@ -6,6 +6,7 @@
 // page each one makes.
 // Then reversals, exports and archive (Prompt 19d): reverse one document from its record page, export and download, archive
 // and restore.
+// Then segment rules (Prompt 20c): a code that breaks a rule refused, a rule added on the phone and retired on the laptop.
 // Run with: npm run e2e:data-io
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -150,9 +151,9 @@ async function main() {
         await actAs(p, "Rebecca Lund");
         check(await has(p, id("cannot-stage"), "doesn't stage files"), `${tag}: the Master data loader can't stage`);
         await actAs(p, "Paul Ormerod");
-        check((await p.$$eval(`${id("import-type")} option`, (o) => o.length)) === 5, `${tag}: a data steward is offered only the five master data files`);
+        check((await p.$$eval(`${id("import-type")} option`, (o) => o.length)) === 6, `${tag}: a data steward is offered only the six master data files`);
         await actAs(p, "Joanne Kettlewell");
-        check((await p.$$eval(`${id("import-type")} option`, (o) => o.length)) === 10, `${tag}: an operator is offered all ten`);
+        check((await p.$$eval(`${id("import-type")} option`, (o) => o.length)) === 11, `${tag}: an operator is offered all eleven`);
         await p.select(id("import-type"), "organisations");
         await audit(p, `${tag} master upload`, vp.width);
         await (await p.$(id("import-file")) as unknown as { uploadFile: (f: string) => Promise<void> }).uploadFile(orgs);
@@ -301,6 +302,48 @@ async function main() {
       check(await has(p, id("export-done"), "downloaded"), `${tag}: and downloaded`);
       await watch.bringToFront();
       check(await has(watch, id("export-log"), `Downloaded ${exp}`), `${tag}: the watching page's log follows, without a refresh`);
+      await p.bringToFront();
+
+      // Segment rules (Prompt 20c): a code that breaks a seeded rule is refused, naming it; the phone adds a rule and the
+      // laptop retires it, each followed live by the watching page.
+      await watch.bringToFront();
+      await watch.goto(`${ORIGIN}/data/segments`);
+      await watch.waitForSelector(id("rules-live"));
+      await p.bringToFront();
+      await p.goto(`${ORIGIN}/data/segments`);
+      await p.waitForSelector(`${id("rules-live")} [data-rule='SR-0005']`);
+      check((await text(p, id("rules-live"))).includes("every earlier line keeps it"), `${tag}: the seeded rules, kept by every earlier line`);
+      const paul = await p.$eval(id("segments-acting-as"), (e) => [...(e as HTMLSelectElement).options].find((o) => o.text.startsWith("Paul Ormerod"))!.value);
+      await p.select(id("segments-acting-as"), paul);
+      await p.$eval(id("segment-code"), (e) => { (e as HTMLInputElement).select(); });
+      await p.type(id("segment-code"), "NFMUK.7210.1110.LO01....");
+      await tap(p, id("segment-check"));
+      check(await has(p, id("segment-check-result"), "Rule SR-0003"), `${tag}: a code that breaks a rule is refused, naming the rule`);
+      if (vp.name === "phone") {
+        await p.waitForSelector(id("rule-form"));
+        await p.select(id("rule-left-slot"), "3");
+        await p.type(id("rule-left-code"), "2400");
+        await p.type(id("rule-values"), "NTH0 MID0 STH0 SCO0 WAL0 IE00");
+        await p.type(id("rule-reason"), "Fleet management works at every depot");
+        await tap(p, id("rule-check"));
+        check(await has(p, id("rule-preview"), "Every earlier line keeps it"), `${tag}: a new rule is checked against the ledger first`);
+        await tap(p, id("rule-add"));
+        check(await has(p, id("rules-notice"), "SR-0006 added"), `${tag}: the rule is added, numbered by the database`);
+      } else {
+        p.once("dialog", (dlg) => void dlg.accept("Fleet costs are coded by depot now"));
+        await p.$eval(`[data-rule='SR-0006'] ${id("rule-retire")}`, (e) => { e.scrollIntoView({ block: "center" }); (e as HTMLElement).click(); });
+        check(await has(p, id("rules-notice"), "SR-0006 retired"), `${tag}: the rule is retired, with a reason`);
+      }
+      const rules = await p.evaluate((w) => ({
+        over: document.documentElement.scrollWidth - w,
+        small: [...document.querySelectorAll<HTMLElement>("[data-testid=segment-rules] button, [data-testid=segment-rules] select, [data-testid=segment-rules] input, [data-testid=segment-rules] summary")]
+          .filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height < 43.5; }).map((e) => e.innerText || e.getAttribute("data-testid") || e.tagName),
+      }), vp.width);
+      check(rules.over <= 0 && rules.small.length === 0, `${tag} segment rules: no overflow, no small targets${rules.small.length ? ` (${rules.small.join(", ")})` : ""}`);
+      await p.screenshot({ path: path.join(OUT, `${tag}-segment-rules.png`), fullPage: true });
+      await watch.bringToFront();
+      check(await has(watch, id("segment-rules"), vp.name === "phone" ? "SR-0006" : "Retired rules (1)"), `${tag}: the watching page follows the rules, without a refresh`);
+      await watch.screenshot({ path: path.join(OUT, `${tag}-segment-rules-watching.png`), fullPage: true });
       await p.bringToFront();
       check(errors.length === 0, `${tag}: no script errors ${errors.join(" | ")}`);
       await p.close();

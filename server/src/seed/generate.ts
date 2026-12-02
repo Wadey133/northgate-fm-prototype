@@ -26,6 +26,7 @@ import { seedRegistry } from "./registry.js";
 import { seedSegments } from "./segments.js";
 import { seedLedger } from "./ledger.js";
 import { seedBooks } from "./books.js";
+import { seedSegmentRules } from "./segment-rules.js";
 import { isoFromDay, type Day } from "./util.js";
 import type { SeedContext, SeedResult } from "./model.js";
 
@@ -51,6 +52,7 @@ export const SEED_STEPS: { module: string; run: (ctx: SeedContext) => void }[] =
   { module: "dataio_finance", run: seedDataIoFinance }, // 19c: purchase invoices waiting to load, journals waiting for approval (posts nothing)
   { module: "dataio_export", run: seedDataIoExport }, // 19d: one past export, and the two oldest fuel statements archived
   { module: "books", run: seedBooks }, // 23b: the books at the company's scale: contract-only customers and fees, payroll, subcontractors, overheads, VAT, opening balances
+  { module: "segment_rules", run: seedSegmentRules }, // 20c: the left and right rules between neighbouring segments, in the segment log
 ];
 
 /** opts.skip leaves steps out (tests use it to prove a new step changes no existing data). */

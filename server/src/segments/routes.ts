@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
 import { addValue, changeValue, checkCode, segmentActor, segmentsOverview, segmentValues, type AddInput } from "./service.js";
+import { addRule, listRules, previewRule, retireRule, type RuleInput } from "./rules.js";
 
 function device(req: FastifyRequest): string {
   const d = req.headers["x-device-id"];
@@ -54,6 +55,24 @@ export function segmentRoutes(app: FastifyInstance, read: pg.Pool, write: pg.Poo
   app.post<{ Params: { slot: string; code: string }; Body: { reason?: string } }>("/api/segments/:slot/values/:code/retire", async (req, reply) => {
     try {
       return await changeValue(write, await actor(req), slotOf(req.params.slot), req.params.code, { retire: true, reason: req.body?.reason });
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+
+  // Left and right rules between neighbouring segments (Prompt 20c).
+  app.get("/api/segments/rules", async () => ({ rules: await listRules(read) }));
+  app.post<{ Body: RuleInput }>("/api/segments/rules/preview", async (req) => previewRule(read, req.body ?? {}));
+  app.post<{ Body: RuleInput }>("/api/segments/rules", async (req, reply) => {
+    try {
+      return reply.code(201).send(await addRule(write, await actor(req), req.body ?? {}));
+    } catch (err) {
+      return handle(reply, err);
+    }
+  });
+  app.post<{ Params: { number: string }; Body: { reason?: string } }>("/api/segments/rules/:number/retire", async (req, reply) => {
+    try {
+      return await retireRule(write, await actor(req), req.params.number, String(req.body?.reason ?? ""));
     } catch (err) {
       return handle(reply, err);
     }
