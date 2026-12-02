@@ -6,6 +6,7 @@ import { getJson } from "../api";
 import { useLive } from "../live";
 import { dateTime, money } from "../manager/format";
 import { Card, ErrorNote, PageSkeleton, Pill } from "../ui/kit";
+import { periodOf, Sunburst, SunburstControls, type SunburstData } from "./Sunburst";
 
 interface Sums { opening: number; debit: number; credit: number; closing: number; lines: number }
 interface Setup { people: { id: string; name: string; role: string; company: string | null }[]; companies: { code: string; name: string; currency: string }[]; types: { code: string; name: string }[]; segments: { slot: number; name: string }[] }
@@ -30,6 +31,10 @@ export function Balances() {
   const [drill, setDrill] = useState<{ title: string; q: Record<string, string> } | null>(null);
   const [lines, setLines] = useState<Lines | null>(null);
   const asked = useRef(0);
+  const [chart, setChart] = useState({ kind: "costs", slot: 2 });
+  const [sun, setSun] = useState<SunburstData | null>(null);
+  const [sunError, setSunError] = useState<string | null>(null);
+  const sunAsked = useRef(0);
   useEffect(() => { getJson<Setup>("/api/balances/setup").then(setSetup).catch((e: Error) => setError(e.message)); }, []);
   const me = setup?.people.find((p) => p.id === actor) ?? setup?.people.find((p) => p.name === "Imran Sadiq") ?? setup?.people[0];
   const meId = me?.id, own = me?.company ?? "";
@@ -40,8 +45,16 @@ export function Balances() {
     getJson<Data>(`/api/balances?${new URLSearchParams({ ...f, entity, actingUserId: meId })}`).then((r) => { if (n === asked.current) { setD(r); setError(null); } }).catch((e: Error) => { if (n === asked.current) setError(e.message); });
   }, [f, entity, meId]);
   useEffect(load, [load]);
+  const loadSun = useCallback(() => {
+    if (!meId || f.account) return;
+    const n = ++sunAsked.current;
+    const { account: _a, by: _b, ...page } = f;
+    getJson<SunburstData>(`/api/balances/sunburst?${new URLSearchParams({ ...page, entity, actingUserId: meId, kind: chart.kind, slot: String(chart.slot) })}`)
+      .then((r) => { if (n === sunAsked.current) { setSun(r); setSunError(null); } }).catch((e: Error) => { if (n === sunAsked.current) setSunError(e.message); });
+  }, [f, entity, meId, chart]);
+  useEffect(loadSun, [loadSun]);
   // Every posting is a job event, an invoice or an import: follow them.
-  useLive((changes) => { if (!changes.length || changes.some((c) => ["invoices", "import_batches", "job_events", "fleet_work_orders"].includes(c.table))) load(); });
+  useLive((changes) => { if (!changes.length || changes.some((c) => ["invoices", "import_batches", "job_events", "fleet_work_orders"].includes(c.table))) { load(); loadSun(); } });
   useEffect(() => {
     setLines(null);
     if (!drill || !meId) return;
@@ -83,6 +96,17 @@ export function Balances() {
           <label className="text-sm text-mist-300">Kind of posting<select value={f.type} onChange={set("type")} className={FIELD} data-testid="balances-type"><option value="">All</option>{setup.types.filter((t) => t.code !== "UNK").map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select></label>
         </div>
       </Card>
+
+      {!chosen && (
+        <section className="mb-6 rounded-card border border-ink-700/60 bg-ink-900 p-5" data-testid="balances-sunburst">
+          <header className="mb-4 flex flex-wrap items-center gap-3">
+            <div className="mr-auto min-w-0"><h2 className="text-sm font-medium text-mist-300">Where it sits</h2>{sun && <p className="text-xs text-mist-400">{sun.label} by {sun.segment.toLowerCase()}, {periodOf(sun)}, in {sun.company.currency === "EUR" ? "euro" : "pounds"}</p>}</div>
+            <SunburstControls kind={chart.kind} slot={chart.slot} segments={sun?.segments ?? [{ slot: 2, name: "Natural account" }]} onKind={(k) => setChart({ kind: k, slot: 2 })} onSlot={(s) => setChart({ ...chart, slot: s })} />
+          </header>
+          {sunError && <ErrorNote message={sunError} />}
+          {sun ? <Sunburst d={sun} /> : !sunError && <p className="text-sm text-mist-400">Loading…</p>}
+        </section>
+      )}
 
       {!chosen ? (
         <section className="rounded-card border border-ink-700/60 bg-ink-900">

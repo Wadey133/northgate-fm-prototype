@@ -8,6 +8,7 @@ import { ago, money0 } from "../manager/format";
 import { EntitySwitcher, entityParam, useEntity } from "../entity";
 import { BarChart, chartData, LineChart, type ValueFormat } from "./Chart";
 import { FraudAlerts } from "../alerts/FraudAlerts";
+import { BoardSunburst } from "./BoardSunburst";
 
 interface Headlines {
   revenueThisMonth: number; revenueLastMonth: number; jobsCompletedToday: number; jobsScheduledToday: number;
@@ -205,6 +206,8 @@ export function Board() {
       </div>
 
       <FraudAlerts scope="board" />
+
+      <BoardSunburst entity={entity} />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-6">

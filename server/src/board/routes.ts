@@ -1,6 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type pg from "pg";
 import { invoiceDetail } from "../billing/manager.js";
+import { JourneyError } from "../engineer/service.js";
+import { range } from "../ledger/balances.js";
+import { isKind, sunburst } from "../ledger/sunburst.js";
 import { ask, BoardError, headlines, history, scopeNote, type BoardDeps } from "./service.js";
 
 const DEMO_BOARD_MEMBER = process.env.DEMO_BOARD_MEMBER ?? "Fiona Ashworth";
@@ -38,6 +41,22 @@ export function boardRoutes(app: FastifyInstance, deps: BoardDeps) {
   app.get<{ Querystring: { entity?: string } }>("/api/board/headlines", async (req) => {
     const entity = await entityOf(req.query.entity);
     return { ...(await headlines(deps.board, entity?.code ?? null)), entity, aiConfigured: !!deps.translator, me: await member() };
+  });
+
+  // One company's sunburst (Prompt 20b): the figures read as northgate_board, the latest twelve months (as Balances shows by
+  // default). The group is the two companies side by side, each in its own currency: the page asks for each.
+  app.get<{ Querystring: { entity?: string; kind?: string; slot?: string } }>("/api/board/sunburst", async (req, reply) => {
+    const entity = await entityOf(req.query.entity);
+    if (!entity) return reply.code(422).send({ error: "Choose a company: pounds and euros are never added together" });
+    if (!isKind(req.query.kind)) return reply.code(422).send({ error: "Choose income, costs, assets or liabilities" });
+    const latest = (await deps.board.query("SELECT to_char(coalesce(max(month), date_trunc('month', current_date)), 'YYYY-MM') AS m FROM account_balances WHERE entity_code = $1", [entity.code])).rows[0].m as string;
+    const { from, to } = range({}, latest);
+    try {
+      return await sunburst(deps.board, deps.read, { company: entity, kind: req.query.kind, slot: /^[2-8]$/.test(req.query.slot ?? "") ? Number(req.query.slot) : 2, from, to, type: null });
+    } catch (err) {
+      if (err instanceof JourneyError) return reply.code(err.status).send({ error: err.message });
+      throw err;
+    }
   });
 
   app.get("/api/board/history", async () => ({ questions: await history(deps.read) }));

@@ -137,7 +137,17 @@ async function main() {
       await page.goto(new URL("/data/balances", main).href);
       await page.waitForSelector("[data-testid=balance-accounts] [data-account='6410']");
       check(`${w}: balances agree with the ledger`, (await text(page, "[data-testid=balances-check]")).includes("agree with the ledger"));
-      await page.screenshot({ path: path.join(OUT, `balances-${w}.png`), fullPage: true });
+      // The sunburst (Prompt 20b): costs by location, total as on Balances; zoom into a heading and back.
+      await page.waitForSelector("[data-testid=sunburst-total]");
+      await page.select("[data-testid=sunburst-segment]", "4");
+      await until(page, `/Midlands/.test(document.querySelector("[data-testid=sunburst-table]")?.innerText ?? "")`);
+      await page.$eval("[data-testid=sunburst-table] tbody button", (b) => (b as HTMLElement).click());
+      await until(page, `!document.querySelector("[data-testid=sunburst-total]") && /Birmingham|Leeds|London/.test(document.querySelector("[data-testid=sunburst-table]")?.innerText ?? "")`);
+      check(`${w}: the balances chart zooms into a heading`, true);
+      await page.screenshot({ path: path.join(OUT, `balances-sunburst-${w}.png`), fullPage: true });
+      await page.$eval("[data-testid=sunburst] svg [aria-label^='Back out']", (g) => (g as unknown as HTMLElement).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      await page.waitForSelector("[data-testid=sunburst-total]");
+      check(`${w}: balances chart has no overflow`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await click(page, "[data-account='6410']");
       await page.waitForSelector("[data-testid=balance-parts] li button");
       await page.select("[data-testid=balances-by]", "4");

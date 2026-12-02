@@ -86,6 +86,26 @@ async function main() {
     await page.screenshot({ path: path.join(OUT, "01-board.png") });
     await noOverflow(page, "Board at 1440 px");
 
+    // The sunburst (Prompt 20b): the group (the default) as two charts in their own currencies, never added; then one company.
+    await page.waitForFunction(() => document.querySelectorAll("[data-testid=sunburst-total]").length === 2, { polling: 100 });
+    const both = await page.$$eval("[data-testid=sunburst-total]", (els) => els.map((e) => e.textContent ?? ""));
+    check("Board group shows each company in its own currency", both[0]!.includes("£") && both[1]!.includes("€"), both.join(" and "));
+    await page.screenshot({ path: path.join(OUT, "01b-board-sunburst-group.png"), fullPage: true });
+    await page.evaluate(() => localStorage.setItem("ngfm.entity", "NGFM-UK"));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector("[data-testid=sunburst-total]");
+    await page.select("[data-testid=sunburst-kind]", "assets");
+    await page.waitForFunction(() => /closing balance/.test(document.querySelector("[data-testid=board-sunburst]")?.textContent ?? ""), { polling: 100 });
+    const one = await page.$$eval("[data-testid=sunburst]", (els) => els.map((e) => e.getAttribute("data-company")));
+    check("Board chart shows the chosen company", one.join() === "NGFM-UK", one.join(", "));
+    await page.screenshot({ path: path.join(OUT, "01c-board-sunburst-uk.png"), fullPage: true });
+    await noOverflow(page, "Board chart at 1440 px");
+    await page.evaluate(() => localStorage.removeItem("ngfm.entity"));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector("[data-testid=live-indicator]::-p-text(Live)");
+    await page.waitForFunction(() => [...document.querySelectorAll("[data-testid=headline] p:nth-child(2)")].every((x) => x.textContent && x.textContent !== "–"), { polling: 100 });
+    await page.evaluate(() => { (window as unknown as { __noReload: boolean }).__noReload = true; });
+
     for (const [i, q] of QUESTIONS.entries()) {
       const t0 = Date.now();
       await page.locator(`button::-p-text(${q})`).click();

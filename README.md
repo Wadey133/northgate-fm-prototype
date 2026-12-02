@@ -261,7 +261,18 @@ Every ledger posting and invoice line carries the eight segments; the account co
 - **Journal types** (`journal_types`, `ledger_entries.journal_type`): sales invoices SAL, receipts REC, purchase invoices PUR, payments PAY, fuel FUE, parts and stock STK, fleet repairs FLT, journals JNL. Set by whatever makes the posting (`ledger/post.ts`); a new line without one is refused; a posting has one; a reversal takes the original's. Rows from before migration 025 keep their fingerprint and take their type from their wording (`fm.old_journal_type()`).
 - **Proof:** `fm.verify_balances()` compares every balance with the ledger both ways. It is part of Verify integrity (Auditor and Data pages). A row changed directly in the database breaks both the hash chain and the balances: two separate alarms. To see it, use the hidden demo control on the Auditor screen.
 - **Balances page** (`/data/balances`, for `ledger.read`): a company's accounts between two months, one account by month and by any segment, down to its ledger lines. Also an export.
-- Evidence still comes from the ledger itself: the trial balance, packs and Board figures do not read the balances. There is no pounds column, because a monthly total cannot convert each posting at its own day's rate: group figures come from the ledger.
+- Evidence still comes from the ledger itself: the trial balance, packs and Board headline figures do not read the balances (the sunburst charts below do: they are pictures, not evidence). There is no pounds column, because a monthly total cannot convert each posting at its own day's rate: group figures come from the ledger.
+
+## Sunburst charts
+
+One company, one kind of account (income, costs, assets or liabilities) and one segment at a time, in the company's own currency, from the balances. On the Balances page ("Where it sits", following the page's company, months and kind of posting) and on the Board ("Where the money sits", the latest twelve months; for the group, the two companies side by side, never added).
+
+- **What is shown:** income and costs are the movements between the two months; assets and liabilities the closing balance at the end of the last. The total agrees with the Balances page to the penny.
+- **Rings:** headings (parent values) inside, values outside; a job sits under its contract. Choose a heading (click, Enter, or its name in the table) to zoom in; the centre goes back out. At most 12 slices under a heading (the rest as "Others") and 8 headings in the first ring. A single heading at the top is skipped (shown above the chart, e.g. Revenue › Hard FM revenue).
+- **No negative slices:** an amount on the wrong side (an overdrawn bank, a credit on a cost account) is listed under the chart as not drawn; the slices plus those make the total. Lines without the segment are the hatched "Not analysed" slice.
+- **Choices:** the natural account always, and only the segments the account rules allow for that kind (liabilities never use a cost centre, so it is not offered).
+- **Colours:** one per heading, in code order so a heading keeps its colour; values a lighter shade of their heading. The table beside the chart names every slice and figure, so nothing depends on colour or hovering. Keyboard: Tab to a slice, Enter to zoom.
+- **Who reads what:** the Board's figures are read as its read-only role through `board.account_balances` (migration 026). That view is not in Board Ask's data dictionary, so the model's SQL cannot use it.
 
 ## Data IO: importing files
 
@@ -403,6 +414,7 @@ Migrations (numbered SQL, each checksummed; an edited migration is refused):
 | `023_data_io_finance.sql` | Data IO finance (19c): write-once `purchase_invoices` (NGP-), `purchase_invoice_lines` and `journals` (JNL-), each naming the posting it made and checked against it at commit; the two file types; approvals above the limit and of journals checked in the database. `ledger_entries` is unchanged |
 | `024_data_io_reversals_exports.sql` | Data IO reversals, exports and archive (19d): write-once `document_reversals`, checked to be the exact opposite at commit; `import_batches.reverses_batch` and `posting_group`; three unique constraints become "once unless reversed" triggers; `fuel_card_live`; append-only `import_archive_actions`; write-once `export_jobs` and `export_files`; the hash-chained `export_events` (the ninth chain); the capability `batch.archive` |
 | `025_account_balances.sql` | Account balances (20a): `journal_types` and `ledger_entries.journal_type` with fingerprint version 4 (earlier rows verify unchanged), `account_balances` kept by a trigger and guarded, `fm.verify_balances()`, `fm.rebuild_balances()`; `ledger_lines` gains `journal_type` |
+| `026_board_balances.sql` | Sunburst charts (20b): the view `board.account_balances` (the balances with company code, currency and account kind) for the Board's read-only role; kept out of Board Ask. No table or data changes |
 
 ### Integrity rules enforced by the database
 

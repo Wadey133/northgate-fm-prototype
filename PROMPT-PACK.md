@@ -614,11 +614,33 @@ Decisions made when it was built: at today's size the ledger adds up in 4 ms, so
 
 ---
 
+## Prompt 20b: Sunburst charts
+
+Part 2 of *Finance, Data, Users and Master Data*. Built 2 December 2026.
+
+```text
+Add sunburst charts of the balances: one company, one kind of account and one segment at a time.
+
+- Kinds: income and costs as the movements between two months; assets and liabilities as the closing balance at the end of the last. Each company in its own currency; never add pounds and euros. The total must agree with the Balances page to the penny.
+- Rings: the segment's headings (parent values) inside, its values outside, zoomable (click, Enter or the table; the centre goes back out). A job sits under its contract. Skip a single heading at the top and show it above the chart. At most 12 slices under a heading, the rest as "Others"; at most 8 headings in the first ring.
+- No negative slices: list wrong-side amounts (an overdrawn bank, a credit on a cost) as "not drawn", and make the slices plus those equal the total. Lines without the segment are a "Not analysed" slice.
+- Offer the natural account always, and only the segments the account rules allow for that kind.
+- On the Balances page (following its company, months and kind of posting) and as a Board panel (the latest twelve months; for the group, both companies side by side).
+- Migration 026: one view, board.account_balances, so the Board's figures are read as its read-only role. Keep it out of Board Ask's data dictionary, so the model's SQL cannot use it.
+- Own SVG, no chart library. A table beside the chart naming every slice; keyboard access; colours by heading code, validated in both themes; reduced motion respected.
+- Demo data unchanged. Left out: a profit chart, comparisons between periods, budgets, picture export.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: amounts are added in pence so the totals agree exactly; a value posted to directly that also has values under it gets its own "posted directly" slice (none in the demo data today); colours come from the dataviz reference palette (series 5 to 8 added to the design tokens), checked with its validator in both themes (light-theme contrast is relieved by the table); the heading names and parents come from the app's read pool (reference data), the figures from the Board's role. Found on the way: Tailwind drops theme colours it does not see named in the source, so the eight colour names are written out in full. The UK demo figures show costs about six times income and an overdrawn bank; the charts are built on the figures as they are, and the figures are to be fixed before an investor sees them.
+
+---
+
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **Prompt 20b: sunburst charts.** One company, one segment and one account type at a time, from `account_balances`, on the Board and finance screens; no negative slices, a "Not analysed" slice, pounds and euros never added together.
 - **Prompt 20c: left and right segment rules** between neighbouring segments, checked at posting and loaded through Data IO.
 
 - **Prompt 21: Fleet F3c, AI damage detection and recovery** (after Prompts 18 to 20, unless brought forward for the investor story). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:

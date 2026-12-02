@@ -4,6 +4,7 @@
 import type { FastifyInstance } from "fastify";
 import type pg from "pg";
 import { JourneyError } from "../engineer/service.js";
+import { isKind, sunburst } from "./sunburst.js";
 
 const CODE = /^[A-Z0-9][A-Z0-9-]{0,49}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -15,7 +16,7 @@ export async function verifyBalances(db: pg.Pool): Promise<BalancesCheck> {
   return { rows: Number(r.rows_checked), valid: r.valid as boolean, differences: Number(r.differences), problem: (r.problem as string | null) ?? null };
 }
 
-interface Query { actingUserId?: string; entity?: string; account?: string; type?: string; from?: string; to?: string; by?: string; value?: string; month?: string }
+interface Query { kind?: string; slot?: string; actingUserId?: string; entity?: string; account?: string; type?: string; from?: string; to?: string; by?: string; value?: string; month?: string }
 
 /** Who may look, and at which company: their own, or either if they work for both. */
 async function viewer(db: pg.Pool, q: Query) {
@@ -29,7 +30,7 @@ async function viewer(db: pg.Pool, q: Query) {
   return e as { id: string; code: string; name: string; currency: string };
 }
 
-function range(q: Query, latest: string) {
+export function range(q: { from?: string; to?: string }, latest: string) {
   const to = q.to && MONTH.test(q.to) ? q.to : latest;
   const from = q.from && MONTH.test(q.from) ? q.from : `${Number(to.slice(0, 4)) - 1}-${to.slice(5)}`;
   if (from > to) throw new JourneyError("The first month is after the last", 422);
@@ -95,6 +96,16 @@ export function balancesRoutes(app: FastifyInstance, read: pg.Pool) {
       company: { code: e.code, name: e.name, currency: e.currency }, from: from.slice(0, 7), to: to.slice(0, 7), by, check,
       accounts: accounts.rows.map((r) => ({ account: r.account as string, name: r.name as string, type: r.type as string, ...shape(r) })), months, parts,
     };
+  }));
+
+  /** A sunburst of one kind of account by one segment (Prompt 20b), for the same company, months and type as the page. */
+  app.get<{ Querystring: Query }>("/api/balances/sunburst", guard(async (q) => {
+    const e = await viewer(read, q);
+    if (!isKind(q.kind)) throw new JourneyError("Choose income, costs, assets or liabilities", 422);
+    const latest = (await read.query("SELECT to_char(coalesce(max(month), fm.ledger_month(now())), 'YYYY-MM') AS m FROM fm.account_balances WHERE entity_id = $1", [e.id])).rows[0].m as string;
+    const { from, to } = range(q, latest);
+    const slot = q.slot && /^[2-8]$/.test(q.slot) ? Number(q.slot) : 2;
+    return sunburst(read, read, { company: { code: e.code, name: e.name, currency: e.currency }, kind: q.kind, slot, from, to, type: q.type && /^[A-Z]{3}$/.test(q.type) ? q.type : null });
   }));
 
   /** The ledger lines behind one figure. */

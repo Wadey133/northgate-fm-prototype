@@ -16,6 +16,8 @@ export class BoardError extends Error {
 }
 
 const MAX_ROWS = 500;
+/** Board views for fixed screens only: never described to the model, so the SQL guard refuses them (026). */
+export const NOT_FOR_ASK = ["account_balances"];
 let dictionaryCache: { text: string; views: Set<string> } | null = null;
 
 /** The data dictionary given to the model, built from the board views and their comments (deterministic order). */
@@ -26,7 +28,7 @@ export async function dictionary(db: pg.Pool) {
             format_type(a.atttypid, a.atttypmod) AS type, col_description(c.oid, a.attnum) AS col_comment
        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'board'
        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-      WHERE c.relkind = 'v' ORDER BY c.relname, a.attnum`);
+      WHERE c.relkind = 'v' AND NOT c.relname = ANY($1) ORDER BY c.relname, a.attnum`, [NOT_FOR_ASK]);
   const views = new Map<string, { comment: string; cols: string[] }>();
   for (const row of r.rows) {
     const v = views.get(row.view) ?? { comment: String(row.view_comment ?? ""), cols: [] as string[] };
