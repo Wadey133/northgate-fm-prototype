@@ -365,6 +365,7 @@ The mark is a single-arch stone bridge on a Bridge Navy tile, after Skerne Bridg
 | `npm run dev` | API and web dev servers with reload |
 | `npm run demo` | Starts the database and app for a presentation, and prints the laptop and phone addresses |
 | `npm run certs` | Creates the local demo CA (once) and a certificate for this laptop's addresses, in git-ignored `certs/` |
+| `npm run package` | Builds the install package for colleagues, `dist/northgate-demo-<date>-<commit>.zip`, from the last commit only (see Install package for colleagues). `-- --working-tree` builds a trial from uncommitted files, never to be handed out |
 | `npm run icons` | Regenerates the app icons and iPhone splash screens in `web/public/icons/` from the brand mark in `web/src/brand/mark.ts` |
 | `npm run typecheck` | Strict type check of server, web and tests |
 | `npm run build` | Type check, then build the web app to `dist/web` (the API serves it when present) |
@@ -479,6 +480,16 @@ With `DEMO_MODE=true` in `.env`, the ⚙ settings icon in the header shows demo 
 Shift+D on the Auditor screen still shows the database tamper demo.
 
 **To reset between run-throughs,** use **Reset demo**, or run `npm run seed`.
+
+## Install package for colleagues
+
+Colleagues can run their own copy of the demo on their laptops, with only Docker Desktop installed. Commit, then run `npm run package` and send them the zip from `dist/`.
+
+- **For them:** unzip, double-click `Start Northgate demo.cmd` (Mac: `sh start.sh`), and the browser opens `http://localhost:8080`. The first start takes about 5 to 10 minutes; after that it starts in under a minute. `READ ME FIRST.txt` in the zip tells them the rest.
+- **What it runs:** `docker-compose.demo.yml` with the project name `northgate-demo`: Postgres 16, a setup step (`server/src/tools/first-run.ts`: the migrations and demo data on an empty database, only new migrations after that), and the app from `Dockerfile`, which serves the built screens itself. Demo mode is on. It has its own volume and port, so it never touches the development database.
+- **Laptop only:** the app answers only on `127.0.0.1` and the database isn't opened at all, so the passwords in the compose file are local to the package. There is no phone access: that would need the local CA installed on each phone.
+- **Board questions:** off unless they put their own Anthropic key in `settings.env`. Yours is never in the zip.
+- **What goes in:** `git archive` of the last commit, with `demo-package/` at the top, so `.env`, `certs/` and anything uncommitted can't get in. `tests/package.test.ts` checks this.
 
 ## Hosting (not decided)
 

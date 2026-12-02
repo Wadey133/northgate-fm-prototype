@@ -1,0 +1,62 @@
+# The whole demo on one laptop, for colleagues to explore on their own (started by demo-package/Start Northgate demo.cmd).
+# Its own project name, volume and port, so it never touches the development database (docker-compose.yml).
+# The database is not opened to the laptop, and the app answers only on this laptop (127.0.0.1), so the passwords
+# below are local to this package and are not secrets.
+name: northgate-demo
+
+x-env: &env
+  DATABASE_OWNER_URL: postgres://northgate_owner:northgate-demo-owner@db:5432/northgate
+  DATABASE_URL: postgres://northgate_app:northgate-demo-app@db:5432/northgate
+  BOARD_DATABASE_URL: postgres://northgate_board:northgate-demo-board@db:5432/northgate
+  APP_DB_PASSWORD: northgate-demo-app
+  BOARD_DB_PASSWORD: northgate-demo-board
+  API_PORT: "3001"
+  DEMO_MODE: "true"
+  TZ: Europe/London
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: northgate
+      POSTGRES_USER: northgate_owner
+      POSTGRES_PASSWORD: northgate-demo-owner
+      TZ: Europe/London
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U northgate_owner -d northgate"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # First start: the migrations and the demo data. Later starts: only new migrations (see server/src/tools/first-run.ts).
+  setup:
+    build: .
+    image: northgate-demo-app
+    command: ["npx", "tsx", "server/src/tools/first-run.ts"]
+    environment: *env
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    image: northgate-demo-app
+    env_file:
+      - path: ../settings.env
+        required: false
+    environment: *env
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8080}:3001"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+volumes:
+  pgdata:

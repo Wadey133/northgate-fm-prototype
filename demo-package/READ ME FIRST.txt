@@ -1,0 +1,87 @@
+NORTHGATE FM: THE DEMO ON YOUR OWN LAPTOP
+=========================================
+
+This is a prototype of one facilities management platform for a made-up company, Northgate FM, and its Irish
+subsidiary. All the people, companies, sites and figures in it are invented.
+
+It runs entirely on your laptop, inside Docker Desktop. Nothing is sent anywhere, and nobody else can open it.
+
+
+WHAT YOU NEED
+-------------
+Docker Desktop, installed and running. About 4 GB of free disk space.
+
+
+STARTING IT
+-----------
+Windows: double-click "Start Northgate demo.cmd".
+Mac: open Terminal in this folder and run:  sh start.sh
+
+The first time takes about 5 to 10 minutes: it builds the app and loads the demo data. Leave the window open
+until your browser opens the demo at http://localhost:8080. After the first time it starts in under a minute.
+
+The demo keeps running in the background until you stop it, or until you restart the laptop.
+
+
+STOPPING IT
+-----------
+Windows: double-click "Stop Northgate demo.cmd".
+Mac: sh stop.sh
+
+What you did in the demo is kept for next time.
+
+
+FINDING YOUR WAY AROUND
+-----------------------
+The switcher at the top of the screen changes who you are. Each person's home screen shows what they need to do now.
+
+  Engineer        Sam Patel's jobs for today, as on the engineer's phone. To see it at phone size, make the
+                  browser window narrow, or press F12 and choose the phone icon.
+  Client Manager  invoices to approve, built from the engineer's work, with the evidence behind each one.
+  Board           the figures for each company in its own currency, and for the group in pounds.
+  Auditor         read-only evidence packs, and the check that no history has been changed.
+  Fleet Manager   the vans, their servicing and their alerts.
+
+The company switcher (UK, Ireland, Group) is on the Client Manager, Board and Auditor screens.
+
+Things to try:
+  * As the Engineer, open Sam's next job and work through it. Then switch to Client Manager: the invoice
+    for that job has appeared without a refresh.
+  * The gear icon in the header has demo controls:
+      Reset demo           puts everything back to the start of today (about two to three minutes)
+      Fast forward         does the next step of Sam's job for you
+      Trigger fault        breaks a boiler on a site's plant-room view
+      Trigger fraud alert  raises the two planted fraud alerts
+  * On the Auditor screen, Shift+D shows how tampering with the database is caught.
+
+If the dates look old (Sam's jobs are for a day in the past), use Reset demo.
+
+
+BOARD QUESTIONS
+---------------
+The Board screen can answer typed questions using Anthropic's Claude. This needs an Anthropic API key. Without one,
+the questions are switched off and everything else works. If you have a key, put it in settings.env after
+ANTHROPIC_API_KEY= and start the demo again. Never pass the folder on to anyone once your key is in it.
+
+
+A NEWER VERSION
+---------------
+Stop the demo, unzip the new version over this one (keep your settings.env if you changed it), and start it again.
+If it was built for a different day's data, use Reset demo.
+
+
+REMOVING IT COMPLETELY
+----------------------
+Stop it, then in Docker Desktop delete the "northgate-demo" container group, the "northgate-demo_pgdata" volume
+and the "northgate-demo-app" image. Then delete this folder.
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+"Docker Desktop is not running": start Docker Desktop from the Start menu, wait until it says it is running, and
+try again.
+
+"port is already allocated": something else on your laptop uses port 8080. Change DEMO_PORT in settings.env (to
+8090, say), start again, and use that number in the address.
+
+Anything else: the window shows the last lines of the demo's log. Send them to whoever gave you the demo.

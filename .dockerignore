@@ -1,0 +1,9 @@
+node_modules
+dist
+certs
+.env
+.env.*
+e2e-output
+.git
+.claude
+*.log

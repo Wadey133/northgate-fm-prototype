@@ -19,6 +19,8 @@ const SEEDED = "modules"; // the seed fingerprint
 
 /** First match wins. "all" runs everything; a file that matches nothing also runs everything. */
 export const RULES: [RegExp, Affected | "all"][] = [
+  // the install package for colleagues (npm run package)
+  [/^(Dockerfile|\.dockerignore|\.gitattributes|docker-compose\.demo\.yml)$|^demo-package\/|^server\/src\/tools\/make-package\.ts$/, t("package")],
   [/\.(md|pdf|html|cmd)$/, NONE],
   [/^(docs|e2e-output|\.claude|\.vscode)\//, NONE],
   [/^(\.gitignore|\.env\.example)$/, NONE],

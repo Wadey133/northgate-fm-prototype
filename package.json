@@ -31,7 +31,8 @@
     "test:affected": "tsx tests/affected.ts",
     "e2e:data-io": "npm run build && tsx tests/e2e/data-io.ts",
     "e2e:modules": "npm run build && tsx tests/e2e/modules.ts",
-    "seed:fingerprint": "tsx server/src/tools/seed-fingerprint.ts"
+    "seed:fingerprint": "tsx server/src/tools/seed-fingerprint.ts",
+    "package": "tsx server/src/tools/make-package.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",

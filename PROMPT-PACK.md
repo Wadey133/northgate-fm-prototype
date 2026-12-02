@@ -660,6 +660,29 @@ Decisions made when it was built: the fee invoice goes to the customer's first s
 
 ---
 
+## Prompt 24: Install package for colleagues
+
+Built 2 December 2026. Colleagues wanted to explore the demo on their own laptops; they all have Docker Desktop.
+
+```text
+Make a one-command install package so colleagues can run the demo on their own laptops with only Docker Desktop.
+
+- A Dockerfile (Node; builds the web app; the server serves it) and docker-compose.demo.yml with its own project
+  name, volume and port: Postgres 16 (not opened to the laptop), a setup step that migrates and seeds an empty
+  database and only migrates one that has data, and the app with demo mode on, answering only on 127.0.0.1:8080.
+- demo-package/: Start and Stop scripts for Windows (.cmd, Windows line endings) and Mac (.sh); settings.env (port,
+  an optional Anthropic key, blank by default); READ ME FIRST.txt for a non-technical colleague.
+- npm run package: the zip, built with git archive from the last commit only, so .env, certs/ and anything
+  uncommitted can't get in; a --working-tree option for a trial before committing. A test checks what goes in.
+- Laptop only: no phone access, no Board questions without their own key.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: the zip holds the code and builds the image on the colleague's laptop (no image registry); the scripts start Docker Desktop if it isn't running; a newer package whose migrations no longer fit the data rebuilds the demo data for today.
+
+---
+
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
