@@ -123,13 +123,13 @@ describe("every download is logged", () => {
     expect(await count()).toBe(n + 2);
   });
 
-  it("in an append-only, hash-chained log: the ninth chain", async () => {
+  it("in an append-only, hash-chained log: the ninth chain, verified with the others", async () => {
     for (const t of ["export_events", "export_jobs", "export_files"]) {
       await expect(db.owner.query(`DELETE FROM fm.${t}`), t).rejects.toThrow(/append-only|not allowed|reject/i);
       await expect(db.app.query(`DELETE FROM fm.${t}`), t).rejects.toThrow(/permission denied/);
     }
     const chains = (await get("/api/integrity")).json().chains as { table_name: string; valid: boolean; rows_checked: string }[];
-    expect(chains).toHaveLength(9);
+    expect(chains).toHaveLength(10);
     expect(chains.every((c) => c.valid)).toBe(true);
     expect(Number(chains.find((c) => c.table_name === "export_events")!.rows_checked)).toBe(await count());
     const [j] = await q("SELECT id FROM export_jobs LIMIT 1");

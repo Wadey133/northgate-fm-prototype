@@ -204,6 +204,35 @@ async function main() {
     check("The damage register lists the scrape", /Scrape on the nearside/.test(await text(fleet, "[data-testid=damage-register]")));
     await (await fleet.$("[data-testid=van-damage]"))!.evaluate((e) => e.scrollIntoView());
     await fleet.screenshot({ path: path.join(OUT, "9-laptop-van-damage.png") });
+
+    // Prompt 21b: the fleet manager decides how Sam's scrape is recovered, and downloads the evidence pack.
+    const cases = ((await (await fetch(`${ORIGIN}/api/fleet/recovery`)).json()) as { cases: { findingId: string; registration: string; status: string }[] }).cases;
+    const samCase = cases.find((c) => c.registration === "YK73 NGF" && c.status === "to_decide");
+    check("Sam's confirmed scrape is a case to decide", !!samCase);
+    await fleet.goto(`${ORIGIN}/fleet/recovery/${samCase?.findingId}`);
+    await fleet.waitForSelector("[data-testid=recovery-page]", { timeout: 10_000 }).catch(async () => { await fleet.screenshot({ path: path.join(OUT, "10-recovery-failed.png") }); });
+    check("The case shows who had the van", /Sam Patel/.test(await text(fleet, "[data-testid=recovery-page]").catch(() => "")));
+    await fleet.click("[data-testid=route-recharge]");
+    if (await fleet.$("[data-testid=recovery-driver]")) await fleet.select("[data-testid=recovery-driver]", await fleet.$eval("[data-testid=recovery-driver] option:nth-child(2)", (o) => (o as HTMLOptionElement).value));
+    await fleet.type("[data-testid=recovery-reason]", "Not reported at the time: recharge to the Leeds depot");
+    await fleet.click("[data-testid=recovery-decide]");
+    await fleet.waitForSelector("[data-testid=recovery-log]", { timeout: 8000 }).catch(() => undefined);
+    check("The decision is on the case's chained log", /Decided · Internal recharge/.test(await text(fleet, "[data-testid=recovery-page]")));
+    await fleet.type("[data-testid=pack-purpose]", "For the Leeds depot manager");
+    await press(fleet, /Download the evidence pack/);
+    await fleet.waitForFunction(() => /Evidence pack downloaded/.test(document.body.innerText), { timeout: 8000 }).catch(() => undefined);
+    check("The evidence pack download is logged", /Evidence pack downloaded/.test(await text(fleet, "[data-testid=recovery-log]")));
+    check("No horizontal overflow on the case page", (await overflow(fleet)) <= 0);
+    await fleet.screenshot({ path: path.join(OUT, "10-laptop-recovery.png"), fullPage: true });
+
+    // The camera gate: the seeded plate that matched no van, held with its photos.
+    await fleet.goto(`${ORIGIN}/fleet`);
+    await fleet.waitForSelector("[data-testid=gate-exceptions] a", { timeout: 8000 });
+    await fleet.click("[data-testid=gate-exceptions] a");
+    await fleet.waitForSelector("[data-testid=gate-angles] img");
+    check("A held gate pass shows every angle and asks which van it was", (await fleet.$$("[data-testid=gate-angles] img")).length === 8 && !!(await fleet.$("[data-testid=gate-match]")));
+    check("No horizontal overflow on the gate pass page", (await overflow(fleet)) <= 0);
+    await fleet.screenshot({ path: path.join(OUT, "11-laptop-gate-pass.png"), fullPage: true });
     check("No page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally {
     await browser.close();

@@ -28,6 +28,7 @@ import { seedLedger } from "./ledger.js";
 import { seedBooks } from "./books.js";
 import { seedSegmentRules } from "./segment-rules.js";
 import { seedDamageChecks } from "./damage-checks.js";
+import { seedRecoveryGate } from "./recovery-gate.js";
 import { isoFromDay, type Day } from "./util.js";
 import type { SeedContext, SeedResult } from "./model.js";
 
@@ -55,6 +56,7 @@ export const SEED_STEPS: { module: string; run: (ctx: SeedContext) => void }[] =
   { module: "books", run: seedBooks }, // 23b: the books at the company's scale: contract-only customers and fees, payroll, subcontractors, overheads, VAT, opening balances
   { module: "segment_rules", run: seedSegmentRules }, // 20c: the left and right rules between neighbouring segments, in the segment log
   { module: "damage_checks", run: seedDamageChecks }, // 21a: past photo checks, looked at by the AI and decided on by the engineer
+  { module: "damage_recovery", run: seedRecoveryGate }, // 21b: recovery decisions on those marks, and a gate pass whose plate matched no van
 ];
 
 /** opts.skip leaves steps out (tests use it to prove a new step changes no existing data). */

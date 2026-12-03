@@ -119,6 +119,11 @@ async function main() {
   const paul = await q("SELECT id FROM users WHERE display_name = 'Paul Ormerod'");
   const seededImport = await q("SELECT id FROM import_batches WHERE import_type = 'fuel_card_uk' AND status = 'loaded' ORDER BY uploaded_at DESC LIMIT 1");
 
+  // Prompt 21b: a recovery case and the gate pass held for an unknown plate.
+  const recoveryCase = await q("SELECT id FROM damage_findings WHERE is_new AND decision <> 'rejected' ORDER BY created_at LIMIT 1");
+  const heldPass = await q("SELECT id FROM gate_passes ORDER BY received_at LIMIT 1");
+  const bethany = await q("SELECT id FROM users WHERE display_name = 'Bethany Croft'"); // the fleet manager: earlier screens leave Sam acting
+
   // storage: set in the browser before the screen loads (the company switcher and "Acting as" live there).
   const screens: { name: string; url: string; ready?: string; storage?: Record<string, string> }[] = [
     { name: "engineer-today", url: "/engineer", ready: "[data-testid=van-card]" },
@@ -146,6 +151,8 @@ async function main() {
     { name: "engineer-van-check", url: "/engineer/van/check", ready: "[data-testid=van-check]" },
     { name: "engineer-handover", url: "/engineer/van/handover", ready: "[data-testid=handover]" },
     { name: "engineer-photo-check", url: "/engineer/van/photos", ready: "[data-testid=photo-check]" },
+    { name: "fleet-recovery", url: `/fleet/recovery/${recoveryCase.id}`, ready: "[data-testid=recovery-page]", storage: { "ngfm.actingUser": bethany.id } },
+    { name: "fleet-gate-pass", url: `/fleet/gate/${heldPass.id}`, ready: "[data-testid=gate-angles] img", storage: { "ngfm.actingUser": bethany.id } },
     { name: "fleet-van-inspected", url: `/fleet/vans/${samVan.id}`, ready: "[data-testid=van-inspections]" },
     { name: "fleet-van-misuse", url: `/fleet/vans/${aishaVan.id}`, ready: "[data-testid=van-misuse]" },
     { name: "imports", url: "/data/imports", ready: "[data-testid=import-list]", storage: { "ngfm.importUser": joanne.id } },

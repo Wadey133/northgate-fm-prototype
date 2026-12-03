@@ -30,9 +30,9 @@ const as = (name: string) => ({ "x-device-id": "laptop-test-01", "x-acting-user"
 const post = (url: string, name: string, payload: Record<string, unknown>) => server.inject({ method: "POST", url, headers: as(name), payload });
 
 describe("the matrix", () => {
-  it("holds the document's 20 roles plus Fleet manager, 52 capabilities plus one for fleet and one for archiving, and every grant", async () => {
+  it("holds the document's 20 roles plus Fleet manager, 52 capabilities plus one for fleet, one for archiving and two for van damage, and every grant", async () => {
     const [r] = await q("SELECT (SELECT count(*)::int FROM roles) roles, (SELECT count(*)::int FROM capabilities) caps, (SELECT count(*)::int FROM role_capabilities_current WHERE level <> '-') grants");
-    expect(r).toEqual({ roles: 21, caps: 54, grants: MATRIX.length });
+    expect(r).toEqual({ roles: 21, caps: 56, grants: MATRIX.length });
   });
 
   it("gives each person the capabilities of their roles", async () => {

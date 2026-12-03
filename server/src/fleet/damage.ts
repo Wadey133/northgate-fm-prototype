@@ -123,7 +123,7 @@ export class StandInDamageAnalyser implements DamageAnalyser {
 interface Held {
   vanId: string;
   hashes: Record<string, string>;
-  analyser: "claude" | "stand_in";
+  analyser: "claude" | "stand_in" | "provider";
   model: string | null;
   findings: (AiFinding & { id: string; beforePhotoId: string | null })[];
   expires: number;
@@ -156,7 +156,7 @@ export async function previousPhotos(db: pg.Pool | pg.PoolClient, vanId: string,
 const REGISTER_SQL = `
   WITH marks AS (
     SELECT f.panel, f.kind, f.location AS note, f.created_at AS at, f.photo_id, u.display_name AS who,
-           CASE WHEN f.check_id IS NOT NULL THEN 'photo_check' ELSE 'handover' END AS source, f.source AS found_by, f.decision
+           CASE WHEN f.check_id IS NOT NULL THEN 'photo_check' WHEN f.gate_pass_id IS NOT NULL THEN 'gate' ELSE 'handover' END AS source, f.source AS found_by, f.decision
       FROM fm.damage_findings f JOIN fm.users u ON u.id = f.user_id
      WHERE f.van_id = $1 AND f.decision <> 'rejected'
     UNION ALL
@@ -178,7 +178,7 @@ export async function damageRegister(db: pg.Pool | pg.PoolClient, vanId: string)
   const r = await db.query(REGISTER_SQL, [vanId]);
   return r.rows.map((m) => ({
     panel: m.panel as string, kind: m.kind as string, note: m.note as string, firstSeen: (m.at as Date).toISOString(), photoId: (m.photo_id as string | null) ?? null,
-    who: m.who as string, source: m.source as "photo_check" | "handover" | "inspection", foundBy: m.found_by as "ai" | "person" | "lane", decision: m.decision as string,
+    who: m.who as string, source: m.source as "photo_check" | "handover" | "inspection" | "gate", foundBy: m.found_by as "ai" | "person" | "lane" | "provider", decision: m.decision as string,
   }));
 }
 
@@ -188,7 +188,7 @@ const FINDING_SQL = `
     FROM fm.damage_findings f JOIN fm.van_photos p ON p.id = f.photo_id LEFT JOIN fm.van_photos bp ON bp.id = f.before_photo_id`;
 const findingOut = (f: Record<string, unknown>) => ({
   id: f.id as string, view: f.view as string, panel: f.panel as string, kind: f.kind as string, sizeMm: f.size_mm === null ? null : Number(f.size_mm), location: f.location as string,
-  isNew: f.is_new as boolean, source: f.source as "ai" | "person", decision: f.decision as string, confidence: f.confidence === null ? null : Number(f.confidence),
+  isNew: f.is_new as boolean, source: f.source as "ai" | "person" | "provider", decision: f.decision as string, confidence: f.confidence === null ? null : Number(f.confidence),
   aiSuggestion: (f.ai_suggestion as Record<string, unknown> | null) ?? null, photoId: f.photo_id as string, beforePhotoId: (f.before_photo_id as string | null) ?? null,
   beforeAt: f.before_at ? (f.before_at as Date).toISOString() : null,
 });
@@ -281,6 +281,22 @@ export async function analysePhotos(db: pg.Pool, analyser: DamageAnalyser | null
   };
 }
 
+/** Holds suggestions from elsewhere (a camera gate provider's own software) for a person to decide on, like the AI's. */
+export async function holdSuggestions(db: pg.Pool, vanId: string, images: { view: string; sha256: string }[], provider: string,
+  suggestions: { view: string; panel: string; kind: string; size_mm: number | null; location: string; confidence: number }[]): Promise<AnalyseResult> {
+  const before = await previousPhotos(db, vanId);
+  const findings = suggestions.map((s) => ({ view: s.view as View, panel: s.panel as Panel, kind: s.kind as Kind, size_mm: s.size_mm, location: s.location, confidence: s.confidence,
+    is_new: true, reason: `Suggested by the gate provider (${provider})`, id: randomUUID(), beforePhotoId: before.get(s.view)?.id ?? null }));
+  const analysisId = hold({ vanId, hashes: Object.fromEntries(images.map((i) => [i.view, i.sha256])), analyser: "provider", model: provider, findings });
+  return {
+    available: true, analysisId, analyser: null, model: null, note: null,
+    findings: findings.map((f) => ({ id: f.id, view: f.view, panel: f.panel, kind: f.kind, sizeMm: f.size_mm, location: f.location, confidence: f.confidence, isNew: f.is_new, reason: f.reason, beforePhotoId: f.beforePhotoId, beforeAt: before.get(f.view)?.at ?? null })),
+  };
+}
+
+/** Drops a held analysis once its decisions are saved. */
+export const forgetAnalysis = (id: string) => { held.delete(id); };
+
 // ---------------------------------------------------------------- the engineer's decisions
 
 export interface Decision { id: string; decision: "agreed" | "changed" | "rejected"; panel?: string; kind?: string; sizeMm?: number | null; location?: string; isNew?: boolean }
@@ -310,7 +326,7 @@ export function resolveReview(vanId: string, images: { view: string; sha256: str
   }
   const decisions = new Map((review.decisions ?? []).map((d) => [d.id, d]));
   for (const id of decisions.keys()) if (!analysis?.findings.some((f) => f.id === id)) throw new JourneyError("A decision refers to a finding the AI did not make", 422);
-  const rows: { view: string; panel: Panel; kind: Kind; sizeMm: number | null; location: string; isNew: boolean; source: "ai" | "person"; decision: string; ai: Record<string, unknown> | null; confidence: number | null; beforePhotoId: string | null | undefined }[] = [];
+  const rows: { view: string; panel: Panel; kind: Kind; sizeMm: number | null; location: string; isNew: boolean; source: "ai" | "person" | "provider"; decision: string; ai: Record<string, unknown> | null; confidence: number | null; beforePhotoId: string | null | undefined }[] = [];
   for (const f of analysis?.findings ?? []) {
     const d = decisions.get(f.id);
     if (!d) throw new JourneyError("Agree, change or reject every mark the AI found before saving", 422);
@@ -320,7 +336,7 @@ export function resolveReview(vanId: string, images: { view: string; sha256: str
     rows.push({
       view: f.view, panel: changed ? oneOf(PANELS, d.panel ?? f.panel, "panel") : f.panel, kind: changed ? oneOf(KINDS, d.kind ?? f.kind, "kind") : f.kind,
       sizeMm: changed ? sizeOf(d.sizeMm === undefined ? f.size_mm : d.sizeMm) : f.size_mm, location: (changed ? String(d.location ?? f.location) : f.location).trim().slice(0, 200),
-      isNew: changed ? (d.isNew ?? f.is_new) === true : f.is_new, source: "ai", decision, ai, confidence: f.confidence, beforePhotoId: f.beforePhotoId,
+      isNew: changed ? (d.isNew ?? f.is_new) === true : f.is_new, source: analysis!.analyser === "provider" ? "provider" : "ai", decision, ai, confidence: f.confidence, beforePhotoId: f.beforePhotoId,
     });
   }
   for (const a of review.added ?? []) {
@@ -332,14 +348,14 @@ export function resolveReview(vanId: string, images: { view: string; sha256: str
 }
 
 /** Writes the findings of a photo check or a handover, inside the caller's transaction. */
-export async function writeFindings(c: pg.PoolClient, owner: { checkId?: string; handoverId?: string }, vanId: string, photoIds: Map<string, string>,
+export async function writeFindings(c: pg.PoolClient, owner: { checkId?: string; handoverId?: string; gatePassId?: string }, vanId: string, photoIds: Map<string, string>,
   before: Map<string, { id: string }>, rows: ReturnType<typeof resolveReview>["rows"], who: { userId: string; deviceId: string }) {
   for (const r of rows) {
     await c.query(
-      `INSERT INTO fm.damage_findings (van_id, check_id, handover_id, photo_id, before_photo_id, panel, kind, size_mm, location, is_new, source, decision, ai_suggestion, confidence, user_id, device_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+      `INSERT INTO fm.damage_findings (van_id, check_id, handover_id, photo_id, before_photo_id, panel, kind, size_mm, location, is_new, source, decision, ai_suggestion, confidence, user_id, device_id, gate_pass_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
       [vanId, owner.checkId ?? null, owner.handoverId ?? null, photoIds.get(r.view), r.beforePhotoId === undefined ? (before.get(r.view)?.id ?? null) : r.beforePhotoId,
-        r.panel, r.kind, r.sizeMm, r.location, r.isNew, r.source, r.decision, r.ai ? JSON.stringify(r.ai) : null, r.confidence, who.userId, who.deviceId]);
+        r.panel, r.kind, r.sizeMm, r.location, r.isNew, r.source, r.decision, r.ai ? JSON.stringify(r.ai) : null, r.confidence, who.userId, who.deviceId, owner.gatePassId ?? null]);
   }
 }
 

@@ -55,7 +55,7 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 18a | Segments, values and account rules (finance, data, users and master data, part 3a) | Laptop |
 | 18b | The segmented ledger (finance, data, users and master data, part 3b) | Laptop |
 | 22 | Fleet van view, the wireframe display (built before 19 to 21 for the sponsor) | Both |
-| 19 to 21 | Data IO version 3; balances, sunburst charts and segment rules (20a to 20c, built); fleet F3c AI damage detection (21a built; 21b next) | Both |
+| 19 to 21 | Data IO version 3; balances, sunburst charts and segment rules (20a to 20c, built); fleet F3c AI damage detection and recovery (21a and 21b built) | Both |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -779,18 +779,56 @@ Decisions made when it was built: the photo check is a new screen because Sam's 
 
 ---
 
+## Prompt 21b: recovery and the camera gate connection point
+
+Fleet F3c, part 2. Built 3 December 2026.
+
+```text
+Add the recovery of new van damage, and a documented connection point for a drive-through camera gate.
+
+- Recovery: every mark confirmed as new (photo check, handover or gate; not rejected) is a case. Show who had the van
+  between the earlier photo of that side and the photo showing the damage (from van_assignments; with no earlier
+  photo, the last 30 days). The fleet manager decides: internal recharge (to the depot's budget for the person who had
+  the van, never from pay; with more than one driver they choose), insurance claim, third party, or no recovery; with
+  an estimate in the van company's own currency (a guide by kind of damage) and a reason. Then money recovered (an
+  insurance claim needs its reference) or closed. A change of mind is a new event with a reason.
+- recovery_events: append-only and hash-chained (the tenth chain: chain_heads, verify_chain, the integrity check and
+  CLAUDE.md). A trigger refuses a case for a rejected or not-new mark, a van or company that is not the mark's, and
+  any step before the decision. Nothing posts to the ledger.
+- Evidence pack (JSON): both photos with SHA-256, who took them, when, on which device; the suggestion against the
+  decision; the drivers; the van's log in between with hashes; the recovery log; both chains checked. Each download
+  is logged with who it was for.
+- Capabilities damage_recovery.review (fleet manager W, internal auditor R) and van_damage.confirm (fleet manager; an
+  engineer for their own van), checked with fm.can; acting user from x-acting-user until sign-in exists.
+- Gate: POST /api/fleet/gate/results, signed x-gate-signature = sha256=HMAC(GATE_WEBHOOK_SECRET, timestamp + "." +
+  raw body), x-gate-timestamp within 5 minutes; no secret: 503. Payload: provider, event id (a resend is the same
+  pass), lane id, plate as read, direction, time, 1 to 12 angle images (four sides, roof, four corners), optional tread
+  and weight, optional provider findings with confidence. Plate matched ignoring spaces, hyphens and case; no match:
+  held with its images as an exception until the fleet manager names the van and says how they know.
+- gate_passes and gate_pass_matches (write-once); van_photos gains gate_pass_id; damage_findings gains gate_pass_id
+  and source 'provider'. Tread and weight make the monthly inspection exactly as the lane did, the provider's findings
+  becoming its scanner findings; without them, the fleet manager reviews the provider's findings like the AI's, or asks
+  our AI (21a) to compare the four sides with the van's earlier photos.
+- The demo Inspection lane button builds a signed pass and sends it through the same code; its result is unchanged.
+- Laptop: Fleet home "Damage to recover" and "Camera gate" (with unmatched plates); a case page and a pass page; live.
+- docs/gate-provider-interface.md with the payload, answers and signing. GATE_WEBHOOK_SECRET in .env.example.
+- Seed: its own step and stream: decisions on the seeded photo-check marks and one recent unmatched pass at Leeds.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: the plan was written and built without waiting for approval, at the user's request; a case is keyed on the finding, so damage found only by the lane's scanner is still handled by the existing misuse alert; the evidence pack can be downloaded only after a decision, because it shows the decision; held images stay on the pass and are copied to the van's photos when it is matched, so the pass itself never changes; a review of a pass that finds nothing records nothing; new capabilities take the matrix's own later stream, so no existing grant changes. The seed fingerprint test is unchanged: the new step only adds rows.
+
+---
+
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **After Prompt 21a:** reset the demo (ask first), then rebuild the colleagues' zip with `npm run package`. Add `ANTHROPIC_API_KEY` to `.env` for the real AI.
+- **After Prompt 21b:** reset the demo (ask first), then rebuild the colleagues' zip with `npm run package`. Add `ANTHROPIC_API_KEY` to `.env` for the real AI, and a `GATE_WEBHOOK_SECRET` to try the gate endpoint.
 - **Prompt 20d (optional): changing account rules.** Required, optional or not used for seg3 to seg8 on each natural account, changed by a data steward with a reason and kept as versions (account_rules is append-only), from the screen and by Data IO file.
 
-- **Prompt 21b: Fleet F3c, recovery and the gate provider connection point** (21a, AI damage detection on photos, is built). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:
-  - **(Built in 21a) AI damage detection on phone photos:** Claude's vision (the official SDK, the existing `ANTHROPIC_API_KEY`) looks at the six handover photos or a walk-round photo and marks likely damage by panel, with its confidence. The engineer confirms or corrects before anything is saved: a person always decides, and the AI never writes to the database. Without a key, the screen says so and works by hand.
-  - **(Built in 21a) Before and after:** new damage since the last handover or inspection is flagged automatically, with the two photos side by side.
-  - **Recovery:** each confirmed new damage gets who and when (the driver between the two checks) and a recovery record (internal recharge, insurance claim or third party), with an evidence pack like the auditor's, through the existing review process.
-  - **Gate provider connection point:** inspection-lane results arrive through one documented interface (a signed webhook or Data IO), so the simulated lane becomes "results from your gate provider", ready for a real one. A drive-through camera arch reads the number plate and records 6 to 10 angles as the van comes in and goes out, so the payload carries the registration (matched to the van; an unknown plate is held as an exception), direction, time and the angle images, with the provider's own findings if it has any; without them our AI looks at the images, as in 21a. Signed with HMAC-SHA256 (`GATE_WEBHOOK_SECRET`); the demo's lane button goes through the same endpoint.
+- **Fleet F3c is built (21a and 21b).** Next for it, when wanted: an evaluation of how often the AI finds and misses damage on real photos; recharges posting to the depot's budget line.
 
 The seven modules from the original module map not yet built (contracts and SLAs, procurement, gross pay and time, HR record, resource scheduling, sales and bids, customer portal) are on hold.
 

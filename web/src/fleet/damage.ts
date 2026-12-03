@@ -2,7 +2,8 @@
 // Fleet screens' damage register.
 
 export const PANEL_LABEL: Record<string, string> = { front: "Front", rear: "Rear", nearside: "Nearside", offside: "Offside", roof: "Roof", load_area: "Load area" };
-export const VIEW_LABEL: Record<string, string> = { front: "Front", rear: "Rear", nearside: "Nearside (left)", offside: "Offside (right)", load_area: "Load area", dashboard: "Dashboard" };
+export const VIEW_LABEL: Record<string, string> = { front: "Front", rear: "Rear", nearside: "Nearside (left)", offside: "Offside (right)", load_area: "Load area", dashboard: "Dashboard",
+  roof: "Roof", front_nearside: "Front, nearside corner", front_offside: "Front, offside corner", rear_nearside: "Rear, nearside corner", rear_offside: "Rear, offside corner" };
 export const KIND_LABEL: Record<string, string> = { scrape: "Scrape", dent: "Dent", crack: "Crack", chip: "Chip", broken_light: "Broken light", other: "Other damage", damage: "Damage" };
 export const PANELS = Object.keys(PANEL_LABEL);
 export const KINDS = ["scrape", "dent", "crack", "chip", "broken_light", "other"];
@@ -15,14 +16,14 @@ export interface Decision { id: string; decision: "agreed" | "changed" | "reject
 export interface Added { view: string; panel: string; kind: string; sizeMm?: number | null; location?: string; isNew?: boolean }
 
 export interface SavedFinding {
-  id: string; view: string; panel: string; kind: string; sizeMm: number | null; location: string; isNew: boolean; source: "ai" | "person"; decision: string;
+  id: string; view: string; panel: string; kind: string; sizeMm: number | null; location: string; isNew: boolean; source: "ai" | "person" | "provider"; decision: string;
   confidence: number | null; aiSuggestion: Record<string, unknown> | null; photoId: string; beforePhotoId: string | null; beforeAt: string | null;
 }
 export interface PhotoCheck {
   id: string; vanId: string; registration: string; at: string; who: string; odometer: number; analyser: "claude" | "stand_in" | "by_hand"; model: string | null; analyserNote: string | null;
   photos: { id: string; view: string; sha256: string }[]; findings: SavedFinding[];
 }
-export interface RegisterMark { panel: string; kind: string; note: string; firstSeen: string; photoId: string | null; who: string; source: "photo_check" | "handover" | "inspection"; foundBy: "ai" | "person" | "lane"; decision: string }
+export interface RegisterMark { panel: string; kind: string; note: string; firstSeen: string; photoId: string | null; who: string; source: "photo_check" | "handover" | "inspection" | "gate"; foundBy: "ai" | "person" | "lane" | "provider"; decision: string }
 export interface VanDamage { register: RegisterMark[]; checks: PhotoCheck[]; handoverFindings: SavedFinding[] }
 export interface RecentDamage extends SavedFinding { vanId: string; registration: string; depot: string; who: string; at: string }
 

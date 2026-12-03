@@ -11,7 +11,7 @@ import { plateClass } from "./types";
 import { DECISION_LABEL, KIND_LABEL, markText, PANEL_LABEL, type RecentDamage, type SavedFinding, type VanDamage as Data } from "./damage";
 
 const photo = (id: string) => `/api/fleet/van-photos/${id}`;
-const SOURCE: Record<string, string> = { photo_check: "Photo check", handover: "Handover", inspection: "Inspection lane" };
+const SOURCE: Record<string, string> = { photo_check: "Photo check", handover: "Handover", inspection: "Inspection lane", gate: "Camera gate" };
 const ANALYSER: Record<string, string> = { claude: "AI checked", stand_in: "Stand-in checked (test)", by_hand: "Marked by hand" };
 
 function BeforeAfter({ f }: { f: SavedFinding }) {

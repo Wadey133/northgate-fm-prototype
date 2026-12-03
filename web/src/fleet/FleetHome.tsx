@@ -13,6 +13,8 @@ import { WorkOrderCard } from "./WorkOrders";
 import { FraudAlerts } from "../alerts/FraudAlerts";
 import { DrivingStyle } from "./DrivingStyle";
 import { NewDamage } from "./VanDamage";
+import { DamageToRecover } from "./Recovery";
+import { GatePanel } from "./Gate";
 
 function Panel({ title, count, tone = "teal", aside, children, testId }: { title: string; count?: number; tone?: "teal" | "amber" | "rose"; aside?: ReactNode; children: ReactNode; testId: string }) {
   const tones = { teal: "text-teal-400", amber: "text-amber-400", rose: "text-rose-400" };
@@ -281,6 +283,8 @@ export function FleetHome() {
 
       <FaultsAndBookings d={d} reload={() => void load()} />
 
+      <DamageToRecover />
+      <GatePanel />
       <NewDamage />
 
       <div className="mt-4"><FraudAlerts scope="fleet" /></div>

@@ -85,6 +85,8 @@ export const CAPABILITIES: { code: string; area: string; label: string }[] = [
   { code: "report.publish", area: "Oversight", label: "Run and publish financial reports" },
   { code: "board.ask", area: "Oversight", label: "Ask a board question" },
   { code: "fleet.manage", area: "Fleet (added)", label: "Manage vans, servicing and misuse checks" },
+  { code: "damage_recovery.review", area: "Fleet (added)", label: "Decide how van damage is recovered" },
+  { code: "van_damage.confirm", area: "Fleet (added)", label: "Confirm or reject damage the AI or a gate suggests" },
 ];
 
 export type Level = "R" | "W" | "A" | "X" | "V";
@@ -278,6 +280,11 @@ export const MATRIX: Grant[] = [
   { role: "finance_supervisor", capability: "batch.archive", level: "W", scope: "all", secondPerson: false, later: true },
   { role: "finance_director", capability: "batch.archive", level: "W", scope: "all", secondPerson: false, later: true },
   { role: "data_steward", capability: "batch.archive", level: "W", scope: "all", secondPerson: false, later: true },
+  // Prompt 21b: recovering van damage, and confirming what the AI or a camera gate suggests.
+  { role: "fleet_manager", capability: "damage_recovery.review", level: "W", scope: "all", secondPerson: false, later: true },
+  { role: "internal_auditor", capability: "damage_recovery.review", level: "R", scope: "all", secondPerson: false, later: true },
+  { role: "fleet_manager", capability: "van_damage.confirm", level: "W", scope: "all", secondPerson: false, later: true },
+  { role: "engineer", capability: "van_damage.confirm", level: "W", scope: "own", secondPerson: false, later: true },
 ];
 
 /** The Superuser capability: grants and removes roles; a second Superuser approves; at most six users. */

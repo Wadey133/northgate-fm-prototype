@@ -10,6 +10,7 @@ import { decodeImage, JourneyError, type Actor } from "../engineer/service.js";
 import { scannerImage } from "../demo/images.js";
 import { raiseWorkOrder } from "./servicing.js";
 import { previousPhotos, resolveReview, writeFindings, type Review } from "./damage.js";
+import { demoGatePass } from "./gate.js";
 
 export const VIEWS = ["front", "rear", "nearside", "offside", "load_area", "dashboard"] as const;
 export const PANELS = ["front", "rear", "nearside", "offside", "roof", "load_area"] as const;
@@ -75,27 +76,18 @@ export async function inspectionStatus(db: pg.Pool, actor: Actor) {
   };
 }
 
-/** DEMO: Sam drives through his nearest lane. The scanner finds a scrape on the nearside door; the rear left tyre is low. */
+/**
+ * DEMO: Sam drives through his nearest lane, now a camera gate (Prompt 21b). The gate photographs eight angles and
+ * its own software finds a scrape on the nearside door; the lane measures the rear left tyre low. Sent as a signed
+ * gate pass through the same code as a real provider's (gate.ts), which makes the inspection as before.
+ */
 export async function simulateLaneVisit(db: pg.Pool, actor: Actor) {
   const status = await inspectionStatus(db, actor);
   if (!status.lane) throw new JourneyError("No inspection lane set up", 404);
   if (status.daysSince !== null && status.daysSince < 1) throw new JourneyError("This van was inspected today already (reset the demo to start again)", 409);
-  const gross = Number((await db.query("SELECT m.gross_weight_kg FROM fm.vans v JOIN fm.vehicle_models m ON m.id = v.model_id WHERE v.id = $1", [actor.vanId])).rows[0]?.gross_weight_kg ?? 3200);
-  const c = await db.connect();
-  try {
-    await c.query("BEGIN");
-    const r = await recordInspection(c, {
-      vanId: actor.vanId, engineerId: actor.engineerId, laneId: status.lane.id, at: new Date(), weightKg: gross - 340, grossKg: gross,
-      tread: { fl: 6.1, fr: 5.8, rl: 2.1, rr: 5.9 }, damage: [{ panel: "nearside", kind: "scrape", size_mm: 240, where: "sliding door, lower edge" }], device: `inspection-lane-${status.lane.depot.toLowerCase().replace(/ /g, "-")}`,
-    });
-    await c.query("COMMIT");
-    return { ...r, lane: status.lane.name };
-  } catch (err) {
-    await c.query("ROLLBACK").catch(() => undefined);
-    throw err;
-  } finally {
-    c.release();
-  }
+  const r = await demoGatePass(db, actor, status.lane);
+  if (!r.matched || !r.inspectionId) throw new JourneyError("The gate could not match the van", 500);
+  return { id: r.inspectionId, passId: r.passId, workOrder: r.workOrder, lane: status.lane.name };
 }
 
 // ---------------------------------------------------------------- handover photos

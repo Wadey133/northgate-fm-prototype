@@ -30,6 +30,8 @@ const FINANCE_RECORD = /^\/records\/(purchase-invoices|journals)\//;
 export const ENTITY_SCREENS = ["/manager", "/board", "/auditor", "/records"];
 import { BrandPage } from "./brand/BrandPage";
 import { FleetHome } from "./fleet/FleetHome";
+import { RecoveryPage } from "./fleet/Recovery";
+import { GatePassPage } from "./fleet/Gate";
 import { VanPage } from "./fleet/VanPage";
 import { MyVan } from "./engineer/MyVan";
 import { VanCheck } from "./engineer/VanCheck";
@@ -126,6 +128,8 @@ function Screens() {
         <Route path="/sites/:id" element={<ModuleGate module="building"><BuildingView /></ModuleGate>} />
         <Route path="/fleet" element={<ModuleGate module="fleet"><FleetHome /></ModuleGate>} />
         <Route path="/fleet/vans/:id" element={<ModuleGate module="fleet"><VanPage /></ModuleGate>} />
+        <Route path="/fleet/recovery/:id" element={<ModuleGate module="fleet"><RecoveryPage /></ModuleGate>} />
+        <Route path="/fleet/gate/:id" element={<ModuleGate module="fleet"><GatePassPage /></ModuleGate>} />
         <Route path="/data" element={<DataBrowser />} />
         <Route path="/data/access" element={<Access />} />
         <Route path="/data/balances" element={<Balances />} />
