@@ -10,7 +10,7 @@ import type { PlannedJob, Row, SeedContext } from "./model.js";
  * What invoicing needs: the UK step builds one from the shared SeedContext; the Ireland step its own (euro prices,
  * Irish VAT, its own approvers, invoice numbers and ledger), so it never shifts UK data.
  */
-export type BillingKit = Pick<SeedContext, "rng" | "t" | "now" | "U" | "D" | "P" | "customerId" | "contractId" | "customerDef" | "post" | "purchasesByMonth"> & {
+export type BillingKit = Pick<SeedContext, "rng" | "t" | "now" | "today" | "U" | "D" | "P" | "customerId" | "contractId" | "customerDef" | "post" | "purchasesByMonth"> & {
   jobs: PlannedJob[];
   /** Net amount above which a second (finance) approval is needed, in the company's currency. */
   limit: number;
@@ -33,7 +33,7 @@ const nextWorkingDay = (d: Day) => { let x = d; while (!isWorkingDay(x)) x++; re
 
 /** Draft, approve, send and get paid for every signed-off job. Returns the planted near-limit invoice's number. */
 export function billJobs(k: BillingKit): string {
-  const { rng, t, now, U, D, P, customerId, contractId, customerDef, post, limit } = k;
+  const { rng, t, now, today, U, D, P, customerId, contractId, customerDef, post, limit } = k;
   const jobs = k.jobs;
   const fin = k.financeKey;
   const invoiceDrafts: { job: PlannedJob; created: Date; row: Row; lines: Row[] }[] = [];
@@ -126,8 +126,13 @@ export function billJobs(k: BillingKit): string {
       const due = approveDay + cust.contract.termsDays;
       const payDay = due + (cust.slowPayer ? rng.int(12, 55) : rng.int(-14, 6));
       const payAt = londonInstant(payDay, 10 * 60 + rng.int(0, 300));
+      // A slow payer's invoices that fell due 31 to 45 days before the demo day are still held in their accounts
+      // payable, so "overdue more than 30 days" always has an answer. A held payment still makes the draws posting
+      // it would have made (a group id, then an id and an idempotency key per line: 5), so nothing after it moves.
+      const held = cust.slowPayer && due <= today - 31 && due >= today - 45;
       if (payAt < now && job.special !== "approval_limit") {
-        post([{ account: "1200", debit: gross }, { account: "1100", credit: gross }], { at: payAt, user: U(fin), device: D(fin), reason: `Payment received for ${number} (BACS)`, jobId: job.id, invoiceId: String(row.id) });
+        if (held) for (let n = 0; n < 5; n++) rng.uuid();
+        else post([{ account: "1200", debit: gross }, { account: "1100", credit: gross }], { at: payAt, user: U(fin), device: D(fin), reason: `Payment received for ${number} (BACS)`, jobId: job.id, invoiceId: String(row.id) });
       }
     }
     t.invoices.push(row);

@@ -92,7 +92,10 @@ describe("seed split", () => {
     // (access part 1) put the over-limit invoice waiting for a second approval in the matrix's order: the client
     // manager gave the first approval and it waits for the Finance director (it was the other way round). Only that
     // invoice and its approval log entry changed: invoices and invoice_adjustments, same row counts (8430fac0…).
-    expect(sha(lines.join("\n"))).toBe("8430fac07234ceb0a831f90f32fa8c1a58f2ff4ac454edb05a0256bbba2217df");
+    // 3 Dec 2026: a slow payer's job invoices due 31 to 45 days before the demo day stay unpaid, so the Board's
+    // "overdue more than 30 days" question always has invoices to link to (it found none on some days). Only
+    // ledger_entries changed: three payments (six lines) fewer for this date; the random stream is unchanged (1c17a10a…).
+    expect(sha(lines.join("\n"))).toBe("1c17a10ac3803960f1e76d71706ffc614695c1386e1f8c5b4aa0f96ba799a333");
   });
 
   it("the Ireland, fleet, Data IO, fleet F3 and access steps only add rows: every earlier row is unchanged in the full data", () => {

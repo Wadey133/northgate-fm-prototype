@@ -141,7 +141,7 @@ export function seedIreland(ctx: SeedContext) {
 
   const customerDef = (key: string) => must(IE_CUSTOMERS.find((c) => c.key === key), `Irish customer ${key}`);
   const bk: BillingKit = {
-    rng, t, now, U, D, P: ctx.P, customerId, contractId, customerDef, post, purchasesByMonth, jobs,
+    rng, t, now, today: ctx.today, U, D, P: ctx.P, customerId, contractId, customerDef, post, purchasesByMonth, jobs,
     limit: 5750, vatRate: 0.135, numberStart: 500001, financeKey: "declan", plantedNearLimit: false,
   };
   billJobs(bk);
