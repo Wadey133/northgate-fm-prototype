@@ -1,12 +1,15 @@
 // The van view (Prompt 22) in a real browser: the 3D drawing on the laptop (it draws, turns and stops when off screen), a
 // van fault turning the front left tyre amber live, the repair beside it, damage marks after an inspection, the flat
 // drawing when reduced motion is on or the graphics are lost, the phone view, and the 3D code staying off other screens.
+// Then the photo check (Prompt 21a): the phone finds a fresh scrape with the stand-in AI, the engineer agrees, and the
+// laptop shows the new damage live, before and after.
 // Run with: npm run e2e:van-view
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import puppeteer, { type Page } from "puppeteer-core";
 import { buildApp } from "../../server/src/app.js";
 import { LiveHub } from "../../server/src/live.js";
+import { StandInDamageAnalyser } from "../../server/src/fleet/damage.js";
 import { freshDatabase, withDb } from "../helpers.js";
 import { chromePath } from "./drive.js";
 
@@ -29,7 +32,7 @@ async function main() {
   const db = await freshDatabase("northgate_e2e");
   const live = new LiveHub(withDb(process.env.DATABASE_URL as string, "northgate_e2e"));
   await live.start();
-  const server = buildApp({ read: db.read, write: db.app, live, demoOwner: db.owner, board: { pool: db.board, translator: null } });
+  const server = buildApp({ read: db.read, write: db.app, live, demoOwner: db.owner, board: { pool: db.board, translator: null }, damage: new StandInDamageAnalyser() });
   await server.listen({ port: PORT, host: "127.0.0.1" });
   const van = async (reg: string) => (await db.owner.query("SELECT id FROM vans WHERE registration = $1", [reg])).rows[0].id as string;
   const sam = await van("YK73 NGF");
@@ -158,6 +161,49 @@ async function main() {
     await phone.goto(`${ORIGIN}/engineer/van`);
     await phone.waitForSelector("[data-testid=van-flat]");
     check("The phone has the flat drawing too", (await overflow(phone)) <= 0);
+
+    console.log("Photo check: the phone finds a fresh scrape, the laptop sees it live…");
+    const fleet = await browser.newPage();
+    watch(fleet);
+    await fleet.setViewport({ width: 1440, height: 900 });
+    await fleet.goto(`${ORIGIN}/fleet`);
+    await fleet.waitForSelector("[data-testid=new-damage]");
+    const items = () => fleet.$$eval("[data-testid=new-damage-item]", (l) => l.length);
+    const shown = await items();
+    const press = (p: Page, label: RegExp) => p.$$eval("button", (l, src) => { const b = l.find((x) => new RegExp(src).test(x.textContent ?? "")); (b as HTMLButtonElement | undefined)?.click(); return !!b; }, label.source);
+    await phone.bringToFront();
+    await phone.goto(`${ORIGIN}/engineer/van/photos`);
+    await phone.waitForSelector("[data-testid=photo-check]");
+    await phone.click("[data-testid=sample-photos]");
+    await phone.waitForFunction(() => document.querySelectorAll("[data-testid=photo-check] label img").length === 4);
+    check("The photo check, with the sample photos, at 390 px with no overflow", (await overflow(phone)) <= 0);
+    await press(phone, /Check for damage/);
+    await phone.waitForSelector("[data-testid=ai-finding]", { timeout: 10_000 });
+    const finding = await text(phone, "[data-testid=ai-finding]");
+    check("The AI finds the new scrape on the nearside, before and after side by side", (await phone.$$("[data-testid=ai-finding]")).length === 1 && /Scrape on the nearside/.test(finding) && /New/.test(finding)
+      && (await phone.$$("[data-testid=ai-finding] img")).length === 2, finding.slice(0, 90));
+    check("Saving waits for the engineer's decision", await phone.$$eval("button", (l) => l.some((b) => /Decide on 1 more mark/.test(b.textContent ?? "") && (b as HTMLButtonElement).disabled)));
+    const tiny = await phone.$$eval("[data-testid=damage-review] button", (l) => l.map((b) => b.getBoundingClientRect()).filter((b) => b.height < 43.5).length);
+    check("The review's buttons are at least 44 px high", tiny === 0);
+    await phone.screenshot({ path: path.join(OUT, "7-phone-ai-finding.png"), fullPage: true });
+    await phone.click("[data-testid=finding-agreed]");
+    await press(phone, /Save the photo check/);
+    await phone.waitForSelector("[data-testid=photo-check-saved]", { timeout: 10_000 });
+    check("The phone says the new damage is on record", /Scrape on the nearside/.test(await text(phone, "[data-testid=new-damage-saved]")));
+    const t1 = Date.now();
+    await fleet.bringToFront();
+    await fleet.waitForFunction((n) => document.querySelectorAll("[data-testid=new-damage-item]").length > n, { timeout: 8000 }, shown).catch(() => undefined);
+    const first = await text(fleet, "[data-testid=new-damage-item]");
+    check("The fleet home shows it live, with who and what the AI said", (await items()) === shown + 1 && /YK73 NGF/.test(first) && /Sam Patel/.test(first) && /engineer agreed/.test(first), `${Date.now() - t1} ms · ${first.slice(0, 80)}`);
+    check("No horizontal overflow on the fleet home", (await overflow(fleet)) <= 0);
+    await (await fleet.$("[data-testid=new-damage]"))!.evaluate((e) => e.scrollIntoView());
+    await fleet.screenshot({ path: path.join(OUT, "8-laptop-new-damage.png") });
+    await fleet.goto(`${ORIGIN}/fleet/vans/${sam}`);
+    await fleet.waitForSelector("[data-testid=photo-checks]");
+    check("The van page keeps the check with the AI's suggestion and the decision", /AI found it, engineer agreed/.test(await text(fleet, "[data-testid=photo-checks]")));
+    check("The damage register lists the scrape", /Scrape on the nearside/.test(await text(fleet, "[data-testid=damage-register]")));
+    await (await fleet.$("[data-testid=van-damage]"))!.evaluate((e) => e.scrollIntoView());
+    await fleet.screenshot({ path: path.join(OUT, "9-laptop-van-damage.png") });
     check("No page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
   } finally {
     await browser.close();

@@ -13,7 +13,10 @@ const MAX_PARAMS = 30_000;
 async function insertRows(client: pg.PoolClient, table: string, rows: Row[]): Promise<void> {
   const first = rows[0];
   if (!first) return;
-  const cols = Object.keys(first);
+  // Every column any row has, in first-seen order. A later step may add rows with a column the earlier rows leave
+  // out (van_photos.check_id); a row without a column gets NULL, as rows missing one of the first row's columns
+  // always have (some invoices, invoice lines and ledger lines).
+  const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
   const perStatement = Math.max(1, Math.floor(MAX_PARAMS / cols.length));
   for (let i = 0; i < rows.length; i += perStatement) {
     const chunk = rows.slice(i, i + perStatement);

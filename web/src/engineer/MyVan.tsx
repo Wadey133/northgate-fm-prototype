@@ -103,6 +103,11 @@ export function MyVan() {
           )}
         </Card>
 
+        <Link to="/engineer/van/photos" data-testid="photo-check-link" className="flex min-h-14 items-center justify-between gap-3 rounded-card border border-ink-700/60 bg-ink-900 px-5 py-3">
+          <span><span className="block text-sm font-medium">Photo check</span><span className="block text-xs text-mist-400">Photograph the van; the AI points out any new damage</span></span>
+          <span aria-hidden="true" className="text-teal-400">→</span>
+        </Link>
+
         <Card title="Report a defect from your walk-round check">
           <fieldset>
             <legend className="sr-only">What is it about?</legend>

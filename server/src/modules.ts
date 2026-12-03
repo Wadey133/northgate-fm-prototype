@@ -22,6 +22,7 @@ import type { LiveHub } from "./live.js";
 import type { Translator } from "./board/translator.js";
 import type { SensorSimulator } from "./building/simulator.js";
 import type { FraudDetector } from "./fraud/detector.js";
+import type { DamageAnalyser } from "./fleet/damage.js";
 
 export interface AppDeps {
   /** App role with read-only transactions. */
@@ -34,6 +35,8 @@ export interface AppDeps {
   demoOwner?: pg.Pool;
   simulator?: SensorSimulator;
   detector?: FraudDetector;
+  /** Looks at van photos for damage (Prompt 21a): Claude when there is an API key, a stand-in in tests, else none. */
+  damage?: DamageAnalyser | null;
 }
 
 export type ModuleKey = "engineer" | "manager" | "board" | "assurance" | "building" | "fleet" | "dataio";
@@ -80,7 +83,7 @@ export const MODULES: ModuleDef[] = [
   {
     key: "fleet", name: "Fleet", description: "500 vans: due dates, defects, lease mileage, and the engineer's van on the phone",
     api: ["/api/fleet"], screens: ["/fleet", "/engineer/van"],
-    register: (app, d) => fleetRoutes(app, d.read, d.write),
+    register: (app, d) => fleetRoutes(app, d.read, d.write, d.damage ?? null),
   },
   {
     key: "dataio", name: "Data IO", description: "Files in (staged, approved, loaded, reversed) and out (logged exports)",

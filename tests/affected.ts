@@ -14,7 +14,7 @@ export interface Affected { tests: string[]; e2e: string[] }
 export const ALL_E2E = ["engineer", "modules", "audit", "side-by-side", "building", "board", "van-view", "streams", "data-io", "responsive"];
 const NONE: Affected = { tests: [], e2e: [] };
 const t = (tests: string, e2e = ""): Affected => ({ tests: tests.split(" ").filter(Boolean), e2e: e2e.split(" ").filter(Boolean) });
-const FLEET = "fleet fleet-servicing fleet-misuse fleet-inspections van-parts";
+const FLEET = "fleet fleet-servicing fleet-misuse fleet-inspections van-parts damage";
 const SEEDED = "modules"; // the seed fingerprint
 
 /** First match wins. "all" runs everything; a file that matches nothing also runs everything. */
@@ -36,7 +36,7 @@ export const RULES: [RegExp, Affected | "all"][] = [
   [/^server\/src\/billing\//, t("billing entities fraud-audit ledger registry contract-fees", "side-by-side audit responsive")],
   [/^server\/src\/board\//, t("board entities sunburst", "board responsive")],
   [/^server\/src\/building\//, t("building demo-controls", "building responsive")],
-  [/^server\/src\/fraud\//, t("fraud-audit demo-controls fleet-misuse fleet-inspections", "audit responsive")],
+  [/^server\/src\/fraud\//, t("fraud-audit demo-controls fleet-misuse fleet-inspections damage", "audit responsive")],
   [/^server\/src\/audit\//, t("fraud-audit entities ledger dataio-export contract-fees", "audit responsive")],
   [/^server\/src\/demo\//, t("demo-controls fraud-audit building fleet-misuse", "audit building responsive")],
   [/^server\/src\/modules\.ts$/, t("modules", "modules responsive")],
@@ -51,6 +51,7 @@ export const RULES: [RegExp, Affected | "all"][] = [
   [/^server\/src\/seed\/registry\.ts$/, t(`${SEEDED} registry dataio-master segments`, "data-io responsive")],
   [/^server\/src\/seed\/segments\.ts$/, t(`${SEEDED} segments segment-rules dataio-master ledger`, "data-io responsive")],
   [/^server\/src\/seed\/segment-rules\.ts$/, t(`${SEEDED} segment-rules segments`, "data-io responsive")],
+  [/^server\/src\/seed\/damage-checks\.ts$/, t(`${SEEDED} damage fleet-inspections fleet-misuse`, "van-view engineer responsive")],
   [/^server\/src\/seed\/books(-reference)?\.ts$/, t(`${SEEDED} books ledger balances sunburst contract-fees entities fraud-audit board`, "board audit side-by-side responsive")],
   [/^server\/src\/seed\/building\.ts$/, t(`${SEEDED} building demo-controls board`, "building responsive")],
   // web: no unit tests; the browser checks that open those screens, and every screen at each width

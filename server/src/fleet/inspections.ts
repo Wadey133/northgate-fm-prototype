@@ -9,6 +9,7 @@ import type pg from "pg";
 import { decodeImage, JourneyError, type Actor } from "../engineer/service.js";
 import { scannerImage } from "../demo/images.js";
 import { raiseWorkOrder } from "./servicing.js";
+import { previousPhotos, resolveReview, writeFindings, type Review } from "./damage.js";
 
 export const VIEWS = ["front", "rear", "nearside", "offside", "load_area", "dashboard"] as const;
 export const PANELS = ["front", "rear", "nearside", "offside", "roof", "load_area"] as const;
@@ -123,9 +124,12 @@ export async function handoverDetail(db: pg.Pool, id: string) {
   };
 }
 
-export interface HandoverInput { idempotencyKey: string; photos: Record<string, unknown>; damage: { panel: string; note?: string }[] }
+export interface HandoverInput extends Review { idempotencyKey: string; photos: Record<string, unknown>; damage: { panel: string; note?: string }[] }
 
-/** The new driver takes six photos and ticks any damage they can see. Write-once. */
+/**
+ * The new driver takes six photos and ticks any damage they can see. Write-once. With the AI check (Prompt 21a) the
+ * marks it suggested are kept with the driver's decision on each, and the confirmed ones count as ticked.
+ */
 export async function submitHandover(db: pg.Pool, actor: Actor, deviceId: string, input: HandoverInput) {
   if (!input.idempotencyKey || input.idempotencyKey.length < 8 || input.idempotencyKey.length > 120) throw new JourneyError("idempotencyKey is required", 400);
   const key = `${deviceId}:${input.idempotencyKey}`;
@@ -148,22 +152,28 @@ export async function submitHandover(db: pg.Pool, actor: Actor, deviceId: string
     if (!a) throw new JourneyError("No van assigned to you", 404);
     if ((await c.query("SELECT 1 FROM fm.van_handovers WHERE assignment_id = $1", [a.id])).rowCount) throw new JourneyError("Handover photos for this van are already recorded", 409);
     const odo = Number((await c.query("SELECT value FROM fm.van_readings WHERE van_id = $1 AND metric = 'odometer_miles' ORDER BY recorded_at DESC LIMIT 1", [actor.vanId])).rows[0]?.value ?? 0);
+    const { analysis, rows } = resolveReview(actor.vanId, images.filter((i) => i.view !== "dashboard"), input);
+    const before = await previousPhotos(c, actor.vanId);
+    for (const r of rows) if (r.decision !== "rejected" && !damage.some((d) => d.panel === r.panel)) damage.push({ panel: r.panel, note: [r.kind.replace("_", " "), r.location].filter(Boolean).join(": ").slice(0, 200) });
     const now = new Date();
     const eventId = randomUUID();
     await c.query(
       `INSERT INTO fm.van_events (id, van_id, event_type, occurred_at, odometer_miles, engineer_id, user_id, device_id, idempotency_key, payload)
        VALUES ($1, $2, 'handover', $3, $4, $5, $6, $7, $8, $9)`,
-      [eventId, actor.vanId, now, Math.round(odo), actor.engineerId, actor.userId, deviceId, `${key}:event`, JSON.stringify({ photos: images.length, damage_ticked: damage.map((d) => d.panel) })]);
+      [eventId, actor.vanId, now, Math.round(odo), actor.engineerId, actor.userId, deviceId, `${key}:event`, JSON.stringify({ photos: images.length, damage_ticked: damage.map((d) => d.panel), ...(rows.length ? { ai_check: analysis ? analysis.analyser : "by_hand", findings: rows.length } : {}) })]);
     const id = randomUUID();
     await c.query(
       `INSERT INTO fm.van_handovers (id, van_id, assignment_id, from_engineer_id, to_engineer_id, handed_over_at, odometer_miles, damage, van_event_id, user_id, device_id, idempotency_key)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [id, actor.vanId, a.id, a.from_engineer, actor.engineerId, now, Math.round(odo), JSON.stringify(damage), eventId, actor.userId, deviceId, key]);
+    const photoIds = new Map<string, string>();
     for (const img of images) {
-      await c.query(
-        `INSERT INTO fm.van_photos (van_id, handover_id, view, mime_type, size_bytes, sha256, content, user_id, device_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      const p = await c.query(
+        `INSERT INTO fm.van_photos (van_id, handover_id, view, mime_type, size_bytes, sha256, content, user_id, device_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
         [actor.vanId, id, img.view, img.mime, img.bytes.length, img.sha256, img.bytes, actor.userId, deviceId]);
+      photoIds.set(img.view, p.rows[0].id as string);
     }
+    await writeFindings(c, { handoverId: id }, actor.vanId, photoIds, before, rows, { userId: actor.userId, deviceId });
     await c.query("COMMIT");
     return { ...(await handoverDetail(db, id))!, replayed: false };
   } catch (err) {

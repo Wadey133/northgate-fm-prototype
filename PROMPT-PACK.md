@@ -55,7 +55,7 @@ The fictional demo company is Northgate FM, with invented customers, sites and e
 | 18a | Segments, values and account rules (finance, data, users and master data, part 3a) | Laptop |
 | 18b | The segmented ledger (finance, data, users and master data, part 3b) | Laptop |
 | 22 | Fleet van view, the wireframe display (built before 19 to 21 for the sponsor) | Both |
-| 19 to 21 | Data IO version 3; balances, sunburst charts and segment rules (20a to 20c, built); fleet F3c AI damage detection (next) | Both |
+| 19 to 21 | Data IO version 3; balances, sunburst charts and segment rules (20a to 20c, built); fleet F3c AI damage detection (21a built; 21b next) | Both |
 
 Prompt numbers are the order of building. The module map's "slice" numbers (slices 2 to 12) are a separate list of product areas; where a prompt delivers one, its heading says which.
 
@@ -743,18 +743,54 @@ Decisions made when it was built: the right-hand segment is always the next one 
 
 ---
 
+## Prompt 21a: AI damage detection on the engineer's photos
+
+Fleet F3c, part 1. Built 3 December 2026.
+
+```text
+Add AI damage detection to the van photos, before and after, with a person deciding on every mark.
+
+- Photo check on the phone (/engineer/van/photos, from My van): at any time the engineer photographs one or more of the
+  four sides. "Check for damage" sends them, with the same sides from the van's last handover or photo check and the
+  damage already on record, to Claude's vision (official SDK, claude-opus-5-5, structured output, ANTHROPIC_API_KEY).
+  It returns each mark: photo, panel, kind (scrape, dent, crack, chip, broken light, other), size, where, confidence
+  0 to 1, new or already there, and a short reason.
+- The engineer sees each mark with the photos before and after side by side and agrees, changes or rejects it (below
+  50% confidence it is greyed out but still decided on), and can add marks it missed. Save stays disabled until every
+  mark is decided. The AI never writes to the database: its suggestions are held in memory (30 minutes), and the save
+  refuses changed photos or an unknown check.
+- Without a key: the screen says so and the engineer marks damage by hand. If the AI call fails or declines, the same.
+- The same step on the six handover photos (against the previous handover); confirmed marks count as ticked.
+- Schema: van_photo_checks and damage_findings (write-once: the AI's suggestion kept unchanged beside the decision:
+  agreed, changed, rejected or added); van_photos gains check_id; van_events takes photo_check (its hash chain covers the
+  check). Explain the schema change.
+- Laptop: Fleet home "New damage on photo checks" (last 14 days, before and after, live); the van page's damage register
+  (each mark once, first seen and how) and its photo checks with the AI's suggestion against the decision.
+- The lane's "damage never reported" check counts damage confirmed on a photo check or handover as reported.
+- Demo: "Use sample photos (demo)" gives the van's own photos with a fresh scrape drawn on the nearside.
+- Seed: its own step and stream: 18 past photo checks on vans that changed hands in the last year (not the demo vans),
+  after each van's latest inspection: five agreed scrapes, one corrected, two rejected, the rest clean.
+- Tests use a stand-in analyser, never the real model.
+
+Give me a short plan first.
+```
+
+Decisions made when it was built: the photo check is a new screen because Sam's handover is already on record in the demo; one request carries all the photos, labelled BEFORE and AFTER per side; the decision on each mark is required (no silent drop); rejected marks are kept but stay off the register; the register is read from the findings, the handover ticks and the lane's results rather than kept as its own table; capabilities for confirming and reviewing damage come with the review in 21b. The seed loader now takes every column any row has (a row without one still gets NULL, exactly as before), so the new photo rows can carry check_id. The seed fingerprint test is unchanged: the new step only adds rows (to the new tables and the end of van_photos and van_events).
+
+---
+
 ## Next prompts
 
 Agreed order for the rest of *Finance, Data, Users and Master Data*. Before each one, ask Claude for a short plan and approve it. Decisions already made: adopt the document's chart of accounts (re-coding existing history, recorded with the seed fingerprint); blank segments leave no trailing dots (`NFMUK.2510`; a blank in the middle keeps its empty slot); ODBC stays planned, not built.
 
-- **After Prompt 20c:** reset the demo (ask first), then rebuild the colleagues' zip with `npm run package`.
+- **After Prompt 21a:** reset the demo (ask first), then rebuild the colleagues' zip with `npm run package`. Add `ANTHROPIC_API_KEY` to `.env` for the real AI.
 - **Prompt 20d (optional): changing account rules.** Required, optional or not used for seg3 to seg8 on each natural account, changed by a data steward with a reason and kept as versions (account_rules is append-only), from the screen and by Data IO file.
 
-- **Prompt 21: Fleet F3c, AI damage detection and recovery** (after Prompts 18 to 20, unless brought forward for the investor story). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:
-  - **AI damage detection on phone photos:** Claude's vision (the official SDK, the existing `ANTHROPIC_API_KEY`) looks at the six handover photos or a walk-round photo and marks likely damage by panel, with its confidence. The engineer confirms or corrects before anything is saved: a person always decides, and the AI never writes to the database. Without a key, the screen says so and works by hand.
-  - **Before and after:** new damage since the last handover or inspection is flagged automatically, with the two photos side by side.
+- **Prompt 21b: Fleet F3c, recovery and the gate provider connection point** (21a, AI damage detection on photos, is built). Prompted by a vehicle-inspection product a colleague pointed to (drive-through gates, phone capture, AI damage detection, claims recovery). Real companies stay out of the demo, so build the capability under our own name with a connection point a real provider could plug into later:
+  - **(Built in 21a) AI damage detection on phone photos:** Claude's vision (the official SDK, the existing `ANTHROPIC_API_KEY`) looks at the six handover photos or a walk-round photo and marks likely damage by panel, with its confidence. The engineer confirms or corrects before anything is saved: a person always decides, and the AI never writes to the database. Without a key, the screen says so and works by hand.
+  - **(Built in 21a) Before and after:** new damage since the last handover or inspection is flagged automatically, with the two photos side by side.
   - **Recovery:** each confirmed new damage gets who and when (the driver between the two checks) and a recovery record (internal recharge, insurance claim or third party), with an evidence pack like the auditor's, through the existing review process.
-  - **Gate provider connection point:** inspection-lane results arrive through one documented interface (a signed webhook or Data IO), so the simulated lane becomes "results from your gate provider", ready for a real one.
+  - **Gate provider connection point:** inspection-lane results arrive through one documented interface (a signed webhook or Data IO), so the simulated lane becomes "results from your gate provider", ready for a real one. A drive-through camera arch reads the number plate and records 6 to 10 angles as the van comes in and goes out, so the payload carries the registration (matched to the van; an unknown plate is held as an exception), direction, time and the angle images, with the provider's own findings if it has any; without them our AI looks at the images, as in 21a. Signed with HMAC-SHA256 (`GATE_WEBHOOK_SECRET`); the demo's lane button goes through the same endpoint.
 
 The seven modules from the original module map not yet built (contracts and SLAs, procurement, gross pay and time, HR record, resource scheduling, sales and bids, customer portal) are on hold.
 

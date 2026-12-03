@@ -141,7 +141,7 @@ export async function fleetHome(db: pg.Pool, me: FleetManager) {
                 FROM (${VAN_BASE}) b WHERE b.odometer_miles IS NOT NULL AND current_date - b.first_registered::date >= 180`),
     db.query(`SELECT e.id, e.seq, e.event_type, e.occurred_at, e.payload, v.id AS van_id, v.registration, u.display_name AS who
                 FROM fm.van_events e JOIN fm.vans v ON v.id = e.van_id JOIN fm.users u ON u.id = e.user_id
-               WHERE e.event_type IN ('paired','defect_reported','defect_cleared','status_changed','walkround_ok')
+               WHERE e.event_type IN ('paired','defect_reported','defect_cleared','status_changed','walkround_ok','photo_check')
                ORDER BY e.occurred_at DESC, e.seq DESC LIMIT 12`),
   ]);
 

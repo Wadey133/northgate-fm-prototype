@@ -99,8 +99,10 @@ const grain = (seed: number, x: number, y: number) => ((Math.imul(seed ^ ((x >> 
 /**
  * A handover photo of one side of the van (or its load area or dashboard): a calm slate scene with the van's
  * outline, and a pale mark on any panel the new driver ticked as damaged. Each van, view and time differs slightly.
+ * With scrape set (demo sample photos for the AI damage check), a fresh scrape runs along the lower door; without
+ * it the image is exactly as before.
  */
-export function vanViewPhoto(view: string, key: string, damaged: boolean): Buffer {
+export function vanViewPhoto(view: string, key: string, damaged: boolean, scrape = false): Buffer {
   const w = 240, h = 150;
   const px = new Uint8Array(w * h * 4);
   const s = seedOf(`${view}${key}`);
@@ -120,6 +122,10 @@ export function vanViewPhoto(view: string, key: string, damaged: boolean): Buffe
       else if (body) { r = 226; g = 230; b = 232; }
       const mark = damaged && body && !glass && (x - (side ? 90 : 120)) ** 2 / 400 + (y - 96) ** 2 / 30 < 1;
       if (mark) { r = 150; g = 120; b = 100; }
+      if (scrape && body && !glass && x > 112 && x < 176) {
+        const line = (k: number) => Math.abs(y - (k + (x - 112) * 0.14 + Math.sin(x / 3) * 0.8));
+        if (line(84) < 1.3 || line(89) < 0.9 || (line(86) < 2.4 && grain(s ^ 0x77, x * 2, y * 2) > 0.55)) { r = 82; g = 74; b = 70; }
+      }
       r = Math.min(r, 240); g = Math.min(g, 240); b = Math.min(b, 240);
       const n = grain(s, x, y) * 8;
       px[i] = r + n; px[i + 1] = g + n; px[i + 2] = b + n; px[i + 3] = 255;

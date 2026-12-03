@@ -9,10 +9,10 @@ export type Row = Record<string, unknown>;
 export const TABLE_ORDER = [
   "users", "settings", "roles", "capabilities", "role_capabilities", "superusers", "role_requests", "person_roles", "access_events", "import_batches", "import_files", "import_rows", "import_events", "import_archive_actions", "export_jobs", "export_files", "export_events", "registry_companies", "registry_parts", "registry_certifications", "registry_source_updates", "registry_organisations", "organisation_roles", "posting_suppliers", "customers", "contracts", "registry_exceptions", "site_address_lookup", "sites", "access_points", "assets",
   "asset_connections", "compliance_certificates", "parts", "vehicle_models", "fleet_batches", "vans", "engineers",
-  "van_assignments", "van_due_dates", "van_events", "van_attachments", "van_readings", "fleet_fault_rules", "fleet_suppliers", "fuel_stations", "fuel_cards", "fuel_card_transactions", "tools", "van_mileage_days", "van_camera_clips", "van_camera_clip_media", "van_handovers", "van_inspections", "van_photos", "driving_scores", "coaching_notes", "engineer_certifications", "registry_events", "checklist_templates", "library_documents", "ledger_accounts", "fx_rates",
+  "van_assignments", "van_due_dates", "van_events", "van_attachments", "van_readings", "fleet_fault_rules", "fleet_suppliers", "fuel_stations", "fuel_cards", "fuel_card_transactions", "tools", "van_mileage_days", "van_camera_clips", "van_camera_clip_media", "van_handovers", "van_inspections", "van_photo_checks", "van_photos", "driving_scores", "coaching_notes", "engineer_certifications", "registry_events", "checklist_templates", "library_documents", "ledger_accounts", "fx_rates",
   "jobs", "job_parts_required", "sensor_faults", "checklist_responses", "job_events", "stock_movements", "van_stock", "stock_counts", "stock_count_lines", "invoices",
   "invoice_lines", "invoice_adjustments", "ledger_entries", "sensor_readings", "alerts", "fleet_work_orders",
-  "seg5_values", "seg6_values", "segment_events", "segment_rules", "segment_rule_values",
+  "seg5_values", "seg6_values", "segment_events", "segment_rules", "segment_rule_values", "damage_findings",
 ] as const;
 export type TableName = (typeof TABLE_ORDER)[number];
 export type Tables = Record<TableName, Row[]>;

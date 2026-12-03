@@ -34,6 +34,7 @@ import { VanPage } from "./fleet/VanPage";
 import { MyVan } from "./engineer/MyVan";
 import { VanCheck } from "./engineer/VanCheck";
 import { Handover } from "./engineer/Handover";
+import { PhotoCheck } from "./engineer/PhotoCheck";
 
 /** The role switcher. A role whose module is switched off is hidden (Data is the shared base and always shown). */
 const ALL_ROLES: { path: string; label: string; module?: ModuleKey }[] = [
@@ -109,6 +110,7 @@ function Screens() {
         <Route path="/engineer/jobs/:id" element={<ModuleGate module="engineer"><JobFlow /></ModuleGate>} />
         <Route path="/engineer/van" element={<ModuleGate module="engineer"><ModuleGate module="fleet"><MyVan /></ModuleGate></ModuleGate>} />
         <Route path="/engineer/van/handover" element={<ModuleGate module="engineer"><ModuleGate module="fleet"><Handover /></ModuleGate></ModuleGate>} />
+        <Route path="/engineer/van/photos" element={<ModuleGate module="engineer"><ModuleGate module="fleet"><PhotoCheck /></ModuleGate></ModuleGate>} />
         <Route path="/engineer/van/check" element={<ModuleGate module="engineer"><ModuleGate module="fleet"><VanCheck /></ModuleGate></ModuleGate>} />
         <Route path="/manager" element={<ModuleGate module="manager"><ManagerHome /></ModuleGate>} />
         <Route path="/manager/invoices/:id" element={<ModuleGate module="manager"><InvoiceView /></ModuleGate>} />

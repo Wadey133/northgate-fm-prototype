@@ -145,6 +145,7 @@ async function main() {
     { name: "engineer-my-van", url: "/engineer/van", ready: "[data-testid=my-van]" },
     { name: "engineer-van-check", url: "/engineer/van/check", ready: "[data-testid=van-check]" },
     { name: "engineer-handover", url: "/engineer/van/handover", ready: "[data-testid=handover]" },
+    { name: "engineer-photo-check", url: "/engineer/van/photos", ready: "[data-testid=photo-check]" },
     { name: "fleet-van-inspected", url: `/fleet/vans/${samVan.id}`, ready: "[data-testid=van-inspections]" },
     { name: "fleet-van-misuse", url: `/fleet/vans/${aishaVan.id}`, ready: "[data-testid=van-misuse]" },
     { name: "imports", url: "/data/imports", ready: "[data-testid=import-list]", storage: { "ngfm.importUser": joanne.id } },

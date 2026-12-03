@@ -183,7 +183,10 @@ WITH insp AS (
                         AND r.payload ->> 'category' IN ('bodywork', 'mirrors', 'windscreen')
                         AND (r.payload ->> 'description' ILIKE '%' || replace(d ->> 'panel', '_', ' ') || '%'
                              OR (r.payload ->> 'category' = 'windscreen' AND d ->> 'panel' = 'front')
-                             OR (r.payload ->> 'category' = 'mirrors' AND r.payload ->> 'description' ILIKE '%' || (d ->> 'panel') || '%'))) AS known
+                             OR (r.payload ->> 'category' = 'mirrors' AND r.payload ->> 'description' ILIKE '%' || (d ->> 'panel') || '%')))
+           -- Confirmed at a photo check or handover since the last inspection (Prompt 21a): reported, so known.
+           OR EXISTS (SELECT 1 FROM fm.damage_findings f WHERE f.van_id = x.van_id AND f.panel = d ->> 'panel' AND f.decision <> 'rejected'
+                        AND f.created_at <= x.inspected_at AND f.created_at > coalesce(x.prev_at, x.inspected_at - interval '45 days')) AS known
     FROM insp x CROSS JOIN LATERAL jsonb_array_elements(x.damage) d
 ), unreported AS (
   SELECT id, jsonb_agg(item) AS items FROM found WHERE NOT known GROUP BY id

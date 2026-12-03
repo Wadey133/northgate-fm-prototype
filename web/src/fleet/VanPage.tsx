@@ -11,6 +11,7 @@ import { dayLabel, miles, plateClass, policyText, VAN_EVENT_LABEL, whenDue, type
 import { WorkOrderCard } from "./WorkOrders";
 import { VanMisuse } from "./VanMisuse";
 import { VanInspections } from "./VanInspections";
+import { VanDamage } from "./VanDamage";
 
 function Row({ k, v }: { k: string; v: ReactNode }) {
   return (
@@ -184,6 +185,7 @@ export function VanPage() {
 
       <VanMisuse vanId={v.id} />
       <VanInspections vanId={v.id} />
+      <VanDamage vanId={v.id} />
 
       <section className="mt-4 rounded-card border border-ink-700/60 bg-ink-900" data-testid="van-history">
         <header className="flex flex-wrap items-center gap-3 border-b border-ink-800 px-5 py-4">
