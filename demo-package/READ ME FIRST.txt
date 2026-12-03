@@ -66,8 +66,13 @@ ANTHROPIC_API_KEY= and start the demo again. Never pass the folder on to anyone 
 
 A NEWER VERSION
 ---------------
-Stop the demo, unzip the new version over this one (keep your settings.env if you changed it), and start it again.
-If it was built for a different day's data, use Reset demo.
+The latest version is always on GitHub: open https://github.com/Wadey133/northgate-fm-prototype, choose the green
+Code button, then Download ZIP. Unzip it anywhere, open its demo-package folder, and double-click
+"Start Northgate demo.cmd" (Mac: sh start.sh in that folder). Copy your settings.env into that folder first if you
+changed yours.
+
+Stop the demo before starting a newer one. Your demo data is kept between versions, so use Reset demo afterwards to
+see the new version's data.
 
 
 REMOVING IT COMPLETELY

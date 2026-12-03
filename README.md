@@ -531,9 +531,13 @@ Shift+D on the Auditor screen still shows the database tamper demo.
 
 ## Install package for colleagues
 
-Colleagues can run their own copy of the demo on their laptops, with only Docker Desktop installed. Commit, then run `npm run package` and send them the zip from `dist/`.
+Colleagues can run their own copy of the demo on their laptops, with only Docker Desktop installed. Two ways to give it to them:
 
-- **For them:** unzip, double-click `Start Northgate demo.cmd` (Mac: `sh start.sh`), and the browser opens `http://localhost:8080`. The first start takes about 5 to 10 minutes; after that it starts in under a minute. `READ ME FIRST.txt` in the zip tells them the rest.
+- **Always the latest, from GitHub:** they open the repository page, choose **Code → Download ZIP**, unzip it, and double-click `demo-packageStart Northgate demo.cmd` (Mac: `sh demo-package/start.sh`). They get whatever is on `main`, which is only pushed after the checks. The scripts find the app in the folder above `demo-package/`, and read `settings.env` from `demo-package/`.
+- **A fixed version:** commit, then run `npm run package` and send them the zip from `dist/`. In the zip the app sits in `app/` beside the scripts; the same scripts work either way.
+
+
+- **For them:** unzip, double-click `Start Northgate demo.cmd` (Mac: `sh start.sh`; in a GitHub download both are in `demo-package/`), and the browser opens `http://localhost:8080`. The first start takes about 5 to 10 minutes; after that it starts in under a minute. `READ ME FIRST.txt` in the zip tells them the rest.
 - **What it runs:** `docker-compose.demo.yml` with the project name `northgate-demo`: Postgres 16, a setup step (`server/src/tools/first-run.ts`: the migrations and demo data on an empty database, only new migrations after that), and the app from `Dockerfile`, which serves the built screens itself. Demo mode is on. It has its own volume and port, so it never touches the development database.
 - **Laptop only:** the app answers only on `127.0.0.1` and the database isn't opened at all, so the passwords in the compose file are local to the package. There is no phone access: that would need the local CA installed on each phone.
 - **Board questions:** off unless they put their own Anthropic key in `settings.env`. Yours is never in the zip.

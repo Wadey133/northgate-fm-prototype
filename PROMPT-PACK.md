@@ -706,6 +706,9 @@ Make a one-command install package so colleagues can run the demo on their own l
 - npm run package: the zip, built with git archive from the last commit only, so .env, certs/ and anything
   uncommitted can't get in; a --working-tree option for a trial before committing. A test checks what goes in.
 - Laptop only: no phone access, no Board questions without their own key.
+- The same Start and Stop scripts also work from GitHub's Download ZIP of the repository: with no app/ beside them
+  they use the folder above demo-package/, and settings.env is always beside the script. So colleagues can always
+  get the latest from GitHub without a new zip.
 
 Give me a short plan first.
 ```

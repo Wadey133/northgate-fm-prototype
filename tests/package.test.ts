@@ -58,6 +58,23 @@ describe("the install package", () => {
     for (const f of ["start.sh", "stop.sh", "app/Dockerfile"]) expect(zip.get(`northgate-demo/${f}`)!.toString()).not.toContain("\r");
   });
 
+  it("starts and stops from the package or from a download of the repository, with settings.env beside the script", () => {
+    // In the package the app is in app/ beside the scripts; in a repository download it is the folder above demo-package/.
+    for (const f of ["Start Northgate demo.cmd", "Stop Northgate demo.cmd"]) {
+      const text = zip.get(`northgate-demo/${f}`)!.toString();
+      expect(text).toContain('set "SETTINGS=%~dp0settings.env"');
+      expect(text).toContain('if exist "%~dp0app\\docker-compose.demo.yml" (cd /d "%~dp0app") else (cd /d "%~dp0..")');
+      expect(text).not.toContain("..\\settings.env");
+    }
+    for (const f of ["start.sh", "stop.sh"]) {
+      const text = zip.get(`northgate-demo/${f}`)!.toString();
+      expect(text).toContain('SETTINGS="$HERE/settings.env"');
+      expect(text).not.toContain("../settings.env");
+    }
+    // A repository download has the same scripts in demo-package/, with the app around them.
+    for (const f of ["Start Northgate demo.cmd", "start.sh", "settings.env"]) expect(zip.has(`northgate-demo/app/demo-package/${f}`), f).toBe(true);
+  });
+
   it("answers only on this laptop, with demo mode on and its own project name", () => {
     const compose = zip.get("northgate-demo/app/docker-compose.demo.yml")!.toString();
     expect(compose).toMatch(/^name: northgate-demo$/m);
